@@ -12,7 +12,7 @@ The repository foundation is implemented and ready for target-machine acceptance
 2. Read the [system architecture](docs/architecture/system_architecture.md) and [module interfaces](docs/architecture/module_interfaces.md).
 3. Complete the [development setup](docs/guides/development_setup.md) on the target machine.
 4. Run the foundation checks and record any environment-specific fixes.
-5. Read the [V1 incremental implementation plan](docs/planning/07_v1_incremental_implementation_plan.md).
+5. Read the short [V1 implementation roadmap](docs/guides/implementation_roadmap.md), then use the [detailed V1 incremental implementation plan](docs/planning/07_v1_incremental_implementation_plan.md) for the selected issue.
 6. Pick an issue, identify its owning package, and create a focused branch.
 7. Implement the issue with tests, documentation, and the acceptance criteria stated in the issue.
 
@@ -90,6 +90,7 @@ The ML worker initially runs in the native Python environment. PostgreSQL, the b
 - [Evaluation and definition of done](docs/planning/05_evaluation_and_definition_of_done.md)
 - [Git and GitHub workflow](docs/guides/GIT_GITHUB_WORKFLOW.md)
 - [Development setup and first run](docs/guides/development_setup.md)
+- [V1 implementation roadmap](docs/guides/implementation_roadmap.md)
 
 Architecture documents, requirements, guides, research notes, and ADRs belong under `docs/`. The root README stays focused on orientation and repeatable setup.
 
