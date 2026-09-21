@@ -1,0 +1,15 @@
+detector:
+  name: yolov8
+  task: detect
+  version: v1
+  person_class_id: 0
+
+tracker:
+  name: bytetrack
+  version: v1
+
+reid:
+  name: osnet
+  version: v1
+  embedding_dimension: null
+  weights_path: null

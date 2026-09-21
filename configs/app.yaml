@@ -1,0 +1,4 @@
+project_name: topology-aware-multi-camera-reid
+environment: development
+log_level: INFO
+config_version: 1

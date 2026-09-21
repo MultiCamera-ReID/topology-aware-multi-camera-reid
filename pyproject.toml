@@ -1,0 +1,27 @@
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "integration: requires external services such as PostgreSQL",
+]
+
+[tool.black]
+line-length = 88
+target-version = ["py311"]
+include = '\\.pyi?$'
+exclude = '''
+/(\.git|\.venv|build|dist|data|models|artifacts|notebooks)/
+'''
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+src = ["app", "scripts", "tests"]
+exclude = [".venv", "data", "models", "artifacts", "notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["B011"]

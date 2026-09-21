@@ -1,0 +1,12 @@
+cameras:
+  - camera_id: CAM_01
+    name: example_camera_01
+    source: local_video
+    source_path: null
+    enabled: false
+
+  - camera_id: CAM_02
+    name: example_camera_02
+    source: local_video
+    source_path: null
+    enabled: false

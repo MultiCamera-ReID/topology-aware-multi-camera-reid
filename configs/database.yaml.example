@@ -1,0 +1,8 @@
+database:
+  host: localhost
+  port: 5432
+  name: reid_db
+  user: reid_user
+  password_env: POSTGRES_PASSWORD
+  driver: postgresql+psycopg
+  vector_extension: vector

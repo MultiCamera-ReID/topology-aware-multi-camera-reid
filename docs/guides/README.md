@@ -13,8 +13,8 @@ This project is structured in progressive versions: V1 delivers the core multi-c
 ## Documentation Index
 
 - [Git & GitHub Development Workflow](./GIT_GITHUB_WORKFLOW.md)
-- [V1 Implementation Plan](./v1_implementation_plan.md)
-- [Project Blueprint](./reid_project_blueprint.md)
+- [V1 Implementation Plan](../planning/v1_implementation_plan.md)
+- [Project Blueprint](../architecture/reid_project_blueprint.md)
 
 - Current focus: V1 multi-camera person Re-ID baseline
 - Version target: stable end-to-end baseline for cross-camera identity association
@@ -140,8 +140,8 @@ This project should be managed professionally using GitHub features to keep the 
 ```text
 project/
 ├── docs/
-│   ├── v1_implementation_plan.md
-│   └── project_blueprint.md
+│   ├── planning/v1_implementation_plan.md
+│   └── architecture/reid_project_blueprint.md
 ├── README.md
 ├── .gitignore
 ├── requirements.txt

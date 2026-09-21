@@ -1078,7 +1078,7 @@ If anyone is unsure what to do, the correct process is always:
 
 This document should be kept in the project documentation folder as:
 
-`docs/GIT_GITHUB_WORKFLOW.md`
+`docs/guides/GIT_GITHUB_WORKFLOW.md`
 
 This gives the team a single shared document that explains exactly how to use Git and GitHub during the project lifecycle.
 

@@ -62,7 +62,7 @@ This captures the map-constrained search idea (Section 11) that turned out to be
 
 ## 4. System Architecture Overview
 
-![Diagram 1: Perception & Cross-Camera Association Pipeline](pipeline_perception_association.svg)
+![Diagram 1: Perception & Cross-Camera Association Pipeline](diagrams/pipeline_perception_association.svg)
 
 This is the backbone of the whole system: camera input → detection → per-camera tracking → tracklets → representative-observation selection → three parallel feature extractors (Re-ID embedding, pose/body representation, quality score) → a fused person representation → topology-constrained candidate generation → three parallel consistency checks (temporal, motion, topology) → the Unified Match Score → a three-way outcome (confirm / manual review), with topology updates gated behind confirmed, high-confidence matches only.
 
@@ -123,7 +123,7 @@ Confirmed pipeline: **frame → person detection → bounding boxes → multi-ob
 
 ## 7. Person Representation & Re-ID Strategy
 
-![Diagram 5: Re-ID Development Strategy & V1→V3 Roadmap](reid_staged_strategy.svg)
+![Diagram 5: Re-ID Development Strategy & V1→V3 Roadmap](diagrams/reid_staged_strategy.svg)
 
 **The single biggest correction from your discovery process:** you initially assumed pretrained Re-ID models "aren't publicly available" and that a from-scratch network would be required. That's not accurate — publicly available pretrained person-Re-ID toolboxes and model zoos do exist. The corrected, staged strategy:
 
@@ -153,7 +153,7 @@ Confirmed rule: **quality is a weighting factor, never a hard filter.**
 
 ## 9. Unified Cross-Camera Association (Matching Engine)
 
-![Diagram 2: Unified Match Score](unified_match_score.svg)
+![Diagram 2: Unified Match Score](diagrams/unified_match_score.svg)
 
 **Confirmed design:** one fusion function combining **all six factors** — appearance/Re-ID similarity, pose/body similarity, temporal consistency, motion/direction consistency, camera-topology consistency, and observation quality — into a single **Unified Match Score**, plus any additional factor that proves useful during experimentation.
 
@@ -165,7 +165,7 @@ Confirmed rule: **quality is a weighting factor, never a hard filter.**
 
 ## 10. Camera Topology Model
 
-![Diagram 3: Camera Topology — Structure & Update Rules](camera_topology_model.svg)
+![Diagram 3: Camera Topology — Structure & Update Rules](diagrams/camera_topology_model.svg)
 
 **Edge semantics, confirmed:** `C1 → C3` means the person is genuinely gone from C1's view and later appears in C3.
 
@@ -192,7 +192,7 @@ Confirmed rule: **quality is a weighting factor, never a hard filter.**
 
 ## 11. Search & Query System
 
-![Diagram 4: Topology-Aware Search](topology_aware_search.svg)
+![Diagram 4: Topology-Aware Search](diagrams/topology_aware_search.svg)
 
 **LLM decision — resolved for V1:** an LLM is **not required**. A structured, dropdown/field-based query UI (clothing, location, time range, event type) is faster, deterministic, easier to debug, and easier to demo than natural-language parsing — and this was the team's own stated concern (latency/lag) that the structured approach directly avoids. An LLM remains available as a **purely optional future interface layer** that only translates natural language into the same structured parameters — it never touches the CCTV pipeline or the vector search directly, so the expensive path stays deterministic either way. Leave it out of this month's demo entirely.
 
