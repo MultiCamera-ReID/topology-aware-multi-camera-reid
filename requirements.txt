@@ -14,9 +14,10 @@ pgvector>=0.3,<1
 # Computer vision and ML runtime
 numpy>=1.26,<3
 opencv-python>=4.10,<5
-PyTorch>=2.2,<3
+torch>=2.2,<3
+torchvision>=0.17,<1
 ultralytics>=8.3,<9
-torchreid>=0.2,<1
+lapx>=0.5.5,<1
 
 # Demo UI
 streamlit>=1.40,<2

@@ -82,6 +82,7 @@ The ML worker initially runs in the native Python environment. PostgreSQL, the b
 
 ## Documentation
 
+- [ProjectDemo1 faculty demonstration plan](docs/planning/projectdemo1_faculty_demo_plan.md)
 - [Repository skeleton plan](docs/planning/06_repository_skeleton_implementation_plan.md)
 - [V1 incremental implementation plan](docs/planning/07_v1_incremental_implementation_plan.md)
 - [V1 scope and definition](docs/planning/01_scope_and_v1_definition.md)

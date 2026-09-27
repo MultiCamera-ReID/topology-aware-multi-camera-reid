@@ -15,6 +15,7 @@ This project is structured in progressive versions: V1 delivers the core multi-c
 - [Git & GitHub Development Workflow](./GIT_GITHUB_WORKFLOW.md)
 - [V1 Implementation Plan](../planning/v1_implementation_plan.md)
 - [Project Blueprint](../architecture/reid_project_blueprint.md)
+- [ProjectDemo1 Faculty Demonstration Plan](../planning/projectdemo1_faculty_demo_plan.md)
 
 - Current focus: V1 multi-camera person Re-ID baseline
 - Version target: stable end-to-end baseline for cross-camera identity association
