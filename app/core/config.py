@@ -34,7 +34,7 @@ class ProjectSettings:
     def database_url(self) -> str:
         """Build the SQLAlchemy URL from environment-backed database values."""
         return (
-            f"postgresql+psycopg://{self.postgres_user}:{self.postgres_password}"
+            f"postgresql+psycopg2://{self.postgres_user}:{self.postgres_password}"
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
         )
 

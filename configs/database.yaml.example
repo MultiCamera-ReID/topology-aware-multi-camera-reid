@@ -4,5 +4,5 @@ database:
   name: reid_db
   user: reid_user
   password_env: POSTGRES_PASSWORD
-  driver: postgresql+psycopg
+  driver: postgresql+psycopg2
   vector_extension: vector

@@ -109,8 +109,19 @@ def run_pipeline():
                 )
                 db.add(db_t)
                 
+            crops_dir = Path("artifacts/crops")
+            crops_dir.mkdir(parents=True, exist_ok=True)
+                
             for e_dict in embeddings:
                 obs = e_dict["observation"]
+                
+                # Save crop to disk
+                crop_path_str = ""
+                if hasattr(obs, "crop_image") and obs.crop_image is not None:
+                    crop_path = crops_dir / f"{obs.observation_id}.jpg"
+                    cv2.imwrite(str(crop_path), obs.crop_image)
+                    crop_path_str = str(crop_path)
+                
                 db_o = Observation(
                     id=obs.observation_id,
                     tracklet_id=obs.tracklet_id,
@@ -120,7 +131,7 @@ def run_pipeline():
                     frame_number=obs.frame_number,
                     timestamp=datetime.fromisoformat(obs.timestamp),
                     bounding_box=obs.bounding_box,
-                    crop_path="",
+                    crop_path=crop_path_str,
                     selection_rule_version="v1"
                 )
                 db.add(db_o)

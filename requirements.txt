@@ -8,16 +8,36 @@ PyYAML>=6.0,<7
 # Persistence and vector search
 SQLAlchemy>=2.0,<3
 alembic>=1.14,<2
-psycopg[binary]>=3.2,<4
+psycopg2-binary>=2.9,<3
 pgvector>=0.3,<1
 
 # Computer vision and ML runtime
-numpy>=1.26,<3
-opencv-python>=4.10,<5
-torch>=2.2,<3
-torchvision>=0.17,<1
+#
+# ⚠️  PINNED: numpy<2 is required.
+#     torchreid C-extensions are compiled against the numpy 1.x ABI.
+#     numpy>=2 causes: ModuleNotFoundError: No module named 'numpy._core._multiarray_umath'
+numpy>=1.26,<2
+
+# ⚠️  PINNED: torch==2.2.2+cpu / torchvision==0.17.2+cpu are required on Windows.
+#     torch>=2.3 causes: OSError: [WinError 1114] DLL initialization failure (c10.dll)
+#     on Windows 10/11 regardless of VC++ Redistributable version.
+#     Install BEFORE running pip install -r requirements.txt:
+#       pip install torch==2.2.2+cpu torchvision==0.17.2+cpu --index-url https://download.pytorch.org/whl/cpu
+torch>=2.2.2,<2.3
+torchvision>=0.17.2,<0.18
+
+# ⚠️  PINNED: opencv-python<4.11 is required.
+#     opencv-python>=4.11 requires numpy>=2, which conflicts with the numpy<2 pin above.
+#     4.10.0.84 is the last release compatible with numpy 1.x.
+opencv-python>=4.10.0.84,<4.11
+
 ultralytics>=8.3,<9
 lapx>=0.5.5,<1
+
+# torchreid is not on PyPI — install separately AFTER requirements.txt:
+#   pip install torchreid
+#   pip install gdown yacs scipy tensorboard
+# These are undeclared runtime dependencies of torchreid that must be installed manually.
 
 # Demo UI
 streamlit>=1.40,<2
