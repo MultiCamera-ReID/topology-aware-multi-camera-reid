@@ -1,39 +1,71 @@
-import os
-import json
 import streamlit as st
+import pandas as pd
+import sys
+from pathlib import Path
 
-st.set_page_config(page_title="Multi-Camera Re-ID Demo 1", page_icon="🎥")
-st.title("Multi-Camera Re-ID (Demo 1)")
+# Add project root to path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
+from app.storage.database import get_session_factory
+from app.storage.models import GlobalIdentity, IdentityLink, Observation, Tracklet, Camera
+
+st.set_page_config(page_title="Multi-Camera ReID Demo", layout="wide")
+
+st.title("Topology-Aware Multi-Camera ReID")
 st.caption("Proof of Concept: Tracking & Cross-Camera Association")
 
-RESULTS_FILE = os.path.join("data", "processed", "demo1_results.json")
+@st.cache_resource
+def get_db():
+    SessionLocal = get_session_factory()
+    return SessionLocal()
 
-if not os.path.exists(RESULTS_FILE):
-    st.warning("No results found! Please run the pipeline script first: `python scripts/processing/run_pipeline.py`")
+db = get_db()
+
+# Load data
+identities = db.query(GlobalIdentity).all()
+
+st.sidebar.header("Global Identities")
+identity_ids = [str(i.id) for i in identities]
+
+if not identity_ids:
+    st.warning("No identities found in the database. Run the pipeline first.")
 else:
-    with open(RESULTS_FILE, 'r') as f:
-        data = json.load(f)
-
-    st.success("Pipeline results loaded successfully!")
+    selected_id = st.sidebar.selectbox("Select Identity", identity_ids)
     
-    col1, col2 = st.columns(2)
-    with col1:
-        st.metric("Cam 1 Unique People", data.get("cam1_people_count", 0))
-    with col2:
-        st.metric("Cam 2 Unique People", data.get("cam2_people_count", 0))
-
-    st.subheader("🔗 Cross-Camera Matches Found")
+    st.header(f"Identity: {selected_id}")
     
-    matches = data.get("matches", [])
-    if not matches:
-        st.info("No confident cross-camera matches were found.")
+    # Get all observations for this identity
+    links = db.query(IdentityLink).filter(IdentityLink.global_identity_id == selected_id).all()
+    
+    if not links:
+        st.write("No observations linked to this identity.")
     else:
-        for match in matches:
-            with st.container():
-                # We show a nice visual card for each match
-                st.markdown(f"""
-                <div style="padding:15px; border-radius:10px; border:1px solid #ddd; margin-bottom:10px;">
-                    <h4 style="margin:0;">Cam 1: <b>Person {match['cam1_id']}</b> &nbsp; ↔ &nbsp; Cam 2: <b>Person {match['cam2_id']}</b></h4>
-                    <p style="margin:5px 0 0 0; color: #555;">Confidence Score: <b>{match['confidence']:.1%}</b></p>
-                </div>
-                """, unsafe_allow_html=True)
+        obs_ids = [link.observation_id for link in links]
+        observations = db.query(Observation).filter(Observation.id.in_(obs_ids)).all()
+        
+        # Group by camera
+        cam_obs = {}
+        for obs in observations:
+            if obs.camera_id not in cam_obs:
+                cam_obs[obs.camera_id] = []
+            cam_obs[obs.camera_id].append(obs)
+            
+        st.subheader("Observations by Camera")
+        
+        cols = st.columns(len(cam_obs))
+        
+        for idx, (cam_id, obs_list) in enumerate(cam_obs.items()):
+            with cols[idx]:
+                st.write(f"**Camera:** {cam_id}")
+                for obs in obs_list:
+                    crop_path = Path(obs.crop_path)
+                    if crop_path.exists():
+                        st.image(str(crop_path), caption=f"Frame: {obs.frame_number} | Time: {obs.timestamp}")
+                    else:
+                        st.write(f"Crop missing for Frame {obs.frame_number}")
+
+st.sidebar.markdown("---")
+st.sidebar.subheader("System Status")
+st.sidebar.write(f"Total Identities: {len(identities)}")
+st.sidebar.write(f"Total Observations: {db.query(Observation).count()}")
+st.sidebar.write(f"Total Tracklets: {db.query(Tracklet).count()}")
