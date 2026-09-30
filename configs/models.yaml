@@ -3,6 +3,11 @@ detector:
   task: detect
   version: v1
   person_class_id: 0
+  weights_path: models/yolov8n.pt
+  confidence_threshold: 0.5
+  iou_threshold: 0.45
+  image_size: 640
+  device: cpu
 
 tracker:
   name: bytetrack
@@ -11,5 +16,5 @@ tracker:
 reid:
   name: osnet
   version: v1
-  embedding_dimension: null
+  embedding_dimension: 512
   weights_path: null
