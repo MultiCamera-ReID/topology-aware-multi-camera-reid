@@ -59,7 +59,15 @@ def run_tracking():
                 "end_frame": t.end_frame,
                 "start_time": t.start_time.isoformat(),
                 "end_time": t.end_time.isoformat(),
-                "observation_count": len(t.observations)
+                "observation_count": len(t.observations),
+                "observations": [
+                    {
+                        "frame_number": o.frame_number,
+                        "timestamp": o.timestamp.isoformat(),
+                        "bounding_box": o.bounding_box,
+                        "confidence": o.confidence
+                    } for o in t.observations
+                ]
             })
             
         print(f"Generated {len(tracklets)} tracklets for video {video_id}")
