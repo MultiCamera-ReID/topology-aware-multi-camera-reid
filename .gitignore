@@ -243,7 +243,3 @@ runs/
 # Project-local tooling
 .vscode/
 
-*.json
-test_db_connection.py
-scripts/test_bytetrack.py
-scripts/validate_demo_videos.py
