@@ -1,12 +1,29 @@
-cameras:
-  - camera_id: CAM_01
-    name: example_camera_01
-    source: local_video
-    source_path: null
-    enabled: false
+dataset:
+  name: "projectdemo1"
+  split: "demo"
 
-  - camera_id: CAM_02
-    name: example_camera_02
-    source: local_video
-    source_path: null
-    enabled: false
+cameras:
+  - camera_id: "CAM_01"
+    name: "Camera 1 view"
+    description: "Camera 1 view"
+
+  - camera_id: "CAM_02"
+    name: "Camera 2 view"
+    description: "Camera 2 view"
+
+sessions:
+  - session_id: "S001"
+    start_time: "2023-10-01T10:00:00Z"
+    videos:
+      - video_id: "VID_001"
+        camera_id: "CAM_01"
+        file_path: "data/raw/projectdemo1/session_001/cam1.mp4"
+        fps: 33.30
+        width: 1594
+        height: 720
+      - video_id: "VID_002"
+        camera_id: "CAM_02"
+        file_path: "data/raw/projectdemo1/session_001/cam2.mp4"
+        fps: 33.38
+        width: 1594
+        height: 720
