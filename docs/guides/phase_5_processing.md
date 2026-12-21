@@ -103,3 +103,23 @@ TrackEval 1.1.0 provides IDF1, MOTA, identity switches, CLEAR counts and mean HO
 ```
 
 The main environment skips optional library-specific tests. Run both dedicated suites as well. No Stage 1 or Stage 2 model training commands are involved.
+
+## Phase 5.1 detector comparison
+
+Use the Phase 5 environments above. Also place [YOLOv8s from Ultralytics v8.4.0](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8s.pt) in models/yolov8s.pt. The worker checks both detector SHA-256 digests before loading them. Keep all weights and artifacts local.
+
+Run from the repository root with the SSD attached. Choose a fresh output directory for each new experiment.
+
+```powershell
+$root = 'G:/SCOUT_DATASET/scout'
+$out = 'artifacts/phase51_repeat'
+.venv-worker/Scripts/python.exe -m scripts.processing.benchmark_detector --root $root --output $out
+.venv-evaluation/Scripts/python.exe -m scripts.evaluation.compare_detectors --root $root --output $out
+Get-Content "$out/comparison.json"
+```
+
+The worker starts five independent processes in sequence. To run just the remaining variants, append e.g. `--variants d_s960 e_s1280` to the worker command. Existing configurations and run directories are protected. If a run failed midway, preserve it for diagnosis and use a fresh output directory. Keep the SSD contents unchanged between runs. Input checks cover camera metadata and timestamp files. They do not hash every JPEG.
+
+The comparison requires all five completed runs. It checks frame coverage, crops, descriptor membership, model and code hashes, environment, timing diagnostics, tracker settings and annotation hashes. Each run receives verification.json and evaluation.json. The output directory contains comparison.json and one reusable pipeline YAML per variant. Higher camera-macro IDF1 ranks first, with HOTA breaking ties.
+
+The [Phase 5.1 results](../planning/phase_5_1_results.md) describe the sampling limits and next validation step.
