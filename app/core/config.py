@@ -18,6 +18,7 @@ class ProjectSettings:
 
     project_root: Path
     config_dir: Path
+    scout_root: Path | None
     data_root: Path
     model_root: Path
     api_base_url: str
@@ -81,6 +82,11 @@ def load_settings(project_root: Path | None = None) -> ProjectSettings:
     return ProjectSettings(
         project_root=root,
         config_dir=config_dir,
+        scout_root=(
+            Path(os.environ["SCOUT_ROOT"]).resolve()
+            if os.getenv("SCOUT_ROOT")
+            else None
+        ),
         data_root=Path(os.getenv("DATA_ROOT", root / "data")).resolve(),
         model_root=Path(os.getenv("MODEL_ROOT", root / "models")).resolve(),
         api_base_url=os.getenv("API_BASE_URL", "http://127.0.0.1:8000"),

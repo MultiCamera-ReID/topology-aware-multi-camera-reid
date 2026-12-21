@@ -17,4 +17,7 @@ def test_database_connection() -> None:
 
     engine = sqlalchemy.create_engine(load_settings().database_url)
     with engine.connect() as connection:
-        connection.exec_driver_sql("SELECT 1")
+        assert connection.exec_driver_sql("SELECT 1").scalar_one() == 1
+        assert connection.exec_driver_sql(
+            "SELECT '[1,0]'::vector <=> '[0,1]'::vector"
+        ).scalar_one() == 1.0

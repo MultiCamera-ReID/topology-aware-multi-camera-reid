@@ -9,7 +9,10 @@ tracker:
   version: v1
 
 reid:
-  name: osnet
+  name: clip_reid
+  backbone: ViT-B/16
+  dataset: scout
+  upstream_revision: eb1898b72c882875f478bebfc6d41644eece0a5d
   version: v1
   embedding_dimension: null
   weights_path: null

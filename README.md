@@ -2,19 +2,9 @@
 
 A research-scale system for detecting and tracking people independently across multiple fixed cameras, generating full-body Re-ID representations, associating observations across cameras, and maintaining anonymous global identities.
 
-## Current Status
+## Start here
 
-The repository foundation is implemented and ready for target-machine acceptance. The current repository does not yet contain the V1 computer-vision pipeline; feature implementation begins after the foundation checks pass.
-
-## New Contributor Path
-
-1. Read the [V1 scope](docs/planning/01_scope_and_v1_definition.md) and confirm the task is in scope.
-2. Read the [system architecture](docs/architecture/system_architecture.md) and [module interfaces](docs/architecture/module_interfaces.md).
-3. Complete the [development setup](docs/guides/development_setup.md) on the target machine.
-4. Run the foundation checks and record any environment-specific fixes.
-5. Read the short [V1 implementation roadmap](docs/guides/implementation_roadmap.md), then use the [detailed V1 incremental implementation plan](docs/planning/07_v1_incremental_implementation_plan.md) for the selected issue.
-6. Pick an issue, identify its owning package, and create a focused branch.
-7. Implement the issue with tests, documentation, and the acceptance criteria stated in the issue.
+Follow the [master plan](docs/planning/08_scout_clipreid.md) and [Phase 0 setup and evaluation protocol](docs/planning/phase_0.md). The foundation runs independently of SCOUT. Training, video processing and association are planned work.
 
 ## Implementation Status
 
@@ -31,7 +21,7 @@ The repository foundation is implemented and ready for target-machine acceptance
 | Person detection | Not implemented |
 | Camera-local tracking | Not implemented |
 | Representative observations and crops | Not implemented |
-| OSNet embedding generation | Not implemented |
+| CLIP-ReID embedding generation | Not implemented |
 | Vector ingestion and search API | Not implemented |
 | Cross-camera association | Not implemented |
 | Anonymous global identity history | Not implemented |
@@ -47,16 +37,16 @@ Recorded video
   -> camera-local tracking
   -> tracklets
   -> representative observations
-  -> OSNet embeddings
+  -> CLIP-ReID embeddings
   -> PostgreSQL + pgvector search
   -> appearance-based cross-camera association
   -> anonymous global identities
   -> basic camera and timestamp history
 ```
 
-V1 includes recorded video, camera metadata, source timestamps, person-only detection, ByteTrack camera-local tracking, representative crops, full-body OSNet embeddings, explainable appearance matching, anonymous global IDs, and measurable evaluation.
+V1 includes recorded video, camera metadata, source timestamps, person-only detection, ByteTrack camera-local tracking, representative crops, full-body CLIP-ReID embeddings, explainable appearance matching, anonymous global IDs, and measurable evaluation.
 
-V1 does not include learned camera topology, topology-constrained search, quality-aware fusion, pose or motion matching, dynamic graph updates, face recognition, named-person identification, LLM search, or production-scale deployment.
+The final SCOUT study compares the appearance baseline with directed camera topology and travel-time scoring. Exclusions include quality-aware fusion, pose or motion matching, dynamic graph updates, face recognition, named-person identification, LLM search, or production-scale deployment.
 
 ## Locked Foundation Stack
 
@@ -66,7 +56,7 @@ V1 does not include learned camera topology, topology-constrained search, qualit
 | Environment | `venv` and `pip` |
 | Detection | Ultralytics YOLOv8 |
 | Tracking | ByteTrack |
-| Re-ID baseline | OSNet |
+| Re-ID baseline | CLIP-ReID |
 | API | FastAPI |
 | Database access | SQLAlchemy |
 | Migrations | Alembic |
@@ -80,59 +70,9 @@ V1 does not include learned camera topology, topology-constrained search, qualit
 
 The ML worker initially runs in the native Python environment. PostgreSQL, the backend, and the UI are reproducible Docker services. Model weights, CCTV data, generated crops, embeddings, and secrets remain outside Git.
 
-## Documentation
+## Setup
 
-- [Repository skeleton plan](docs/planning/06_repository_skeleton_implementation_plan.md)
-- [V1 incremental implementation plan](docs/planning/07_v1_incremental_implementation_plan.md)
-- [V1 scope and definition](docs/planning/01_scope_and_v1_definition.md)
-- [Technology stack and architecture](docs/planning/03_technology_stack_and_architecture.md)
-- [Repository and environment setup](docs/planning/04_repository_and_environment_setup.md)
-- [Evaluation and definition of done](docs/planning/05_evaluation_and_definition_of_done.md)
-- [Git and GitHub workflow](docs/guides/GIT_GITHUB_WORKFLOW.md)
-- [Development setup and first run](docs/guides/development_setup.md)
-- [V1 implementation roadmap](docs/guides/implementation_roadmap.md)
-
-Architecture documents, requirements, guides, research notes, and ADRs belong under `docs/`. The root README stays focused on orientation and repeatable setup.
-
-## Initial Setup
-
-Windows PowerShell:
-
-```powershell
-py -3.11 -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-pip install -r requirements-dev.txt
-Copy-Item .env.example .env
-```
-
-Linux or WSL:
-
-```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-pip install -r requirements-dev.txt
-cp .env.example .env
-```
-
-Do not commit `.env`. It is a local template copy for machine-specific values.
-
-## Foundation Checks
-
-The completed repository foundation will support these checks:
-
-```text
-python scripts/setup/check_environment.py
-pytest
-ruff check .
-black --check .
-docker compose config
-```
-
-The complete target-machine setup, Docker, migration, testing, troubleshooting, and acceptance procedure is documented in [development_setup.md](docs/guides/development_setup.md).
+Use the [tested environment instructions](docs/planning/phase_0.md). Older plans 01?07 describe earlier milestones. The [SRS](docs/requirements/SRS.md), [SDD](docs/requirements/SDD.md) and [model decision](docs/decisions/ADRs/0005-scout-clip-reid.md) define the current direction.
 
 ## Current API Surface
 

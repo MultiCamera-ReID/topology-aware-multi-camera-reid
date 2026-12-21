@@ -242,3 +242,8 @@ runs/
 
 # Project-local tooling
 .vscode/
+
+.venv-main/
+data/scout/
+*.tar.gz
+*.ckpt

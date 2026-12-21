@@ -1,6 +1,8 @@
+> Superseded by [ADR 0005](0005-scout-clip-reid.md).
+
 # ADR 0004: Use OSNet as the V1 Re-ID Baseline
 
-- Status: Accepted
+- Status: Superseded
 - Date: 2026-09-21
 
 ## Decision

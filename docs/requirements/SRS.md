@@ -25,10 +25,14 @@ The system shall provide an offline-first baseline for associating people observ
 - Database changes shall be represented by reviewed Alembic migrations.
 - Raw data, credentials, model weights, and generated outputs shall remain outside Git.
 
+## Research deliverable
+
+Train CLIP-ReID on SCOUT with identity-disjoint evaluation. Compare frozen CLIP, fine-tuned appearance, time, directed camera adjacency and combined scoring. Support simultaneous views and unseen routes. Show ranked results and explainable journeys on reserved faculty footage. See the [protocol](../planning/phase_0.md).
+
 ## Explicit exclusions
 
-Topology learning, topology-constrained search, quality-aware fusion, pose and motion features, real-time processing, face recognition, named-person identification, LLM search, and production deployment are deferred.
+Quality-aware fusion, pose and motion features, real-time processing, face recognition, named-person identification, LLM search, and production deployment are deferred.
 
 ## Open requirements
 
-Exact camera inventory, recording protocol, acceptance thresholds, fusion thresholds, retention duration, and final API resource schemas require team approval before feature implementation.
+Exact camera inventory, recording protocol, acceptance thresholds, fusion thresholds, retention duration, and final API resource schemas will be recorded at the corresponding gates in plan 08.
