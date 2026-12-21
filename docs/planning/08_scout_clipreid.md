@@ -89,11 +89,11 @@ Start GPU setup and backend contracts during Phase 0. Video processing can proce
 
 ## Phase 5 — Process real camera videos
 
-- [ ] Register an arbitrary set of cameras and videos. Preserve source timestamps, offsets and frame identifiers. Handle missing frames and corrupt input explicitly.
-- [ ] Integrate YOLOv8 person detection and independent ByteTrack instances. Advance trackers on empty frames. Test occlusion, entry, exit, ID reuse and variable frame rates.
-- [ ] Build tracklets and select representative crops using confidence, visibility, size and temporal diversity. Bound memory with streaming or a second decoding pass.
-- [ ] Feed selected crops through the Phase 2 encoder. Keep ground-truth boxes and identities outside the inference path.
-- [ ] Evaluate detection precision, recall and AP50 plus local tracking IDF1, HOTA, MOTA, fragmentation and ID switches on trusted validation clips. Profile throughput and peak memory.
+- [x] Register an arbitrary set of cameras and videos. Preserve source timestamps, offsets and frame identifiers. Handle missing frames and corrupt input explicitly.
+- [x] Integrate YOLOv8 person detection and independent ByteTrack instances. Advance trackers on empty frames. Test occlusion, entry, exit, ID reuse and variable frame rates.
+- [x] Build tracklets and select representative crops using confidence, visibility, size and temporal diversity. Bound memory with streaming or a second decoding pass.
+- [x] Feed selected crops through the Phase 2 encoder. Keep ground-truth boxes and identities outside the inference path.
+- [x] Evaluate detection precision, recall and AP50 plus local tracking IDF1, HOTA, MOTA, fragmentation and ID switches on trusted validation clips. Profile throughput and peak memory.
 
 **Gate 5** — A single command processes raw videos into camera-local tracklets and embeddings without annotations or manual corrections. The report distinguishes detection errors from tracking errors.
 
@@ -177,7 +177,7 @@ Replace each dash with the evidence location, commit and review date. Keep restr
 | 2 | Training logs, model card, checkpoint reload test | [Pilot evidence, gate open](scout_pilot.md) |
 | 3 | Baseline rankings and validation metrics | [Frozen validation report](appearance_baseline.md) |
 | 4 | Graph provenance and scoring tests | [Geometry and validation results](phase_4_topology.md) |
-| 5 | Video run manifest and detector/tracker report | — |
+| 5 | Video run manifest and detector/tracker report | [Automatic validation results](phase_5_results.md) |
 | 6 | Assignment tests and identity error analysis | — |
 | 7 | CI results, API workflow and recovery test | — |
 | 8 | Faculty script and rehearsal results | — |

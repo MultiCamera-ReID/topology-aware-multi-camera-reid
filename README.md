@@ -8,6 +8,8 @@ Follow the [master plan](docs/planning/08_scout_clipreid.md) and [Phase 0 setup 
 
 See the [Phase 4 topology evaluation](docs/planning/phase_4_topology.md) for the camera graph, five retrieval variants and local interactive report.
 
+Run the [Phase 5 automatic pipeline](docs/guides/phase_5_processing.md) or review the [eight-camera validation results](docs/planning/phase_5_results.md).
+
 ## Implementation Status
 
 | Area | Status |
@@ -19,10 +21,10 @@ See the [Phase 4 topology evaluation](docs/planning/phase_4_topology.md) for the
 | PostgreSQL and pgvector Compose service | Configured; requires target-machine validation |
 | Streamlit health shell | Implemented foundation |
 | Domain database schema | Not implemented |
-| Video ingestion | Not implemented |
-| Person detection | Not implemented |
-| Camera-local tracking | Not implemented |
-| Representative observations and crops | Not implemented |
+| Video ingestion | SCOUT JPEG sequences and recorded video |
+| Person detection | YOLOv8n, human class only |
+| Camera-local tracking | ByteTrack with per-camera state |
+| Representative observations and crops | Up to three observations per local track |
 | Frozen CLIP embedding generation | Verified on SCOUT validation crops |
 | Vector ingestion and search API | Not implemented |
 | Cross-camera association | Not implemented |

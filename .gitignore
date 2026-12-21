@@ -247,3 +247,6 @@ runs/
 data/scout/
 *.tar.gz
 *.ckpt
+
+.venv-evaluation/
+.venv-worker/

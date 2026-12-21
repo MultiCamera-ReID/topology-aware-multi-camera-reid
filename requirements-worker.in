@@ -1,0 +1,11 @@
+# Python 3.11 CPU worker. Use the PyTorch CPU wheel index for torch and torchvision.
+torch==2.2.2+cpu
+torchvision==0.17.2+cpu
+numpy==1.26.4
+opencv-python==4.11.0.86
+ultralytics==8.4.170
+lapx==0.10.0
+psutil>=5
+PyYAML>=6,<7
+python-dotenv>=1,<2
+pytest==8.4.2

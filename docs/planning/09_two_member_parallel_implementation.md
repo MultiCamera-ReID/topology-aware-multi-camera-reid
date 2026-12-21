@@ -151,18 +151,18 @@ Use zero-based frames and half-open boxes. Store integer microseconds relative t
 
 **Round 1. Work against synthetic frames.**
 
-- [ ] **A1 · 3 pts · Frame reader.** Implement app/pipeline/ingestion.py for SCOUT JPEG sequences and recorded video. Sort numeric frame IDs, map calibration device names to timestamps, preserve offsets and handle dropped or corrupt frames. Test variable FPS and consistent timestamps across cameras.
-- [ ] **B1 · 3 pts · Crop selector.** Implement app/processing/selection.py. Clip boxes, reject empty crops, score confidence, visibility and size, and select up to three distinct time-spaced observations. Explain exclusion reasons. Test short tracks, ties, clipped bodies and missing frames.
+- [x] **A1 · 3 pts · Frame reader.** Implement app/pipeline/ingestion.py for SCOUT JPEG sequences and recorded video. Sort numeric frame IDs, map calibration device names to timestamps, preserve offsets and handle dropped or corrupt frames. Test variable FPS and consistent timestamps across cameras.
+- [x] **B1 · 3 pts · Crop selector.** Implement app/processing/selection.py. Clip boxes, reject empty crops, score confidence, visibility and size, and select up to three distinct time-spaced observations. Explain exclusion reasons. Test short tracks, ties, clipped bodies and missing frames.
 
 **Round 2. Exchange tracklet examples.**
 
-- [ ] **A2 · 5 pts · Detector and tracker.** Add configurable YOLOv8 person detection and one independent ByteTrack instance per camera stream. Preserve original box coordinates. Advance on empty frames, handle occlusion and close tracks on timeout or end of input. Produce a synthetic tracklet file for B.
-- [ ] **B2 · 5 pts · Descriptor extraction.** Reuse app/reid/encoder.py and the normalized mean descriptor in app/reid/search.py. Batch selected crops, cache by run and model, validate finite 1,280-dimensional unit vectors and handle tracks with no usable crop. Start with a mock encoder and verify against real frozen weights.
+- [x] **A2 · 5 pts · Detector and tracker.** Add configurable YOLOv8 person detection and one independent ByteTrack instance per camera stream. Preserve original box coordinates. Advance on empty frames, handle occlusion and close tracks on timeout or end of input. Produce a synthetic tracklet file for B.
+- [x] **B2 · 5 pts · Descriptor extraction.** Reuse app/reid/encoder.py and the normalized mean descriptor in app/reid/search.py. Batch selected crops, cache by run and model, validate finite 1,280-dimensional unit vectors and handle tracks with no usable crop. Start with a mock encoder and verify against real frozen weights.
 
 **Round 3. Integrate processing and evaluation.**
 
-- [ ] **A3 · 5 pts · Pipeline runner.** Replace scripts/processing/run_pipeline.py with a CLI accepting cameras, frame range, run ID, output directory and model config. Call A1–A2 and B1–B2. Bound memory through streaming or a second decoding pass. Record throughput, peak RAM, skipped frames and failures. The runner must work without labels.
-- [ ] **B3 · 5 pts · Tracking evaluator.** Implement scripts/evaluation/evaluate_tracking.py. Freeze ignore rules, frame alignment and box matching. Report precision, recall, AP50, IDF1, HOTA, MOTA, fragmentation and switches per camera. Verify perfect, missed, duplicate and switched-ID predictions on hand-calculated cases.
+- [x] **A3 · 5 pts · Pipeline runner.** Replace scripts/processing/run_pipeline.py with a CLI accepting cameras, frame range, run ID, output directory and model config. Call A1–A2 and B1–B2. Bound memory through streaming or a second decoding pass. Record throughput, peak RAM, skipped frames and failures. The runner must work without labels.
+- [x] **B3 · 5 pts · Tracking evaluator.** Implement scripts/evaluation/evaluate_tracking.py. Freeze ignore rules, frame alignment and box matching. Report precision, recall, AP50, IDF1, HOTA, MOTA, fragmentation and switches per camera. Verify perfect, missed, duplicate and switched-ID predictions on hand-calculated cases.
 
 **Gate 5 — A leads.** Run synthetic cases first. Then test sequence 1 cameras 1 and 2 for overlap and cameras 0 and 6 over a longer interval for separation. Use only the validation window [7800, 9600). Verify actual positive coverage before claiming a handoff. Expand to cameras 0–7. One command must produce tracks, crops and descriptors without annotation access. A separate command must score the outputs. Save the exact invocation, counts and performance in docs/planning/phase_5_results.md.
 
@@ -236,7 +236,7 @@ The integration lead records PR links, SHA, input partition, configuration hashe
 | Phase | A PRs | B PRs | Integrated SHA | Evidence and review date | Status |
 |---|---|---|---|---|---|
 | Baseline | | | | | Verify publication |
-| 5 | | | | | Next |
+| 5 | Solo | Solo | Pending | [Results](phase_5_results.md) | Local run verified |
 | 6 | | | | | Needs predicted tracks |
 | 7 | | | | | API planning can start early |
 | 8 | | | | | Mockups can start early |

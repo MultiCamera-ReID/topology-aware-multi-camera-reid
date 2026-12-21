@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SCOUT | Tracklet review</title>
+<style>
+*{box-sizing:border-box}body{margin:3vw auto;padding:2vw;max-width:1160px;background:#091723;color:#e9f1f6;font:16px/1.6 system-ui}
+small,p{color:#a4bcce}small{letter-spacing:.12em}h1{font-size:clamp(25px,4vw,42px);margin:.2em 0}
+h2{font-size:21px;margin:0 0 12px}section{border:1px solid #274153;background:#102435;padding:20px;border-radius:14px;margin:20px 0;overflow:auto}
+nav,#cards,#stats{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+button,select{font:inherit;color:inherit;background:#1b374f;border:1px solid #43667b;border-radius:8px;padding:6px;cursor:pointer}
+article{background:#0a1d2d;border-radius:12px;padding:12px;flex:1;min-width:145px}
+strong{font-size:24px;color:#65deca;display:block}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+td,th{padding:8px 12px;text-align:right;border-bottom:1px solid #284357;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+tr.active{color:#7ce5d3;background:#183849}img{height:230px;width:100%;object-fit:contain;background:#081722}
+td button{background:none;padding:2px 8px}
+</style>
+<small>SCOUT / SEQUENCE 1 / PRIVATE VALIDATION</small>
+<h1>Camera-local tracking</h1>
+<p>YOLOv8n &middot; ByteTrack &middot; Frozen CLIP ViT-B/16</p>
+<div id="stats"></div>
+<section>
+<h2>Detection and tracking by camera</h2>
+<table><thead><tr><th>Camera</th><th>Tracks</th><th>Precision</th><th>Recall</th><th>AP50</th><th>IDF1</th><th>HOTA</th><th>MOTA</th><th>Switches</th><th>Fragments</th></tr></thead>
+<tbody id="results"></tbody></table>
+<p>Choose a camera to review its local track IDs. Precision and recall use confidence 0.25 and IoU 0.50. Reference boxes include distant people.</p>
+</section>
+<section>
+<h2>Selected observations</h2>
+<nav><select id="cam" aria-label="Camera"></select><select id="filter" aria-label="Filter"><option value="all">All tracks</option><option value="eligible">With descriptors</option><option value="short">Up to five frames</option><option value="excluded">No eligible crop</option></select><button id="prev">Previous</button><select id="track" aria-label="Local ID"></select><button id="next">Next</button></nav>
+<p id="info"></p><div id="cards"></div>
+</section>
+<p>Local IDs restart per camera. Quality uses box size, detector confidence and clipping. A track can still contain multiple people after a tracking error. No cross-camera identity has been assigned.</p>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id), pct=x=>x==null?'n/a':(x*100).toFixed(1)+'%';
+const cam=el('cam'), select=el('track');
+for(const k of ['frames','detections','tracks','crops','descriptors','excluded']){
+ const panel=document.createElement('article'),num=document.createElement('strong');
+ num.textContent=data.counts[k].toLocaleString();panel.append(num,k);el('stats').append(panel)
+}
+for(const [id,row] of Object.entries(data.metrics.per_camera)){
+ cam.add(new Option('Camera '+id,id));
+ const tr=el('results').insertRow();tr.id='c'+id;
+ const btn=document.createElement('button');btn.textContent='Cam '+id;
+ btn.onclick=()=>{cam.value=id;fill()};tr.insertCell().append(btn);
+ for(const v of [data.cameras[id].tracks,...['precision','recall','ap50','idf1','hota','mota'].map(k=>pct(row[k])),row.id_switches,row.fragmentations])tr.insertCell().textContent=v
+}
+function fill(){
+ document.querySelectorAll('tbody tr').forEach(tr=>tr.classList.toggle('active',tr.id==='c'+cam.value));
+ select.replaceChildren();
+ const f=el('filter').value;
+ data.tracks.forEach((t,i)=>{
+ if(t.camera!=cam.value)return;
+ if(f==='short'&&t.length>5||f==='excluded'&&t.samples.length||f==='eligible'&&!t.samples.length)return;
+ select.add(new Option('Track '+t.local+' ('+t.length+' frames)',i))});
+ el('next').disabled=el('prev').disabled=!select.length;draw()
+}
+function draw(){
+ const cards=el('cards');cards.replaceChildren();
+ const t=data.tracks[select.value];
+ el('info').textContent=t?'Frames '+t.start+' to '+t.end+' / '+t.length+' observations / '+t.samples.length+' selected':'No tracks in this group';
+ if(!t)return;
+ if(!t.samples.length)cards.textContent='Excluded from embedding extraction. No crop met the minimum dimensions.';
+ t.samples.forEach(o=>{
+ const card=document.createElement('article'),img=new Image();
+ img.src=o.path;img.alt='Frame '+o.frame;
+ card.append(img,'Frame '+o.frame+' / quality '+o.quality.toFixed(3)); cards.append(card)})
+}
+function move(step){select.selectedIndex=(select.selectedIndex+select.length+step)%select.length;draw()}
+cam.onchange=el('filter').onchange=fill;select.onchange=draw;el('prev').onclick=()=>move(-1);el('next').onclick=()=>move(1);fill()
+</script></html>

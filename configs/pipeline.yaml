@@ -1,0 +1,18 @@
+detector:
+  weights: yolov8n.pt
+  size: 640
+  confidence: 0.1
+  nms_iou: 0.7
+  batch: 4
+tracker:
+  track_high_thresh: 0.25
+  track_low_thresh: 0.1
+  new_track_thresh: 0.25
+  match_thresh: 0.8
+  track_buffer: 10
+  fuse_score: true
+selection:
+  min_width: 16
+  min_height: 48
+  max_samples: 3
+  batch: 16
