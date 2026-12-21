@@ -1,4 +1,5 @@
 ﻿"""Inventory SCOUT MOT annotations without extracting the archive."""
+
 import argparse
 import json
 import re
@@ -10,7 +11,9 @@ def inventory(path: Path) -> dict:
     sequences = {}
     with tarfile.open(path, "r|gz") as archive:
         for member in archive:
-            match = re.search(r"(?:^|/)mot_format/(sequence_\d+)/(cam_\d+)\.txt$", member.name)
+            match = re.search(
+                r"(?:^|/)mot_format/(sequence_\d+)/(cam_\d+)\.txt$", member.name
+            )
             if not match or not member.isfile():
                 continue
             sequence, camera = match.groups()

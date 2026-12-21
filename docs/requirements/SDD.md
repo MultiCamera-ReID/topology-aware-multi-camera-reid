@@ -28,10 +28,11 @@ The design must not couple package imports to model loading, database connectivi
 
 ```mermaid
 flowchart LR
-  A[SCOUT training split] --> B[CLIP-ReID prompts and encoder]
-  A --> C[Directed graph and travel times]
+  A[Independent training data, final step] --> B[CLIP-ReID prompts and encoder]
+  L[Camera calibration and geometry] --> C[Directed graph and travel times]
   D[Recorded videos] --> E[YOLO and ByteTrack per camera]
   E --> F[Tracklet crops and embeddings]
+  M[Frozen CLIP] --> F
   B --> F
   F --> G[FastAPI]
   G <--> H[(PostgreSQL and pgvector)]

@@ -1,0 +1,17 @@
+version: scout-geometry-v1
+cameras: [0, 1, 2, 3, 4, 5, 6, 7]
+image_size: [1920, 1080]
+cell_m: 0.5
+height_m: 1.7
+min_pixels: 64
+minimum_cells: 40
+shared_cells: 12
+adjacent_gap_m: 12
+speeds_mps: [0.8, 1.4, 2.0]
+max_speed_mps: 4
+spatial_tolerance_m: 3
+clock_tolerance_s: 1
+generic_limit_s: 120
+adjacency_weight: 0.02
+timing_weight: 0.09
+seed: 42

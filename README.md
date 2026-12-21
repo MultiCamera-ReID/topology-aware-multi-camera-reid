@@ -4,7 +4,9 @@ A research-scale system for detecting and tracking people independently across m
 
 ## Start here
 
-Follow the [master plan](docs/planning/08_scout_clipreid.md) and [Phase 0 setup and evaluation protocol](docs/planning/phase_0.md). The foundation runs independently of SCOUT. Training, video processing and association are planned work.
+Follow the [master plan](docs/planning/08_scout_clipreid.md) and [Phase 0 setup and evaluation protocol](docs/planning/phase_0.md). The foundation runs independently of SCOUT. Run the [frozen appearance benchmark](docs/planning/appearance_baseline.md) locally. SCOUT is evaluation-only. Fine-tuning comes after application development.
+
+See the [Phase 4 topology evaluation](docs/planning/phase_4_topology.md) for the camera graph, five retrieval variants and local interactive report.
 
 ## Implementation Status
 
@@ -21,11 +23,11 @@ Follow the [master plan](docs/planning/08_scout_clipreid.md) and [Phase 0 setup 
 | Person detection | Not implemented |
 | Camera-local tracking | Not implemented |
 | Representative observations and crops | Not implemented |
-| CLIP-ReID embedding generation | Not implemented |
+| Frozen CLIP embedding generation | Verified on SCOUT validation crops |
 | Vector ingestion and search API | Not implemented |
 | Cross-camera association | Not implemented |
 | Anonymous global identity history | Not implemented |
-| Functional search UI | Not implemented |
+| Search UI | Local annotated-view browser available |
 
 ## V1 Scope
 

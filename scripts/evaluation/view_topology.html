@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCOUT / Camera topology</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1240px;padding:4vw;background:#0a1621;color:#e7f0f4;font:15px/1.5 system-ui}
+h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.04em;margin:.2em 0}h2{font-size:19px;margin:0 0 10px}
+small,p{color:#abc0cf}small{letter-spacing:.1em}section{background:#112333;border:1px solid #243949;margin:16px 0;padding:20px;border-radius:14px}
+select,button{font:inherit;background:#193247;color:#e2eef7;border:1px solid #395163;padding:7px;border-radius:6px;cursor:pointer}
+button:hover,button.active{outline:2px solid #64dfca}nav{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#layout{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+table{width:100%;font-variant-numeric:tabular-nums;border-collapse:collapse}
+th,td{text-align:right;padding:8px 4px;border-bottom:1px solid #2b4457}th:first-child,td:first-child{text-align:left}
+strong,.gain{color:#69e4cb}.loss{color:#ffa48a}
+#map{width:100%;display:block}#pairs{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;align-items:center;text-align:center}
+#pairs button{padding:7px 1px;border:0;font-size:13px}
+#cards{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}article{flex:1;min-width:110px;background:#0b1926;padding:12px;border-radius:10px}
+img{width:100%;height:158px;object-fit:contain}summary{cursor:pointer}
+@media(max-width:910px){#layout{display:block}body{padding:12px}section{padding:12px}table{font-size:13px}}
+</style>
+<small>SCOUT &nbsp; / &nbsp; SEQUENCE 1 &nbsp; / &nbsp; PRIVATE VALIDATION</small>
+<h1>Camera topology</h1>
+<p>Frozen ViT-B/16 &middot; 8 cameras &middot; 187 annotated views &middot; 42 IDs</p>
+<section><nav><h2 style="margin:0 auto 0 0">Estimated ground coverage</h2>
+<label>From <select id="from"></select></label><label>To <select id="to"></select></label></nav>
+<svg id="map" viewBox="0 0 1080 320" aria-label="Camera positions and projected ground cells"></svg>
+<p id="detail"></p><small>World Y in metres. Gold shows the selected pair. Dashes show other adjacent cameras. Closely spaced markers are offset for readability. Triangles point along the optical axes. Visibility excludes occlusion modelling.</small></section>
+<nav><label>Compare appearance with <select id="variant"></select></label><span id="diff"></span></nav>
+<div id="layout"><section><h2>Retrieval results</h2><table><thead><tr><th>Method</th><th>Rank-1</th><th>Rank-5</th><th>mAP</th></tr></thead><tbody id="metrics"></tbody></table>
+<p id="prune"></p><p>Rejected positives count as misses. Labels define the reference groups and score results. The graph uses calibration and ground geometry only.</p></section>
+<section><h2>Rank-1 change by camera pair</h2><div id="pairs"></div>
+<p>Percentage points. Rows are query cameras, columns are gallery cameras. Select a cell to inspect the pair.</p>
+<p id="pairdetail"></p></section></div>
+<section><h2>Inspect a query</h2><nav><select id="filter"><option value="all">All queries</option><option value="gain">Corrected</option><option value="loss">Regressed</option><option value="bad">Still incorrect</option></select>
+<select id="query" aria-label="Query index"></select><button id="next">Next query</button></nav>
+<div id="cards"></div><p>Each image represents a three-crop descriptor. The first result from each method is compared with the query ID.</p></section>
+<script>
+const {graph:g,report:r,footprints:f}=/*DATA*/;
+const el=id=>document.getElementById(id), v=r.variants,base=v.appearance,obs=r.observations;
+const names={appearance:'Appearance',generic:'Time window',adjacency:'Adjacency',timing:'Pair timing',combined:'Combined'};
+const pct=x=>(x*100).toFixed(2)+'%',pp=x=>(x>0?'+':'')+x.toFixed(1);
+const options=(id,items)=>el(id).replaceChildren(...items.map(([x,s])=>new Option(s,x)));
+for(const id of ['from','to'])options(id,g.nodes.map(n=>[n.id,'Cam '+n.id]));
+el('from').value=1;el('to').value=2;
+options('variant',Object.entries(names).slice(1));el('variant').value='timing';
+const xy=([x,y])=>[55+(y-30)*6.3,165-(x-30)*6.3];
+function draw(){
+ let a=+el('from').value,b=+el('to').value;
+ if(a===b){b=(a+1)%g.nodes.length;el('to').value=b}
+ const edge=g.edges.find(e=>e.source===a&&e.target===b),m=v[el('variant').value];
+ let svg='';
+ for(let i=40;i<=180;i+=20){const x=xy([0,i])[0];svg+='<path stroke="#263f53" d="M'+x+' 8v275"/><text fill="#93b0c4" x="'+x+'" y="309">'+i+' m</text>'}
+ const color=i=>i===a?'#61e5c7':i===b?'#ffbb67':'#779eb7';
+ for(const i of [...g.nodes.map(n=>n.id).filter(i=>i!==a&&i!==b),a,b]){
+ const path=f[i].map(p=>{const [x,y]=xy(p);return 'M'+x.toFixed(1)+' '+y.toFixed(1)+'h2'}).join('');
+ svg+='<path stroke="'+color(i)+'" opacity="'+([a,b].includes(i)?.72:.2)+'" stroke-width="2" d="'+path+'"/>'}
+ const loc=n=>{const [x,y]=xy(n.center);return [x+({1:9,2:9,3:-9,4:-9}[n.id]||0),y]};
+ const coords=id=>loc(g.nodes.find(n=>n.id===id));
+ for(const e of g.edges.filter(e=>e.source===a&&e.adjacent&&e.target!==b)){
+ const [x,y]=coords(a),[u,w]=coords(e.target);
+ svg+='<line x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+w+'" stroke="#9eb8ca" stroke-dasharray="5 6" opacity=".65"/>'}
+ const [sx,sy]=coords(a),[tx,ty]=coords(b);
+ const bend=Math.max(18,Math.abs(sx-tx)*.06);
+ const path='M'+sx+' '+sy+' Q'+(sx+tx)/2+' '+((sy+ty)/2-bend)+' '+tx+' '+ty;
+ svg+='<path d="'+path+'" stroke="#ffbb67" stroke-width="2" fill="none"/>';
+ svg+='<path d="M-7 -5 L6 0 L-7 5Z" transform="translate('+(sx+tx)/2+','+((sy+ty-bend)/2)+') rotate('+Math.atan2(ty-sy,tx-sx)*180/Math.PI+')" fill="#ffbb67"/>';
+ for(const n of g.nodes){let [x,y]=loc(n),angle=Math.atan2(-n.forward[0],n.forward[1])*180/Math.PI;
+ svg+='<g transform="translate('+x+','+y+')"><path d="M14 -6L27 0L14 6Z" fill="'+color(n.id)+'" transform="rotate('+angle+')"/><circle r="12" fill="#081725" stroke="'+color(n.id)+'" stroke-width="2"/><text fill="white" text-anchor="middle" y="5">'+n.id+'</text></g>'}
+ el('map').innerHTML=svg;
+ const key=a+'->'+b, p=m.pairs[key],q=base.pairs[key],o=r.observed[key];
+ el('detail').innerHTML=edge?'<strong>Cam '+a+'</strong> to <span style="color:#ffbb67">Cam '+b+'</span> &middot; '+(edge.overlap?'Shared coverage':edge.adjacent?'Nearby':'Separated')+' &middot; '+edge.shared+' shared cells &middot; '+edge.gap_m.toFixed(1)+' m minimum sampled gap &middot; modelled travel p5 / median / p95: '+edge.seconds.map(s=>s.toFixed(1)).join(' / ')+' s':'Unknown route';
+ el('pairdetail').textContent=key+' | '+p.queries+' eligible queries | '+pct(q.rank_1)+' to '+pct(p.rank_1)+' | '+p.lost+' positives removed. Observed sequential gaps: '+(o?o.n+' (median '+o.gap_quantiles_s[1].toFixed(1)+' s)':'none');
+ document.querySelectorAll('#pairs button').forEach(n=>n.classList.toggle('active',n.title===key))
+}
+function fill(){
+ const m=v[el('variant').value],mode=el('filter').value;
+ const rows=m.top.filter(t=>mode==='all'||(mode==='gain'?!base.top[t.query].correct&&t.correct:mode==='loss'?base.top[t.query].correct&&!t.correct:!base.top[t.query].correct&&!t.correct));
+ options('query',rows.map(t=>[t.query,'Query '+t.query]));el('next').disabled=!rows.length;cards()
+}
+function cards(){
+ const out=el('cards');out.replaceChildren();
+ if(!el('query').value){out.textContent='No queries in this group.';return}
+ const i=+el('query').value,method=el('variant').value;
+ for(const [name,j] of [['Query',i],['Appearance',base.top[i].first],[names[method],v[method].top[i].first]]){
+ const card=document.createElement('article');out.append(card);card.textContent=name;
+ if(j===null){card.append(' / unmatched');continue}
+ const img=new Image();img.src='../pilot_crops/'+encodeURIComponent(obs[j].crop);img.alt='Camera '+obs[j].camera;
+ card.append(img,'Camera '+obs[j].camera);
+ if(j!==i){const ok=obs[j].label===obs[i].label;const t=document.createElement('b');t.className=ok?'gain':'loss';t.textContent=ok?' / same ID':' / different ID';card.append(t)}
+ }}
+function update(){
+ const key=el('variant').value,m=v[key],s=m.summary;
+ el('metrics').innerHTML=Object.entries(v).map(([k,w])=>'<tr style="color:'+(k===key?'#69e4cb':'inherit')+'"><td>'+names[k]+'</td>'+['rank_1','rank_5','mAP'].map(z=>'<td>'+pct(w.summary[z])+'</td>').join('')+'</tr>').join('');
+ el('prune').textContent=s.removed+' of '+s.candidates+' candidates removed. '+s.lost+' of '+s.positives+' positives lost.';
+ el('diff').textContent=pp((s.rank_1-base.summary.rank_1)*100)+' points in Rank-1';
+ const box=el('pairs');box.replaceChildren();
+ for(let a=-1;a<8;a++)for(let b=-1;b<8;b++){
+ if(a<0||b<0||a===b){const span=document.createElement('span');span.textContent=a===b?'':Math.max(a,b);box.append(span);continue}
+ const k=a+'->'+b,d=(m.pairs[k].rank_1-base.pairs[k].rank_1)*100;
+ const btn=document.createElement('button');btn.title=k;btn.textContent=pp(d);btn.style.background=d>0?'#125650':d<0?'#713e3b':'#22394b';
+ btn.onclick=()=>{el('from').value=a;el('to').value=b;draw()};box.append(btn)}
+ draw();fill()
+}
+el('variant').onchange=update;el('from').onchange=el('to').onchange=draw;
+el('query').onchange=cards;el('filter').onchange=fill;
+el('next').onclick=()=>{let q=el('query');q.selectedIndex=(q.selectedIndex+1)%q.length;cards()};
+update()
+</script></html>

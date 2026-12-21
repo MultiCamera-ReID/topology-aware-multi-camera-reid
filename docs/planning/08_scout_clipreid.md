@@ -7,7 +7,13 @@
 
 The finished system takes recorded camera videos, detects people, tracks them within each camera, extracts appearance embeddings and reconstructs anonymous journeys across cameras. A reviewer can select a person, inspect the evidence behind each match and compare appearance-only results with topology-aware results.
 
-The research question is whether camera relationships and travel times improve cross-camera association over fine-tuned appearance matching on held-out SCOUT footage.
+The research question is whether camera relationships and travel times improve cross-camera association over frozen appearance matching on held-out SCOUT footage.
+
+## Current order
+
+Use frozen CLIP ViT-B/16 through the CLIP-ReID visual architecture for the entire system. SCOUT is evaluation-only. Preserve the old training partition as unused and the faculty partition for closed assessment. No further prompt learning, threshold fitting or encoder updates on SCOUT. The earlier four-image smoke checkpoint is excluded. This order supersedes the training directions in the pilot and Phase 0 notes.
+
+Complete application development and validation first. Fine-tuning is the final model-development step, using a separately approved training source. Then rerun the locked comparisons before release. The web upload form has not demonstrated support for custom CLIP-ReID losses or checkpoint formats. No upload is required for the frozen pipeline.
 
 ## How to use this plan
 
@@ -19,17 +25,17 @@ Check a task only after verifying its output. At each gate, record the commit, c
 |---|---|---|
 | 0 | Agreed scope, evaluation rules and working environment | main |
 | 1 | Verified SCOUT dataset and frozen partitions | 0 |
-| 2 | Fine-tuned model and frozen CLIP reference | 1 |
+| 2 | Frozen CLIP reference | 1 |
 | 3 | Appearance-based retrieval baseline | 2 |
 | 4 | Camera graph and transition scoring | 1, 3 |
 | 5 | Detection and local tracking from videos | 1 |
 | 6 | Consistent global identity histories | 3–5 |
 | 7 | Persistent backend and integrated pipeline | Contracts from 0, integration through 6 |
 | 8 | Faculty application | 7 |
-| 9 | Sealed evaluation and research findings | 8 |
+| 9 | Final adaptation and sealed evaluation | 8 |
 | 10 | Verified release and submission | 9 |
 
-Start GPU setup and backend contracts during Phase 0. Video processing can proceed during training. Build the evaluation tools alongside each module so the final experiments use tested code.
+Start GPU setup and backend contracts during Phase 0. Video processing can proceed with the frozen encoder. Build the evaluation tools alongside each module so the final experiments use tested code.
 
 ## Phase 0 — Freeze scope and establish the environment
 
@@ -50,39 +56,34 @@ Start GPU setup and backend contracts during Phase 0. Video processing can proce
 - [ ] Implement a reader and overlay viewer. Check frame origin, box coordinates, ignored rows, cross-camera ID consistency, ID reuse between sequences, clock alignment and simultaneous views. Review sampled frames and transitions manually.
 - [ ] Produce counts of usable people, camera pairs, cross-camera positives, trajectories, transitions, crop sizes and annotation gaps. Verify that the selected cameras provide enough evidence to evaluate topology. Narrow unsupported claims if coverage is sparse.
 - [ ] Generate bounded person crops with deterministic sampling and quality checks. Preserve source frame, camera, time, box, original identity, label quality and exclusion reason. Estimate storage on a small subset before scaling.
-- [ ] Create identity-disjoint training, validation, sealed test and faculty partitions. Start with 65/15/15/5 percent only if coverage supports it. Keep all views of each person together. Define query/gallery rules, cross-camera positives, distractors and treatment of queries without positives.
+- [ ] Keep the legacy training partition unused and retain identity-disjoint validation, sealed test and faculty partitions. Keep all views of each person together. Define query/gallery rules, cross-camera positives, distractors and treatment of queries without positives.
 - [ ] Reserve continuous multi-camera clips for video evaluation and demonstration. Reconcile mixed-identity scenes with the split by excluding overlapping training identities and documenting ignored regions. Test for shared identities, duplicate crops and reused evaluation footage.
 - [ ] Freeze versioned manifests, hashes, seed, split statistics, evaluation thresholds and metric definitions. Keep labels accessible to scoring code only during evaluation. Exclude pseudo-labels from primary ground truth.
 
 **Gate 1** — The dataset can be regenerated from documented commands. Overlays align across verified cameras, split checks pass and each scored partition has sufficient cross-camera coverage. Stop and revise the protocol if trusted labels cannot support the planned evaluation.
 
-## Phase 2 — Fine-tune CLIP-ReID
+## Phase 2 — Establish frozen CLIP inference
 
-- [ ] Pin the [reference implementation](https://github.com/Syliz517/CLIP-ReID) and pretrained weights. Implement the SCOUT adapter with training identity remapping, camera metadata, identity-balanced sampling and separate inference transforms.
-- [ ] Establish frozen CLIP retrieval results on validation. Save preprocessing, embedding shape, normalization and baseline rankings.
-- [ ] Run a small GPU batch, verify losses and gradients, overfit a tiny training subset and test checkpoint resume. Choose batch size and precision from measured memory use.
-- [ ] Run Stage 1 prompt learning with training identities only. Version cached image features and learned prompts against the model and manifest.
-- [ ] Run Stage 2 image encoder fine-tuning. Record losses, optimizer, schedule, seeds, hardware, runtime and validation Rank-1, Rank-5, Rank-10 and mAP. Select the checkpoint using validation mAP.
-- [ ] Export the inference checkpoint, checksum, preprocessing contract and model card. Test reload in a fresh process and verify equivalent embeddings within a documented tolerance.
-
-**Gate 2** — Training and resume commands work. Frozen and fine-tuned validation reports are comparable. The exported encoder embeds previously unseen people without requiring their identity labels.
+- [x] Pin the [reference implementation](https://github.com/Syliz517/CLIP-ReID) and pretrained weights. Implement the SCOUT adapter with training identity remapping, camera metadata, identity-balanced sampling and separate inference transforms.
+- [x] Establish frozen CLIP retrieval results on validation. Save preprocessing, embedding shape, normalization and baseline rankings.
+**Gate 2** ? Frozen evaluation repeats with the pinned model and identical rankings protocol.
 
 ## Phase 3 — Establish appearance-only retrieval
 
-- [ ] Start with annotated crops and tracklets to isolate retrieval quality. Implement batched inference, normalized embeddings and a normalized mean tracklet descriptor.
-- [ ] Implement cosine retrieval with cross-camera filtering, Top-K results, deterministic tie handling and an unmatched option. Keep incompatible model versions separate.
-- [ ] Test ranking, camera exclusions, empty galleries, invalid vectors and known matches using small fixtures. Verify mAP and cumulative matching accuracy against hand-calculated examples.
-- [ ] Calibrate the acceptance threshold and ambiguity margin on validation. Save per-camera-pair scores, ranked examples, latency and false matches.
+- [x] Start with annotated crops and tracklets to isolate retrieval quality. Implement batched inference, normalized embeddings and a normalized mean tracklet descriptor.
+- [x] Implement cosine retrieval with cross-camera filtering, Top-K results, deterministic tie handling and an unmatched option. Keep incompatible model versions separate.
+- [x] Test ranking, camera exclusions, empty galleries, invalid vectors and known matches using small fixtures. Verify mAP and cumulative matching accuracy against hand-calculated examples.
+- [x] Expose optional acceptance and margin controls. Report ranks without fitting thresholds on SCOUT. Save per-camera-pair scores, ranked examples, latency and false matches.
 
 **Gate 3** — A selected observation retrieves reproducible ranked candidates from other cameras. Freeze the appearance baseline and its validation report for later comparison.
 
 ## Phase 4 — Model camera topology and time
 
-- [ ] Build a directed NetworkX graph from trusted training trajectories. Distinguish simultaneous visibility from travel between camera views. Record support counts, direction, transition frequency and travel-time distributions.
-- [ ] Handle clock uncertainty, sparse edges, unseen routes and missing timestamps. Fall back to appearance when topology evidence is insufficient. Verify that plausible overlap is preserved.
-- [ ] Implement generic time filtering, adjacency scoring and camera-pair travel-time scoring as separate switches. Normalize score components and tune fusion weights on validation only.
-- [ ] Store graph version, training manifest hash, candidate scores, rejection reasons and fallback decisions. Test known transitions, impossible times, reversed routes and unknown edges.
-- [ ] Visualize the learned graph and review errors by camera pair. Measure correct candidates lost during filtering.
+- [x] Build a directed NetworkX graph from camera calibration and independently specified scene geometry. Distinguish simultaneous visibility from travel between camera views. Record support counts, direction, transition frequency and travel-time distributions.
+- [x] Handle clock uncertainty, sparse edges, unseen routes and missing timestamps. Fall back to appearance when topology evidence is insufficient. Verify that plausible overlap is preserved.
+- [x] Implement generic time filtering, adjacency scoring and camera-pair travel-time scoring as separate switches. Normalize score components and predeclare weights independently of SCOUT labels.
+- [x] Store graph version, geometry manifest hash, candidate scores, rejection reasons and fallback decisions. Test known transitions, impossible times, reversed routes and unknown edges.
+- [x] Visualize the camera graph and review errors by camera pair. Measure correct candidates lost during filtering.
 
 **Gate 4** — Identical input candidates can be scored with each experimental variant. Every decision is traceable and no evaluation trajectory contributed to graph estimation.
 
@@ -126,7 +127,15 @@ Start GPU setup and backend contracts during Phase 0. Video processing can proce
 
 **Gate 8** — A reviewer can follow the demonstration guide without editing code, correcting identities or accessing sealed test examples.
 
-## Phase 9 — Run the final research evaluation
+## Phase 9 — Final model adaptation and research evaluation
+
+- [ ] Demonstrate the frozen application and lock the baseline. Verify independent training data and runtime compatibility.
+- [ ] Run a small GPU batch, verify losses and gradients, overfit a tiny training subset and test checkpoint resume. Choose batch size and precision from measured memory use.
+- [ ] Run Stage 1 prompt learning with training identities only. Version cached image features and learned prompts against the model and manifest.
+- [ ] Run Stage 2 image encoder fine-tuning. Record losses, optimizer, schedule, seeds, hardware, runtime and validation Rank-1, Rank-5, Rank-10 and mAP. Select the checkpoint using validation mAP.
+- [ ] Export the inference checkpoint, checksum, preprocessing contract and model card. Test reload in a fresh process and verify equivalent embeddings within a documented tolerance.
+
+- [ ] Repeat validation with the adapted model in a separate cache before the sealed comparison.
 
 Freeze the code revision, data manifests, weights, graph, thresholds, scoring scripts and environment before opening the sealed test. Run all prespecified comparisons together.
 
@@ -134,9 +143,9 @@ Freeze the code revision, data manifests, weights, graph, thresholds, scoring sc
 |---|---|---|
 | E1 | Frozen CLIP on annotated crops | How strong is the starting encoder? |
 | E2 | Fine-tuned CLIP-ReID, appearance only | What changed after fine-tuning? |
-| E3 | E2 plus generic time | What does timing alone contribute? |
-| E4 | E2 plus adjacency | What does camera connectivity contribute? |
-| E5 | E2 plus topology and pair-specific timing | What does the combined method contribute? |
+| E3 | E1 and E2 separately plus generic time | What does timing alone contribute? |
+| E4 | E1 and E2 separately plus adjacency | What does camera connectivity contribute? |
+| E5 | E1 and E2 separately plus topology and pair-specific timing | What does the combined method contribute? |
 | E6 | Predicted detections and tracks, appearance-only and combined variants | Does the benefit survive video processing errors? |
 
 - [ ] Use identical eligible queries and galleries within each comparison. Report annotated and predicted inputs separately. Evaluate E6 variants on identical predicted tracks.
@@ -164,10 +173,10 @@ Replace each dash with the evidence location, commit and review date. Keep restr
 | Phase | Required evidence | Record |
 |---|---|---|
 | 0 | Decisions, environment checks, protocol draft | — |
-| 1 | Coverage report, overlays, split audit, approved targets | — |
-| 2 | Training logs, model card, checkpoint reload test | — |
-| 3 | Baseline rankings and validation metrics | — |
-| 4 | Graph provenance and scoring tests | — |
+| 1 | Coverage report, overlays, split audit, approved targets | [Pilot evidence, gate open](scout_pilot.md) |
+| 2 | Training logs, model card, checkpoint reload test | [Pilot evidence, gate open](scout_pilot.md) |
+| 3 | Baseline rankings and validation metrics | [Frozen validation report](appearance_baseline.md) |
+| 4 | Graph provenance and scoring tests | [Geometry and validation results](phase_4_topology.md) |
 | 5 | Video run manifest and detector/tracker report | — |
 | 6 | Assignment tests and identity error analysis | — |
 | 7 | CI results, API workflow and recovery test | — |

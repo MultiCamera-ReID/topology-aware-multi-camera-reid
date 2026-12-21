@@ -54,6 +54,8 @@ idna==3.22
     #   anyio
     #   httpx
     #   requests
+ijson==3.4.0.post0
+    # via -r requirements-dev.txt
 iniconfig==2.3.1
     # via pytest
 itsdangerous==2.2.0
@@ -76,12 +78,19 @@ mypy-extensions==1.2.0
     # via black
 narwhals==2.31.0
     # via altair
+networkx==3.4.2
+    # via -r requirements.txt
 numpy==1.26.4
     # via
     #   -r requirements.txt
+    #   opencv-python-headless
     #   pandas
+    #   plyfile
     #   pydeck
+    #   scipy
     #   streamlit
+opencv-python-headless==4.11.0.86
+    # via -r requirements.txt
 opentelemetry-api==1.46.2
     # via fastapi
 packaging==26.4
@@ -104,6 +113,8 @@ pluggy==1.7.0
     # via
     #   pytest
     #   pytest-cov
+plyfile==1.1.2
+    # via -r requirements.txt
 protobuf==7.37.1
     # via streamlit
 psycopg==3.3.10
@@ -157,6 +168,8 @@ rpds-py==2026.9.1
     #   referencing
 ruff==0.17.8
     # via -r requirements-dev.txt
+scipy==1.15.3
+    # via -r requirements.txt
 sqlalchemy==2.1.10
     # via
     #   -r requirements.txt
