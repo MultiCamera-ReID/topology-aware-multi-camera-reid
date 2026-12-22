@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { Navigation, Preview, previewPage } from "./preview";
 import { Sessions } from "./sessions";
 import {
-  Cctv,
-  ScanSearch,
-  Network,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -27,7 +25,6 @@ import {
   Grid3X3,
   Clock3,
   Film,
-  Settings2,
 } from "lucide-react";
 import "@fontsource-variable/inter";
 import "./style.css";
@@ -481,34 +478,7 @@ function App() {
   const link = review + "?run=" + (run?.id || "");
   return (
     <>
-      <header>
-        <div className="wrap flex items-center justify-between gap-4 flex-wrap">
-          <a className="brand" href="/">
-            <span>
-              <ScanSearch />
-            </span>
-            SCOUT
-          </a>
-          <nav className="flex gap-1">
-            <a aria-current="page" href={location.search || "/"}>
-              <Cctv />
-              Cameras
-            </a>
-            <a href={link + "&view=search"}>
-              <ScanSearch />
-              Person Search
-            </a>
-            <a href={link + "&view=map"}>
-              <Network />
-              Camera Map
-            </a>
-          </nav>
-          <a className="review" href={link}>
-            <Settings2 />
-            Run explorer
-          </a>
-        </div>
-      </header>
+      <Navigation review={link} />
       <main className="wrap">
         <div className="heading flex items-center justify-between flex-wrap gap-4">
           <div>
@@ -621,6 +591,10 @@ function App() {
 createRoot(document.getElementById("root")!).render(
   location.pathname === "/sessions" ? (
     <Sessions leave={() => location.assign("/")} />
+  ) : previewPage ? (
+    <Preview
+      review={review + "?run=" + encodeURIComponent(params.get("run") || "")}
+    />
   ) : (
     <App />
   ),

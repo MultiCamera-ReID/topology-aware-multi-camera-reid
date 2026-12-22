@@ -37,11 +37,12 @@ def check(page):
     page.get_by_text("Camera 02", exact=True).wait_for()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.set_viewport_size(dict(width=1440, height=970))
-    for label, target in [
-        ("Camera Map", "Camera topology"),
-        ("Person Search", "Query track"),
+    for label, viewer, target in [
+        ("Camera Map", "Existing topology viewer", "Camera topology"),
+        ("Person Search", "Existing track search", "Query track"),
     ]:
         page.get_by_text(label, exact=True).click()
+        page.get_by_text(viewer, exact=True).click()
         page.get_by_text(target, exact=True).first.wait_for()
         page.goto(url)
     pattern = "**/v1/runs?*"
