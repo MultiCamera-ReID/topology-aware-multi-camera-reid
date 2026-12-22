@@ -65,8 +65,10 @@ Treat each numbered increment as a separate reviewable change. Split API and UI 
 
 #### 05. Start processing and show progress
 
-- [ ] Connect upload completion to registration and a background worker that claims pending jobs through existing leases. Keep the native resume path. Show queued, processing, failed, retry and completed states with stage progress and actionable errors.
-- [ ] Use idempotency keys and immutable source references. Preserve successful checkpoints. Distinguish camera media readiness, search index readiness and graph readiness.
+[Launcher, queue and recovery guide](../guides/recording_sessions.md#start-processing)
+
+- [x] Connect upload completion to registration and a background worker that claims pending jobs through existing leases. Keep the native resume path. Show queued, processing, failed, retry and completed states with stage progress and actionable errors.
+- [x] Use idempotency keys and immutable source references. Preserve successful checkpoints. Distinguish camera media readiness, search index readiness and graph readiness.
 - **Pass when** a new user can upload two videos, start processing and see searchable results without running shell commands. Restart the worker mid-job and confirm no duplicated runs or observations.
 
 #### 06. Deliver continuous synchronized playback

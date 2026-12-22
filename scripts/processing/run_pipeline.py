@@ -151,13 +151,20 @@ def main():
         manifest["device"] = device
         detector = PersonDetector(path, cfg["detector"], device)
         obs = []
+        frames_processed = 0
         for cam in args.cameras:
+            end = (
+                videos[str(cam)].get("frames", args.end_frame)
+                if args.dataset == "video"
+                else args.end_frame
+            )
+            frames_processed += end - args.start_frame
             tracker = Tracker(cam, args.run_id, cfg["tracker"])
             selected, stats = process_camera(
                 reader,
                 cam,
                 args.start_frame,
-                args.end_frame,
+                end,
                 tracker,
                 detector,
                 cfg,
@@ -180,9 +187,7 @@ def main():
         memory = psutil.Process().memory_info()
         perf = dict(
             seconds=elapsed,
-            frames_per_second=len(args.cameras)
-            * (args.end_frame - args.start_frame)
-            / elapsed,
+            frames_per_second=frames_processed / elapsed,
             peak_bytes=getattr(memory, "peak_wset", None),
             descriptors=len(keys),
         )

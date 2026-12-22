@@ -454,3 +454,24 @@ dialog .close {
     display: none;
   }
 }
+
+.processing {
+  margin: 28px auto;
+  max-width: 760px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(18px, 4vw, 42px);
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.processing h2 {
+  font-size: 1.4rem;
+  font-weight: 650;
+}
+.processing progress {
+  width: 100%;
+  accent-color: var(--teal);
+}

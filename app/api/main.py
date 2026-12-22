@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 
+from app.api.processing import router as processing
 from app.api.runs import router
 from app.api.sessions import router as sessions
 
@@ -19,3 +20,4 @@ def health() -> dict[str, str]:
 
 app.include_router(router)
 app.include_router(sessions)
+app.include_router(processing)

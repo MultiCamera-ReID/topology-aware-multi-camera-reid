@@ -21,21 +21,29 @@ def verify(out):
     args = manifest["args"]
     cameras = args["cameras"]
     start, end = args["start_frame"], args["end_frame"]
+    ends = {
+        c: (
+            manifest.get("inputs", {}).get(str(c), {}).get("frames", end)
+            if args["dataset"] == "video"
+            else end
+        )
+        for c in cameras
+    }
     steps = {c: start for c in cameras}
     timestamps = {}
     raw = Counter()
     for row in lines(out / "detections.jsonl"):
         c, i = row["camera"], row["frame"]
-        if c not in steps or i != steps[c] or i >= end:
+        if c not in steps or i != steps[c] or i >= ends[c]:
             raise ValueError("Frame stream out of order or out of scope")
         steps[c] += 1
         raw[c] += len(row["detections"])
         timestamps[c, i] = row["timestamp_us"]
-    if any(index != end for index in steps.values()):
+    if any(index != ends[c] for c, index in steps.items()):
         raise ValueError("Incomplete detections")
     clock = {}
     for c in cameras:
-        values = [timestamps[c, i] for i in range(start, end)]
+        values = [timestamps[c, i] for i in range(start, ends[c])]
         diffs = [
             b - a
             for a, b in zip(values, values[1:], strict=False)

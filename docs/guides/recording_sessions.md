@@ -7,7 +7,16 @@ Open [Upload videos](http://127.0.0.1:5173/sessions) from Cameras. Use only foot
 3. Review each preview and rename cameras. A positive offset means the camera started later than the session. For synchronized cameras with the same start, leave offsets at zero. Select **Save session**.
 4. Return via **Saved drafts**. Reload to discard unsaved edits or recover from another editor's changes. Removing a recording permanently deletes the video. Historical revisions retain metadata only. Remove all recordings to delete a draft and its history.
 
-Step 04 saves drafts. Processing from a draft and progress tracking follow in Step 05. Existing processed runs stay on Cameras. Use the [native worker](phase_7_api.md) for the current processing workflow.
+## Start processing
+
+After [native setup](phase_7_api.md), start Docker Desktop and double-click **Start Cameras.cmd** in the project root. Keep the launcher window open. It starts the web services and a native worker. It uses the existing scout7 environment when artifacts/phase7.env exists, otherwise it uses .env. Docker Compose alone starts only the web services and database.
+
+1. Finish uploading and save any timing or name edits. Select **Start processing** and confirm. This locks the session revision. Repeating the start request returns the same run.
+2. Cameras shows the queue and refreshes about every five seconds. The bar counts completed stages and final database ingestion. Tracking includes person detection and appearance encoding. Association groups tracks. Video jobs skip ground-truth scoring.
+3. **Cancel processing** revokes the lease. **Retry processing** resumes the same run from its last saved stage. A hard worker interruption can take up to five minutes for its lease to expire. Restart the launcher if needed. Inspect artifacts/jobs/&lt;run&gt;/&lt;attempt&gt;/worker.log for stage failures. Restore missing or changed files from backup or create a new session for different footage.
+4. Check media, search and graph readiness separately. **Search people** opens the indexed tracks in the local review console. Empty footage may finish without searchable tracks. The video graph contains uncalibrated cameras. It does not establish physical routes. Continuous synchronized playback follows in Step 06.
+
+The native worker polls only browser jobs. The existing [manual registration and resume commands](phase_7_api.md) remain available. Each uploaded video uses its own frame count and offset. The API uses container frame counts when available and otherwise counts video packets. For unusual containers where packet counts differ from frame counts, remux or convert to constant-frame-rate H.264 MP4 before uploading.
 
 ## Storage and validation
 
@@ -18,5 +27,7 @@ Step 04 saves drafts. Processing from a draft and progress tracking follow in St
 - GET /v1/sessions lists drafts. GET /v1/sessions/{id}/revisions/{revision} returns a saved snapshot. Mutations of an existing draft require the current revision. A stale write returns HTTP 409.
 
 ## Verification
+
+Run web/tests/processing.py on an isolated stack with a running native queue worker. Set SCOUT_TEST_WEB_URL to the test dashboard and SCOUT_TEST_VIDEO_0 and SCOUT_TEST_VIDEO_1 to short approved clips with detectable people. The test leaves a completed run and its private files in that environment. It checks upload, cancellation, retry, persistence, index readiness and cross-camera gallery navigation.
 
 Run tests/integration/test_phase7_database.py with pytest against a disposable migrated PostgreSQL database and RUN_DB_INTEGRATION=1. Run web/tests/sessions.py with the local stack running, PyAV, NumPy, Playwright and Chrome installed. It creates and removes a synthetic two-camera draft.

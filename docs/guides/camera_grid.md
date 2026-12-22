@@ -11,7 +11,7 @@ docker compose --env-file artifacts/phase7.env -p scout7 up -d --build --wait
 docker compose --env-file artifacts/phase7.env -p scout7 ps
 ~~~
 
-For a fresh installation, follow the [Phase 8 setup](phase_8.md). Compose defaults to port 5173 for React, 8501 for Streamlit and 8000 for FastAPI. The existing scout7 project uses 5173, 8577 and 8077 respectively. Override WEB_PORT if needed. An empty database should show an invitation to add footage. Use [Upload videos](recording_sessions.md) to prepare drafts. Processing still uses the [native worker](phase_7_api.md).
+For a fresh installation, follow the [Phase 8 setup](phase_8.md). Compose defaults to port 5173 for React, 8501 for Streamlit and 8000 for FastAPI. The existing scout7 project uses 5173, 8577 and 8077 respectively. Override WEB_PORT if needed. An empty database should show an invitation to add footage. Use [Upload videos](recording_sessions.md) to prepare drafts, start processing and open searchable results. Start the stack with **Start Cameras.cmd** to include the native queue worker.
 
 ## Review
 

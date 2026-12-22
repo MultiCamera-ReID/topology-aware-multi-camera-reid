@@ -19,6 +19,8 @@ class Source(Body):
         default=None, pattern=r"^[A-Za-z0-9_-]{1,90}\.(mp4|avi|mov|mkv)$"
     )
     offset_us: int = 0
+    frames: int | None = Field(None, gt=0)
+    sha256: str | None = Field(None, pattern="^[a-f0-9]{64}$")
 
 
 class Registration(Body):
@@ -57,6 +59,14 @@ class Registration(Body):
         cameras = [s.camera for s in self.sources]
         if len(set(cameras)) != len(cameras) or self.end <= self.start:
             raise ValueError("Duplicate cameras or empty frame range")
+        if any(s.frames or s.sha256 for s in self.sources):
+            if (
+                self.mode != "video"
+                or self.start != 0
+                or any(not s.frames or not s.sha256 for s in self.sources)
+                or max(s.frames for s in self.sources) != self.end
+            ):
+                raise ValueError("Invalid recording manifest")
         if self.mode == "video":
             if any(not s.file for s in self.sources):
                 raise ValueError("Expected video filenames")
@@ -86,6 +96,10 @@ class Job(Body):
 
 class Lease(Body):
     token: UUID
+
+
+class Claim(Lease):
+    queued: bool = False
 
 
 class Progress(Lease):

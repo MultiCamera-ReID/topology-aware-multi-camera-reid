@@ -33,15 +33,17 @@ import "@fontsource-variable/inter";
 import "./style.css";
 import { Boxes, PeopleBar, usePeople } from "./evidence";
 
+import { Processing } from "./processing";
 type Source = { camera: number; file: string | null };
-type Run = {
+export type Run = {
+  attempt: number;
   id: string;
   status: "pending" | "running" | "completed" | "failed";
   error: string | null;
   checkpoint: Record<string, number>;
   payload: {
     mode: "saved" | "scout" | "video";
-    sources: Source[];
+    sources: (Source & { sha256?: string })[];
     start: number;
     end: number;
     parent_id?: string;
@@ -566,6 +568,13 @@ function App() {
               Check for recordings
             </button>
           </Notice>
+        ) : run.payload.sources[0]?.sha256 && !run.payload.parent_id ? (
+          <Processing
+            key={run.id}
+            run={run}
+            review={link}
+            refresh={() => retry((x) => x + 1)}
+          />
         ) : run.status === "completed" ? (
           <Board key={run.id} run={run} />
         ) : (

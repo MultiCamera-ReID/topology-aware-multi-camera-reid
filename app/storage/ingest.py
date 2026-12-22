@@ -80,6 +80,8 @@ def ingest(session, job):
             if (
                 Path(src["path"].replace(chr(92), "/")).name != source["file"]
                 or src["offset_us"] != source["offset_us"]
+                or src.get("frames") != source.get("frames")
+                or src.get("sha256") != source.get("sha256")
             ):
                 raise ValueError("Video mismatch")
     checked = verify(run)

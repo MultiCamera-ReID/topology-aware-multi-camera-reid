@@ -42,13 +42,13 @@ def graph_file(request, data):
     return target
 
 
-def execute(client, rid, settings):
+def execute(client, rid, settings, *, queued=False):
     token = uuid4()
 
     def notify(action="progress", **kwargs):
         return client.update(rid, action, token, **kwargs)
 
-    job = notify("claim")
+    job = notify("claim", queued=True) if queued else notify("claim")
     if job.status == "completed":
         return job
     request = job.payload
@@ -74,7 +74,7 @@ def execute(client, rid, settings):
                 try:
                     while child.poll() is None:
                         try:
-                            child.wait(timeout=30)
+                            child.wait(timeout=5)
                         except subprocess.TimeoutExpired:
                             notify()
                 except BaseException:
@@ -134,9 +134,17 @@ def execute(client, rid, settings):
                         path = (base / source.file).resolve()
                         if path.parent != base or not path.is_file():
                             raise ValueError("Missing registered video")
-                        videos[source.camera] = dict(
-                            path=str(path), offset_us=source.offset_us
-                        )
+                        info = dict(path=str(path), offset_us=source.offset_us)
+                        if source.sha256:
+                            with path.open("rb") as video:
+                                digest = hashlib.file_digest(
+                                    video, "sha256"
+                                ).hexdigest()
+                            if digest != source.sha256:
+                                raise ValueError("Recording checksum changed")
+                            info.update(frames=source.frames, sha256=digest)
+                            notify()
+                        videos[source.camera] = info
                     manifest = attempt / "videos.json"
                     manifest.write_text(json.dumps(videos))
                     args = ["--dataset", "video", "--video-manifest", manifest]

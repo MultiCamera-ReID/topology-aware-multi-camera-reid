@@ -15,7 +15,16 @@ from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.contracts import History, Hit, Job, Lease, Progress, Registration, Search
+from app.api.contracts import (
+    Claim,
+    History,
+    Hit,
+    Job,
+    Lease,
+    Progress,
+    Registration,
+    Search,
+)
 from app.reid import registry
 from app.storage import schema_v1 as db
 from app.storage.database import get_db_session
@@ -70,7 +79,18 @@ def register(
         str, Header(alias="Idempotency-Key", pattern=r"^[a-zA-Z0-9_-]{1,100}$")
     ],
 ) -> Job:
+    if key.startswith("upload-"):
+        raise HTTPException(422, "Reserved session key")
+    if request.sources[0].sha256 and not request.parent_id:
+        raise HTTPException(422, "Start an uploaded recording from its saved session")
+    return register_job(request, session, key)
+
+
+def register_job(request, session, key, recording=None):
     payload = request.model_dump()
+    for source in payload["sources"]:
+        if source["frames"] is None:
+            del source["frames"], source["sha256"]
     for field in ("encoder_id", "parent_id"):
         if payload[field] is None:
             del payload[field]
@@ -106,12 +126,21 @@ def register(
             409, "Idempotency key already registered with different inputs"
         )
     if created:
-        bind_run(session, created, payload)
-        for source in request.sources:
+        if recording:
+            from app.storage.recordings import bindings
+
+            session.execute(
+                insert(bindings).values(
+                    run_id=created, session_id=recording.id, revision=recording.revision
+                )
+            )
+        else:
+            bind_run(session, created, payload)
+        for source, fields in zip(request.sources, payload["sources"], strict=True):
             info = dict(
                 dataset="video" if request.mode == "video" else "scout",
                 sequence=1,
-                **source.model_dump(),
+                **fields,
             )
             sid = fingerprint(info)
             ensure(session, db.sources, sid, info)
@@ -143,8 +172,14 @@ def status(rid: UUID, session: SessionDep) -> Job:
 
 
 @router.post("/runs/{rid}/claim")
-def claim(rid: UUID, body: Lease, session: SessionDep) -> Job:
+def claim(rid: UUID, body: Claim, session: SessionDep) -> Job:
     row = fetch(session, rid, lock=True)
+    if body.queued and (
+        row.status == "failed"
+        or not row.request_key.startswith("upload-")
+        or not row.payload["sources"][0].get("sha256")
+    ):
+        raise HTTPException(409, "Job is no longer queued")
     now = datetime.now(UTC)
     if row.status == "completed":
         return public(row)
@@ -235,10 +270,14 @@ def tracks(
     limit: Limit = 50,
     offset: Offset = 0,
     camera: Annotated[int | None, Query(ge=0, le=7)] = None,
+    indexed: bool = False,
 ) -> list[dict]:
     row = fetch(session, rid, completed=True)
     t = db.tracks.c
     query = select(db.tracks).where(t.run_id == row.id)
+    if indexed:
+        v = db.vectors.c
+        query = query.join(db.vectors, (v.run_id == t.run_id) & (v.track == t.key))
     if camera is not None:
         query = query.where(t.camera == camera)
     return [

@@ -151,13 +151,20 @@ def search(api, job):
         track = focused
     else:
         cam, page = st.columns([2, 1])
+        uploaded = job.payload.mode == "video" and job.payload.sources[0].sha256
+        cameras = [s.camera for s in job.payload.sources]
         camera = cam.selectbox(
-            "Source camera", [s.camera for s in job.payload.sources], key="camera" + rid
+            "Source camera",
+            ["All cameras", *cameras] if uploaded else cameras,
+            key="camera" + rid,
         )
         n = page.number_input("Track page", 1, step=1, key="pg" + rid + str(camera))
-        tracks = api.request(
-            list[dict], prefix + f"/tracks?camera={camera}&offset={(n - 1) * 50}"
-        )
+        params = f"offset={(n - 1) * 50}"
+        if camera != "All cameras":
+            params += f"&camera={camera}"
+        if uploaded:
+            params += "&indexed=true"
+        tracks = api.request(list[dict], prefix + "/tracks?" + params)
         if not tracks:
             st.info("No tracks on this page.")
             return

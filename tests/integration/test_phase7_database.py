@@ -353,3 +353,33 @@ def test_recording_sessions(api, tmp_path, monkeypatch):
     assert client.delete(a + url + "?revision=3").status_code == 200
     assert client.delete(a + "?revision=4").is_success
     assert len(list(tmp_path.glob("*.mp4"))) == 1
+
+    assert client.post(b + "/start", json={"revision": 1}).status_code == 409
+    job = client.post(b + "/start", json={"revision": 2}).json()
+    rid = job["id"]
+    assert client.post(b + "/start", json={"revision": 2}).json()["id"] == rid
+    assert job["payload"]["sources"][0]["sha256"] == media["sha256"]
+    assert client.delete(b + "?revision=2").status_code == 409
+    assert client.put(b, json=edit).status_code == 409
+    run = "/v1/runs/" + rid
+    controls = base + "/jobs/" + rid
+    assert client.get(controls).json()["media"]
+    assert not client.get(controls).json()["indexed"]
+    assert rid in client.post("/v1/queue/poll").json()
+    assert client.post(controls + "/cancel", json={"attempt": 0}).is_success
+    assert rid not in client.post("/v1/queue/poll").json()
+    token = str(uuid4())
+    assert (
+        client.post(run + "/claim", json={"token": token, "queued": True}).status_code
+        == 409
+    )
+    assert client.post(controls + "/retry", json={"attempt": 0}).is_success
+    assert client.post(run + "/claim", json={"token": token, "queued": True}).is_success
+    assert client.post(
+        run + "/progress", json={"token": token, "stage": "tracking"}
+    ).is_success
+    assert client.post(controls + "/cancel", json={"attempt": 0}).status_code == 409
+    assert client.post(controls + "/cancel", json={"attempt": 1}).is_success
+    assert client.post(run + "/progress", json={"token": token}).status_code == 409
+    retry = client.post(controls + "/retry", json={"attempt": 1}).json()
+    assert retry["status"] == "pending" and retry["checkpoint"] == {"tracking": 1}

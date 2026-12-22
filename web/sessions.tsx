@@ -126,7 +126,9 @@ export function Sessions({ leave }: { leave: () => void }) {
   const [draft, set] = useState<Draft>();
   const [reload, resetFields] = useState(0);
   const [pending, queue] = useState<Pending[]>([]);
-  const [busy, work] = useState(false);
+  const [working, work] = useState(false);
+  const [starting, begin] = useState(false);
+  const busy = working || starting;
   const [dirty, edit] = useState(false);
   const [error, fail] = useState("");
   const [note, notify] = useState("");
@@ -148,10 +150,10 @@ export function Sessions({ leave }: { leave: () => void }) {
       event.preventDefault();
       event.returnValue = true;
     };
-    if (busy || dirty || pending.length)
+    if (working || dirty || pending.length)
       window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [busy, dirty, pending.length]);
+  }, [working, dirty, pending.length]);
   async function action(fn: () => Promise<void>) {
     work(true);
     fail("");
@@ -257,6 +259,27 @@ export function Sessions({ leave }: { leave: () => void }) {
         );
       else notify("Session saved. Recordings are ready for review.");
     });
+  }
+  async function start() {
+    if (!draft || busy || dirty || pending.length || starting) return;
+    if (
+      !window.confirm(
+        "Start processing? This locks recordings and timing for this run.",
+      )
+    )
+      return;
+    begin(true);
+    try {
+      const run = await request<{ id: string }>(
+        "/" + draft.id + "/start",
+        "POST",
+        { revision: draft.revision },
+      );
+      location.assign("/?run=" + run.id);
+    } catch (e) {
+      begin(false);
+      fail((e as Error).message);
+    }
   }
   function remove(c: Camera) {
     if (
@@ -546,6 +569,16 @@ export function Sessions({ leave }: { leave: () => void }) {
             <small>
               Draft · Revision {draft.revision} · Processing has not started
             </small>
+          )}
+          {!!draft?.cameras.length && (
+            <button
+              className="solid"
+              type="button"
+              disabled={busy || dirty || !!pending.length}
+              onClick={start}
+            >
+              {starting ? "Registering…" : "Start processing"}
+            </button>
           )}
           {draft && !pending.length && !draft.cameras.length && (
             <button type="button" disabled={busy} onClick={discard}>
