@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import "./preview.css";
+import { Detections } from "./detections";
 
 const pages = ["search", "map", "rehearsal"];
 export const previewPage = pages.includes(location.pathname.slice(1))
@@ -242,7 +243,9 @@ function Gallery({ select }: { select: (n: number) => void }) {
         <Tabs
           labels={["Text", "Image", "Both", "ID"]}
           value={mode}
-          set={change}
+          set={(i) =>
+            i === 3 ? location.assign("/search" + query) : change(i)
+          }
         />
         {(mode === 0 || mode === 2) && (
           <Field label="Description">
@@ -252,11 +255,6 @@ function Gallery({ select }: { select: (n: number) => void }) {
               onChange={(event) => describe(event.target.value)}
               placeholder="Person wearing a red shirt and carrying a black backpack"
             />
-          </Field>
-        )}
-        {mode === 3 && (
-          <Field label="Person number">
-            <input type="number" min="1" placeholder="12" />
           </Field>
         )}
         {(mode === 1 || mode === 2) && (
@@ -864,6 +862,8 @@ export function Preview({ review }: { review: string }) {
   const [pending, notify] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const search = previewPage === "search";
+  const live =
+    search && new URLSearchParams(location.search).get("demo") !== "1";
   const map = previewPage === "map";
   const alias = "Person " + aliases[person];
   function go(next: Screen, target = person) {
@@ -992,59 +992,67 @@ export function Preview({ review }: { review: string }) {
             </a>
           )}
         </div>
-        <div className="pv-banner">
-          <Info />
-          <span>
-            <b>UI preview</b> · Illustrative data only. No processing, uploads
-            or changes are saved.
-          </span>
-        </div>
-        {search ? (
-          <>
-            <div hidden={screen !== "gallery"}>
-              <Gallery
-                select={(i) => {
-                  select(i);
-                  choose(0);
-                  lock(false);
-                  go("story", i);
-                }}
-              />
-            </div>
-            {screen === "story" && (
-              <div className="pv-columns">
-                <aside className="pv-panel">
-                  <Portrait person={person} />
-                  <h2>{alias}</h2>
-                  <dl>
-                    <dt>First seen</dt>
-                    <dd>{times[0]}</dd>
-                    <dt>Last seen</dt>
-                    <dd>{times[4]}</dd>
-                    <dt>Cameras</dt>
-                    <dd>4</dd>
-                    <dt>Sightings</dt>
-                    <dd>5</dd>
-                  </dl>
-                  <small>
-                    {locked
-                      ? "Locked for this preview. Open Person Map to review the journey."
-                      : "Lock this example person to preview their map."}
-                  </small>
-                </aside>
-                <Sightings person={person} visit={visit} choose={choose} />
-              </div>
-            )}
-            {screen === "journey" && <Graph person={person} />}
-            {screen === "export" && <Export person={person} />}
-          </>
-        ) : map ? (
-          <div className="pv-columns">
-            <MapSettings />
-            <Graph />
+        {live ? (
+          <div className="pv-stack" style={{ marginTop: 24 }}>
+            <Detections requested={run} />
           </div>
         ) : (
-          <Rehearsal review={review} />
+          <>
+            <div className="pv-banner">
+              <Info />
+              <span>
+                <b>UI preview</b> · Illustrative data only. No processing,
+                uploads or changes are saved.
+              </span>
+            </div>
+            {search ? (
+              <>
+                <div hidden={screen !== "gallery"}>
+                  <Gallery
+                    select={(i) => {
+                      select(i);
+                      choose(0);
+                      lock(false);
+                      go("story", i);
+                    }}
+                  />
+                </div>
+                {screen === "story" && (
+                  <div className="pv-columns">
+                    <aside className="pv-panel">
+                      <Portrait person={person} />
+                      <h2>{alias}</h2>
+                      <dl>
+                        <dt>First seen</dt>
+                        <dd>{times[0]}</dd>
+                        <dt>Last seen</dt>
+                        <dd>{times[4]}</dd>
+                        <dt>Cameras</dt>
+                        <dd>4</dd>
+                        <dt>Sightings</dt>
+                        <dd>5</dd>
+                      </dl>
+                      <small>
+                        {locked
+                          ? "Locked for this preview. Open Person Map to review the journey."
+                          : "Lock this example person to preview their map."}
+                      </small>
+                    </aside>
+                    <Sightings person={person} visit={visit} choose={choose} />
+                  </div>
+                )}
+                {screen === "journey" && <Graph person={person} />}
+                {screen === "export" && <Export person={person} />}
+              </>
+            ) : map ? (
+              <div className="pv-columns">
+                <MapSettings />
+                <Graph />
+              </div>
+            ) : (
+              <Rehearsal review={review} />
+            )}
+          </>
         )}
         <dialog
           ref={dialog}

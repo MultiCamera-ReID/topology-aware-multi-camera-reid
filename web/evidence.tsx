@@ -20,7 +20,7 @@ export type Observation = {
   height: number;
   detection: { box: number[]; confidence: number };
 };
-type Directory = Record<string, { number: number; camera: number }>;
+export type Directory = Record<string, { number: number; camera: number }>;
 type Visit = {
   key: string;
   camera: number;
@@ -323,14 +323,15 @@ function Results({
   );
 }
 
-function Evidence({
+export function Evidence({
   run,
   row,
   people,
   close,
 }: {
   run: string;
-  row: Observation;
+  row: Pick<Observation, "track" | "identity" | "camera" | "exclusion"> &
+    Partial<Pick<Observation, "frame" | "detection">>;
   people: Directory;
   close: () => void;
 }) {
@@ -363,15 +364,17 @@ function Evidence({
       <div className="ehead">
         <button onClick={close}>
           <ArrowLeft />
-          Back to cameras
+          {row.detection ? "Back to cameras" : "Back to results"}
         </button>
         <small>Recorded predictions</small>
       </div>
       <div className="ebody">
         <h2>Person {people[row.track].number}</h2>
         <p>
-          {camera(row.camera)} · Frame {row.frame} · Detection score{" "}
-          {row.detection.confidence.toFixed(3)}
+          {camera(row.camera)} {row.frame != null && <>· Frame {row.frame}</>}
+          {row.detection && (
+            <> · Detection score {row.detection.confidence.toFixed(3)}</>
+          )}
         </p>
         {row.exclusion && <p>No appearance descriptor for this track.</p>}
         <h3>Predicted journey</h3>

@@ -1,3 +1,4 @@
+import { get, runs, runName } from "./recordings";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Navigation, Preview, previewPage } from "./preview";
@@ -54,38 +55,6 @@ const icons = [Square, Columns2, Grid2X2, Grid3X3];
 const review = import.meta.env.DEV ? "http://127.0.0.1:8577/" : "/review";
 const offline = review + "?offline=1";
 
-async function get<T>(path: string): Promise<T[]> {
-  const response = await fetch("/v1/" + path, {
-    signal: AbortSignal.timeout(12000),
-    cache: "no-store",
-  });
-  if (!response.ok) throw Error("Request failed");
-  const data = await response.json();
-  if (!Array.isArray(data)) throw Error("Unexpected response");
-  return data;
-}
-async function runs() {
-  const list: Run[] = [];
-  for (;;) {
-    const page = await get<Run>("runs?limit=100&offset=" + list.length);
-    list.push(...page);
-    if (page.length < 100) return list;
-  }
-}
-function name(run: Run) {
-  const p = run.payload;
-  return (
-    (p.mode === "saved"
-      ? "SCOUT validation"
-      : p.mode === "video"
-        ? "Video session"
-        : p.parent_id
-          ? "SCOUT comparison"
-          : "SCOUT sample") +
-    " · " +
-    run.id.slice(0, 8)
-  );
-}
 function time(us: number | null | undefined) {
   if (us == null) return "Time unavailable";
   const ms = Math.round(us / 1000);
@@ -508,7 +477,7 @@ function App() {
                 >
                   {list?.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {name(r)}
+                      {runName(r)}
                     </option>
                   ))}
                 </select>

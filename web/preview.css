@@ -489,3 +489,26 @@
     padding: 14px;
   }
 }
+
+.det-photo {
+  display: grid;
+  place-items: center;
+  height: 230px;
+  background: #e6efee;
+  color: #416460;
+  overflow: hidden;
+}
+.det-photo img {
+  height: 230px;
+  width: 100%;
+  object-fit: contain;
+}
+.preview .pv-panel select {
+  text-overflow: ellipsis;
+}
+@media (max-width: 600px) {
+  .det-photo,
+  .det-photo img {
+    height: 190px;
+  }
+}
