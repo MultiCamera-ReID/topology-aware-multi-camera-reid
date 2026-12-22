@@ -34,6 +34,7 @@ import "./style.css";
 import { Boxes, PeopleBar, usePeople } from "./evidence";
 
 import { Processing } from "./processing";
+import { Playback } from "./playback";
 type Source = { camera: number; file: string | null };
 export type Run = {
   attempt: number;
@@ -568,6 +569,12 @@ function App() {
               Check for recordings
             </button>
           </Notice>
+        ) : run.status === "completed" ? (
+          <Playback
+            key={run.id}
+            run={run}
+            fallback={run.payload.mode !== "video" ? <Board run={run} /> : null}
+          />
         ) : run.payload.sources[0]?.sha256 && !run.payload.parent_id ? (
           <Processing
             key={run.id}
@@ -575,8 +582,6 @@ function App() {
             review={link}
             refresh={() => retry((x) => x + 1)}
           />
-        ) : run.status === "completed" ? (
-          <Board key={run.id} run={run} />
         ) : (
           <Notice
             icon={
@@ -593,6 +598,22 @@ function App() {
             </a>
           </Notice>
         )}
+        {run?.status === "completed" &&
+          !error &&
+          (run.payload.sources[0]?.sha256 && !run.payload.parent_id ? (
+            <Processing
+              key={run.id}
+              run={run}
+              review={link}
+              refresh={() => retry((x) => x + 1)}
+            />
+          ) : (
+            run.payload.mode === "video" && (
+              <a className="solid" href={link + "&view=search"}>
+                Inspect recorded tracks
+              </a>
+            )
+          ))}
       </main>
     </>
   );

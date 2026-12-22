@@ -208,6 +208,25 @@ def test_api(api, tmp_path, monkeypatch):
     assert client.post(base + "/ingest", json=lease).json() == job
     assert len(client.get(base + "/tracks").json()) == 3
     frame = client.get(base + "/frame/0").json()
+    from app.api import playback
+
+    monkeypatch.setattr(playback, "ROOT", tmp_path / "playback")
+    folder = playback.ROOT / rid / str(n)
+    folder.mkdir(parents=True)
+    (folder / "0.mp4").write_bytes(b"0123456789")
+    (folder / "0.json").write_text(
+        json.dumps(dict(width=160, height=96, period=100000, timeline=[[0, 0]]))
+    )
+    url = base + "/playback"
+    assert client.get(url).json()[0]["timeline"] == [[0, 0]]
+    part = client.get(url + "/0/video", headers={"Range": "bytes=3-5"})
+    assert part.status_code == 206 and part.content == b"345"
+    assert client.get(url + "/1/video").status_code == 404
+    assert client.get(url + "/7/video").status_code == 404
+    assert client.get(url + "/0/overlays?start=0&end=1").json() == [
+        r for r in frame if r["camera"] == 0
+    ]
+    assert client.get(url + "/0/overlays?start=0&end=65").status_code == 422
     people = client.get(base + "/people").json()
     assert set(people) == set(keys)
     assert sorted(person["number"] for person in people.values()) == [1, 2, 3]

@@ -226,6 +226,9 @@ def execute(client, rid, settings, *, queued=False):
             else:
                 evaluation.mkdir()
             job = notify(stage=current)
+        if not request.parent_id and (request.mode == "video" or settings.scout_root):
+            current = "playback"
+            run(sys.executable, "scripts.processing.playback", "--run", job.id)
         current = "ingestion"
         return notify("ingest")
     except BaseException:

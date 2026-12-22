@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import "./evidence.css";
 
-type Observation = {
+export type Observation = {
   track: string;
   identity: string;
   camera: number;
@@ -42,7 +42,7 @@ const stamp = (value: number | null) =>
   value == null ? "Time unavailable" : value.toFixed(3) + " s";
 const colour = (n: number) => "hsl(" + ((n * 137.508) % 360) + " 90% 68%)";
 
-function useData<T>(path: string) {
+export function useData<T>(path: string) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{
     path: string;
@@ -82,18 +82,20 @@ export function usePeople(
   run: string,
   frame: number | undefined,
   pause: () => void,
+  live?: { data: Observation[]; failed: boolean; retry: () => void },
 ) {
   const directory = useData<Directory>(run + "/people");
-  const observations = useData<Observation[]>(
-    frame === undefined ? "" : run + "/frame/" + frame,
+  const sampled = useData<Observation[]>(
+    live || frame === undefined ? "" : run + "/frame/" + frame,
   );
+  const observations = live ?? sampled;
   const [enabled, toggle] = useState(true);
   const [selected, select] = useState<string>();
   const [open, setOpen] = useState(false);
   const rows =
     directory.data && observations.data
       ? observations.data.filter(
-          (r) => r.frame === frame && directory.data![r.track],
+          (r) => (live || r.frame === frame) && directory.data![r.track],
         )
       : [];
   const people = directory.data ?? {};

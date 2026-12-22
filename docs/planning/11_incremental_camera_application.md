@@ -73,8 +73,10 @@ Treat each numbered increment as a separate reviewable change. Split API and UI 
 
 #### 06. Deliver continuous synchronized playback
 
-- [ ] Prepare browser-compatible, seekable media for uploads and approved SCOUT frames. Preserve source-to-preview timestamp mapping. Serve authorized range requests and bounded overlay windows. Add play, pause, step, seek, speed, rewind, full screen and overlay toggles.
-- [ ] Drive each camera from a common session clock using real timestamps and offsets. Handle unequal frame rates, gaps, different durations and unavailable media. Decode only visible streams and retain sampled fallback.
+[Player and preview preparation](../guides/continuous_playback.md). Local marker rehearsal passed. Full SCOUT playback on the presentation machine remains to be verified.
+
+- [x] Prepare browser-compatible, seekable media for uploads and approved SCOUT frames. Preserve source-to-preview timestamp mapping. Serve authorized range requests and bounded overlay windows. Add play, pause, step, seek, speed, rewind, full screen and overlay toggles.
+- [x] Drive each camera from a common session clock using real timestamps and offsets. Handle unequal frame rates, gaps, different durations and unavailable media. Decode only visible streams and retain sampled fallback.
 - **Pass when** known synchronization markers align within one source frame after seeking and pausing. Measure drift, memory and dropped frames during eight-camera playback on the presentation machine. Show gaps explicitly.
 
 **Demo B** — Start with an empty page, upload videos, process, revisit the session and play synchronized footage.
