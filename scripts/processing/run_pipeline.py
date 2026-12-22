@@ -16,7 +16,7 @@ import yaml
 from app.detection.yolo import PersonDetector
 from app.pipeline.ingestion import ScoutReader, VideoReader
 from app.pipeline.runner import encode_run, process_camera
-from app.reid.encoder import FrozenEncoder, model_config
+from app.reid.registry import build, resolve
 from app.tracking.bytetrack import Tracker
 from dotenv import load_dotenv
 
@@ -34,6 +34,7 @@ def main():
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--output", type=Path, default=Path("artifacts/runs"))
     parser.add_argument("--config", type=Path, default=Path("configs/pipeline.yaml"))
+    parser.add_argument("--model-id")
     parser.add_argument("--models", type=Path, default=Path("models"))
     parser.add_argument(
         "--reference", type=Path, default=Path("artifacts/clip_reference")
@@ -86,12 +87,13 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     (out / "crops").mkdir()
     started = time.perf_counter()
+    model = resolve(args.model_id)
     manifest = dict(
         schema=1,
         status="running",
         args=vars(args),
         config=cfg,
-        encoder=model_config(),
+        encoder=model,
         revision=subprocess.check_output(
             ["git", "rev-parse", "HEAD"], text=True
         ).strip(),
@@ -166,19 +168,13 @@ def main():
             print(cam, stats, flush=True)
             save()
         del detector, tracker
-        encoder = (
-            FrozenEncoder(args.reference, args.models / model_config()["weights_path"])
-            if obs
-            else None
-        )
-        keys, matrix = encode_run(
-            obs, encoder, cfg, model_config()["embedding_dimension"]
-        )
+        encoder = build(model, args.reference, args.models) if obs else None
+        keys, matrix = encode_run(obs, encoder, cfg, model["embedding_dimension"])
         np.savez(
             out / "descriptors.npz",
             keys=np.array(keys, dtype=str),
             vectors=matrix,
-            model=json.dumps(model_config(), sort_keys=True),
+            model=json.dumps(model, sort_keys=True),
         )
         elapsed = time.perf_counter() - started
         memory = psutil.Process().memory_info()

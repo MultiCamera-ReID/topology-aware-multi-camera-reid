@@ -1,0 +1,77 @@
+"""Content-addressed visual encoders. Only the offline importer reads PyTorch files."""
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+
+from app.reid.encoder import FrozenEncoder, model_config
+
+STORE = Path("artifacts/encoders")
+SHA = re.compile("[0-9a-f]{64}")
+
+
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def resolve(model_id=None):
+    base = model_config()
+    if model_id is None or model_id == fingerprint(base):
+        return base
+    if not SHA.fullmatch(model_id):
+        raise ValueError("Invalid encoder ID")
+    folder = STORE / model_id
+    cfg = json.loads((folder / "model.json").read_bytes())
+    if (
+        not isinstance(cfg, dict)
+        or fingerprint(cfg) != model_id
+        or cfg.get("training", {}).get("kind") != "stage2"
+        or cfg != tuned_config(base, cfg["training"])
+        or not (folder / "visual.npz").is_file()
+    ):
+        raise ValueError("Invalid encoder registration")
+    return cfg
+
+
+def tuned_config(base, training):
+    return dict(
+        base, version="stage2-v1", descriptor="stage2-cls-proj-v1", training=training
+    )
+
+
+def validate_state(module, state):
+    expected = module.state_dict()
+    if state.keys() != expected.keys():
+        raise ValueError("Missing or unexpected visual parameters")
+    for key, target in expected.items():
+        value = state[key]
+        if (
+            value.shape != target.shape
+            or value.dtype != target.dtype
+            or not np.isfinite(value.detach().cpu().numpy()).all()
+        ):
+            raise ValueError(f"Incompatible visual parameter {key}")
+    module.load_state_dict(state, strict=True)
+
+
+def build(cfg, reference=Path("artifacts/clip_reference"), models=Path("models")):
+    encoder = FrozenEncoder(reference, models / cfg["weights_path"])
+    if "training" in cfg:
+        import torch
+
+        archive = STORE / fingerprint(cfg) / "visual.npz"
+        if digest(archive) != cfg["training"]["archive_sha256"]:
+            raise ValueError("Changed visual weights")
+        with np.load(archive, allow_pickle=False) as arrays:
+            validate_state(
+                encoder.encoder, {k: torch.from_numpy(arrays[k]) for k in arrays.files}
+            )
+    return encoder

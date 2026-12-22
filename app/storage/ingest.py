@@ -1,7 +1,6 @@
 """Import immutable worker outputs in the caller's transaction."""
 
 import gzip
-import hashlib
 import json
 from pathlib import Path
 
@@ -11,8 +10,9 @@ from psycopg.types.json import Jsonb
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from app.pipeline.reuse import check_parent, crop_digest
 from app.pipeline.verify import lines, verify
-from app.reid.encoder import model_config
+from app.reid.registry import fingerprint, resolve
 from app.storage import schema_v1 as db
 from app.topology.geometry import digest
 
@@ -50,16 +50,22 @@ def ensure(session, table, key, payload):
         raise ValueError("Conflicting version")
 
 
-def fingerprint(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
-
-
 def ingest(session, job):
     run, folder, evaluation, graph_path = paths(job)
     manifest = read(run / "manifest.json")
     args = manifest["args"]
     req = job.payload
     expected = "phase51_full" if req["mode"] == "saved" else job.id
+    if req.get("parent_id"):
+        parent = session.execute(
+            select(db.runs).where(db.runs.c.id == req["parent_id"])
+        ).one()
+        expected = "phase51_full" if parent.payload["mode"] == "saved" else parent.id
+        t = db.evaluations.c
+        original = session.scalar(
+            select(t.payload).where(t.run_id == parent.id, t.kind == "verification")
+        )
+
     if (
         args["run_id"] != expected
         or args["dataset"] != ("video" if req["mode"] == "video" else "scout")
@@ -78,13 +84,22 @@ def ingest(session, job):
                 raise ValueError("Video mismatch")
     checked = verify(run)
     stats = read(folder / "association.json")
+    checked["crops_sha256"] = crop_digest(run)
+    if req.get("parent_id"):
+        check_parent(paths(parent)[0], run, original["hashes"], parent.id)
+        prior = read(paths(parent)[1] / "association.json")
+        if original.get("crops_sha256", checked["crops_sha256"]) != checked[
+            "crops_sha256"
+        ] or any(stats[k] != prior[k] for k in ("floor", "margin", "graph_sha256")):
+            raise ValueError("Comparison inputs changed")
     audit = read(folder / "verification.json")
     graph = read(graph_path)
     if (
         checked["hashes"] != stats["inputs"]
         or stats["graph_sha256"] != digest(graph_path)
         or stats["graph"] != graph["graph"]["id"]
-        or manifest["encoder"] != model_config()
+        or manifest["encoder"] != resolve(req.get("encoder_id"))
+        or (req.get("parent_id") and stats["graph"] != parent.graph_id)
         or any(clock["reversed"] for clock in checked["clock"].values())
     ):
         raise ValueError("Unverified inputs, timestamps or model")
@@ -199,5 +214,11 @@ def ingest(session, job):
             != tracking["label_hashes"]
         ):
             raise ValueError("Evaluation mismatch")
+        if (
+            req.get("parent_id")
+            and tracking["label_hashes"]
+            != read(paths(parent)[0] / "evaluation.json")["label_hashes"]
+        ):
+            raise ValueError("Changed annotation set")
         summary.update(tracking=tracking["macro"], identity=report["metrics"])
     copy("evaluations", ((k, Jsonb(v)) for k, v in summary.items()))

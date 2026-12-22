@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.contracts import History, Hit, Job, Lease, Progress, Registration, Search
+from app.reid import registry
 from app.storage import schema_v1 as db
 from app.storage.database import get_db_session
 from app.storage.ingest import ensure, fingerprint, ingest, paths
@@ -66,6 +67,23 @@ def register(
     ],
 ) -> Job:
     payload = request.model_dump()
+    for field in ("encoder_id", "parent_id"):
+        if payload[field] is None:
+            del payload[field]
+    if request.encoder_id:
+        try:
+            registry.resolve(request.encoder_id)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise HTTPException(422, "Unknown or invalid encoder") from exc
+    if request.parent_id:
+        parent = fetch(session, request.parent_id, completed=True)
+        if (
+            parent.payload.get("parent_id")
+            or any(payload[k] != parent.payload[k] for k in ("sources", "start", "end"))
+            or request.mode
+            != ("video" if parent.payload["mode"] == "video" else "scout")
+        ):
+            raise HTTPException(422, "Use an original run with identical inputs")
     created = session.scalar(
         upsert(db.runs)
         .values(
@@ -344,3 +362,56 @@ def crop(rid: UUID, track: str, frame: int, session: SessionDep):
                         headers={"Cache-Control": "no-store"},
                     )
     raise HTTPException(404, "Crop not found")
+
+
+@router.get("/models")
+def models():
+    base = registry.resolve()
+    result = {registry.fingerprint(base): base}
+    for path in registry.STORE.glob("*/model.json"):
+        try:
+            result[path.parent.name] = registry.resolve(path.parent.name)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return result
+
+
+@router.get("/runs/{rid}/comparison")
+def comparison(rid: UUID, session: SessionDep):
+    row = fetch(session, rid, completed=True)
+    if not row.payload.get("parent_id"):
+        raise HTTPException(409, "Expected a re-encoded run")
+    parent = fetch(session, row.payload["parent_id"], completed=True)
+
+    def summary(run):
+        data = evaluation(UUID(run.id), session)
+        return dict(
+            run_id=run.id,
+            model_id=run.model_id,
+            identity=data.get("identity"),
+            association=data["association"],
+            descriptors=data["verification"]["descriptors"],
+        )
+
+    original, candidate = summary(parent), summary(row)
+    delta = {}
+    if original["identity"] and candidate["identity"]:
+        for metric in (
+            "precision",
+            "recall",
+            "f1",
+            "assignment_f1",
+            "false_merges",
+            "splits",
+        ):
+            a, b = (
+                v["identity"]["combined"].get(metric) for v in (original, candidate)
+            )
+            if a is not None and b is not None:
+                delta[metric] = b - a
+    return dict(
+        original=original,
+        candidate=candidate,
+        graph_id=row.graph_id,
+        combined_delta=delta,
+    )

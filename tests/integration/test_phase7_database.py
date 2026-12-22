@@ -227,6 +227,13 @@ def test_api(api, tmp_path, monkeypatch):
     )
     assert client.get(base + "/identities/" + keys[0]).json()["identity"] == keys[0]
     assert client.get(base + "/crops/" + keys[0] + "/0").status_code == 200
+    models = client.get("/v1/models").json()
+    encoder_id = next(k for k, v in models.items() if v == model_config())
+    replay = dict(data, parent_id=rid, encoder_id=encoder_id)
+    assert register(str(uuid4()), replay).is_success
+    assert register(str(uuid4()), dict(replay, end=3)).status_code == 422
+    assert register(str(uuid4()), dict(replay, encoder_id="0" * 64)).status_code == 422
+    assert client.get(base + "/comparison").status_code == 409
     second = register(str(uuid4())).json()["id"]
     path = f"/v1/runs/{second}"
     lease, n = claim(path)

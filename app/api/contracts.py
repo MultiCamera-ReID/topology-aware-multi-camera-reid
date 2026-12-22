@@ -44,9 +44,16 @@ class Registration(Body):
     sources: list[Source] = Field(min_length=1, max_length=8)
     start: int = Field(ge=0)
     end: int = Field(gt=0)
+    encoder_id: str | None = Field(None, pattern="^[a-f0-9]{64}$")
+    parent_id: str | None = None
 
     @model_validator(mode="after")
     def valid(self) -> Self:
+        if self.parent_id is not None:
+            if str(UUID(self.parent_id)) != self.parent_id or not self.encoder_id:
+                raise ValueError("Re-encoding requires a parent UUID and encoder ID")
+        if self.mode == "saved" and self.encoder_id:
+            raise ValueError("Saved import uses the original model")
         cameras = [s.camera for s in self.sources]
         if len(set(cameras)) != len(cameras) or self.end <= self.start:
             raise ValueError("Duplicate cameras or empty frame range")

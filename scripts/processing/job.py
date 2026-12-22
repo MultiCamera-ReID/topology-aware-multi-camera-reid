@@ -90,6 +90,19 @@ def execute(client, rid, settings):
         track = stage("tracking") / job.id
         assoc = stage("association")
         evaluation = stage("evaluation")
+        if request.parent_id:
+            from types import SimpleNamespace
+
+            from app.storage.ingest import paths
+
+            parent = client.status(request.parent_id)
+            source, _, _, original_graph = paths(
+                SimpleNamespace(
+                    id=parent.id,
+                    checkpoint=parent.checkpoint,
+                    payload=parent.payload.model_dump(),
+                )
+            )
         for current in ("tracking", "association", "evaluation"):
             if current in job.checkpoint:
                 continue
@@ -103,6 +116,16 @@ def execute(client, rid, settings):
                 }[current]
                 if not (Path("artifacts") / marker).is_file():
                     raise FileNotFoundError(marker)
+            elif current == "tracking" and request.parent_id:
+                run(
+                    interpreter(".venv-worker"),
+                    "scripts.processing.reencode",
+                    source,
+                    track,
+                    parent.id,
+                    request.encoder_id,
+                )
+                run(sys.executable, "scripts.processing.verify_run", track)
             elif current == "tracking":
                 if request.mode == "video":
                     base = (settings.data_root / "videos").resolve()
@@ -125,6 +148,7 @@ def execute(client, rid, settings):
                     interpreter(".venv-worker"),
                     "scripts.processing.run_pipeline",
                     *args,
+                    *(["--model-id", request.encoder_id] if request.encoder_id else []),
                     "--config",
                     "configs/pipeline_phase51.yaml",
                     "--output",
@@ -141,7 +165,12 @@ def execute(client, rid, settings):
                 run(sys.executable, "scripts.processing.verify_run", track)
             elif current == "association":
                 data = attempt / "data"
-                graph = graph_file(request, data)
+                if request.parent_id:
+                    graph = data / "topology/graph.json"
+                    graph.parent.mkdir(parents=True)
+                    shutil.copyfile(original_graph, graph)
+                else:
+                    graph = graph_file(request, data)
                 run(
                     sys.executable,
                     "scripts.processing.associate",
@@ -206,12 +235,27 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--request", type=Path)
     source.add_argument("--resume")
+    source.add_argument("--reencode")
+    parser.add_argument("--model-id")
     parser.add_argument("--key")
     args = parser.parse_args()
     settings = load_settings()
     client = Client(settings.api_base_url)
     try:
         rid = args.resume
+        if bool(args.model_id) != bool(args.reencode):
+            parser.error("Use --reencode with --model-id")
+        if args.reencode:
+            if not args.key:
+                parser.error("--key required for registration")
+            parent = client.status(args.reencode)
+            payload = parent.payload.model_dump()
+            payload.update(
+                parent_id=parent.id,
+                encoder_id=args.model_id,
+                mode="video" if parent.payload.mode == "video" else "scout",
+            )
+            rid = client.register(Registration(**payload), args.key).id
         if args.request:
             if not args.key:
                 parser.error("--key required for registration")
