@@ -50,8 +50,14 @@ services:
       dockerfile: docker/ui/Dockerfile
     environment:
       API_BASE_URL: http://backend:8000
+      STREAMLIT_THEME_PRIMARY_COLOR: "#08796e"
+      STREAMLIT_THEME_BASE: light
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+      STREAMLIT_CLIENT_TOOLBAR_MODE: minimal
     ports:
       - "127.0.0.1:${STREAMLIT_PORT:-8501}:8501"
+    volumes:
+      - ./artifacts/replay:/app/artifacts/replay:ro
     depends_on:
       backend:
         condition: service_healthy

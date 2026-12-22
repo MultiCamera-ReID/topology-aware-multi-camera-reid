@@ -415,3 +415,44 @@ def comparison(rid: UUID, session: SessionDep):
         graph_id=row.graph_id,
         combined_delta=delta,
     )
+
+
+@router.get("/runs/{rid}/frame/{frame}")
+def frame_tracks(rid: UUID, frame: int, session: SessionDep) -> list[dict]:
+    row = fetch(session, rid, completed=True)
+    if not row.payload["start"] <= frame < row.payload["end"]:
+        raise HTTPException(404, "Frame outside run")
+    t, o = db.tracks.c, db.observations.c
+    query = (
+        select(t.key, t.identity, t.camera, t.exclusion, o.payload)
+        .select_from(db.observations.join(db.tracks))
+        .where(o.run_id == row.id, o.frame == frame)
+        .order_by(t.camera, t.key)
+    )
+    return [
+        dict(track=k, identity=i, camera=c, exclusion=e, **obs)
+        for k, i, c, e, obs in session.execute(query)
+    ]
+
+
+@router.get("/runs/{rid}/ranking")
+def ranking(rid: UUID, track: str, session: SessionDep, limit: Limit = 10) -> dict:
+    row = fetch(session, rid, completed=True)
+    t = db.decisions.c
+    query = select(t.payload).where(
+        t.run_id == row.id, (t.left_key == track) | (t.right_key == track)
+    )
+    rows = list(session.scalars(query))
+    result = {}
+    for variant in ("appearance", "combined"):
+
+        def order(item, variant=variant):
+            value = item["variants"][variant][0]
+            return (-(value if value is not None else -1), item["a"], item["b"])
+
+        ranked = sorted((r for r in rows if variant in r["variants"]), key=order)
+        result[variant] = ranked[:limit]
+    result["rejected"] = [
+        item for item in ranked if item["variants"]["combined"][2] != "accepted"
+    ][:limit]
+    return result

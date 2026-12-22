@@ -207,6 +207,16 @@ def test_api(api, tmp_path, monkeypatch):
     assert job["status"] == "completed"
     assert client.post(base + "/ingest", json=lease).json() == job
     assert len(client.get(base + "/tracks").json()) == 3
+    frame = client.get(base + "/frame/0").json()
+    assert {item["track"] for item in frame} == set(keys)
+    assert client.get(base + "/frame/1").status_code == 404
+    scores = client.get(base + "/ranking", params={"track": keys[0]}).json()
+    assert not scores["appearance"] and scores["combined"] == scores["rejected"]
+    assert set(scores) == {"appearance", "combined", "rejected"}
+    assert (
+        client.get(base + "/ranking", params={"track": "missing"}).json()["combined"]
+        == []
+    )
     query = dict(track=keys[0], model_id=job["model_id"])
     result = client.post(base + "/search", json=query).json()
     assert [h["track"] for h in result] == [keys[2], keys[1]]
