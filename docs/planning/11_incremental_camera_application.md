@@ -1,6 +1,6 @@
 # Camera review and person search — incremental implementation plan
 
-**Status** — Step 01 baseline and [interactive wireframes](../design/camera-review.html) prepared against main at `a51913b`. See the [review notes](../design/step_01_review.md) before starting Step 02. The [independent training work](10_parallel_ui_and_clipreid.md) can continue throughout.
+**Status** ? Steps 01 and 02 are implemented on main. See the [design review](../design/step_01_review.md) and the [camera grid guide](../guides/camera_grid.md). The [independent training work](10_parallel_ui_and_clipreid.md) can continue throughout.
 
 ## Target user experience
 
@@ -37,9 +37,11 @@ Treat each numbered increment as a separate reviewable change. Split API and UI 
 
 #### 02. Build the application shell and read-only camera grid
 
-- [ ] Add the frontend service, navigation, typography, reusable controls, route state and API error handling. Use existing runs and sources to populate a temporary session selector. Keep the last valid selection on refresh.
-- [ ] Show camera names, timestamps, processing state, full-screen action and 1/2/4/8 layouts. Use existing recorded previews through a scoped media API. Only show the empty upload state after a successful empty response. Label sampled playback clearly.
+- [x] Add the frontend service, navigation, typography, reusable controls, route state and API error handling. Use existing runs and sources to populate a temporary session selector. Keep the last valid selection on refresh.
+- [x] Show camera names, timestamps, processing state, full-screen action and 1/2/4/8 layouts. Use existing recorded previews through a scoped media API. Only show the empty upload state after a successful empty response. Label sampled playback clearly.
 - **Pass when** a real eight-camera run and an empty installation both render correctly. An offline API shows Retry and recovery options. The existing Streamlit URL still works.
+
+**Verification** ? Chrome loaded all eight real validation cameras, tested each layout, expanded a view, restored frame 8401 on refresh and opened the selected run in Streamlit. The narrow layout passed at 390 pixels. Intercepted empty and failed responses showed distinct states and Retry recovered. Preview scope and Streamlit regression tests passed.
 
 #### 03. Connect replay to existing person evidence
 

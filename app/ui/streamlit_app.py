@@ -391,6 +391,20 @@ def browse(api):
         return
     jobs.sort(key=lambda j: j.payload.mode != "saved")
     by_id = {j.id: j for j in jobs}
+    requested = st.query_params.get("run")
+    if requested and requested not in by_id:
+        try:
+            linked = api.status(requested)
+            by_id[linked.id] = linked
+        except (ValueError, APIError):
+            st.warning("Requested recording unavailable. Choose a run below.")
+    if "selected_run" not in st.session_state:
+        if requested in by_id:
+            st.session_state.selected_run = requested
+            section = {"search": "Person search", "map": "Performance & topology"}
+            st.session_state.section = section.get(
+                st.query_params.get("view"), "Replay"
+            )
     run_id = st.sidebar.selectbox(
         "Run",
         list(by_id),
@@ -483,6 +497,4 @@ except APIError as exc:
     st.button("Retry connection")
     st.info("Choose Offline replay or Faculty cases while the API is unavailable.")
 except (OSError, json.JSONDecodeError):
-    st.warning(
-        "Replay unavailable. See docs/guides/phase_8.md to restore them."
-    )
+    st.warning("Replay unavailable. See docs/guides/phase_8.md to restore them.")

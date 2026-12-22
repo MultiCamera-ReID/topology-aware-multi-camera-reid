@@ -1,0 +1,567 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Cctv,
+  ScanSearch,
+  Network,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  X,
+  RefreshCw,
+  CloudOff,
+  VideoOff,
+  UploadCloud,
+  CircleCheck,
+  LoaderCircle,
+  Layers,
+  Square,
+  Columns2,
+  Grid2X2,
+  Grid3X3,
+  Clock3,
+  Film,
+  Settings2,
+} from "lucide-react";
+import "@fontsource-variable/inter";
+import "./style.css";
+
+type Source = { camera: number; file: string | null };
+type Run = {
+  id: string;
+  status: "pending" | "running" | "completed" | "failed";
+  error: string | null;
+  checkpoint: Record<string, number>;
+  payload: {
+    mode: "saved" | "scout" | "video";
+    sources: Source[];
+    start: number;
+    end: number;
+    parent_id?: string;
+  };
+};
+type Point = { frame: number; times: Record<string, number | null> };
+const params = new URLSearchParams(location.search);
+const layouts = [1, 2, 4, 8];
+const icons = [Square, Columns2, Grid2X2, Grid3X3];
+const review = import.meta.env.DEV ? "http://127.0.0.1:8577/" : "/review";
+const offline = review + "?offline=1";
+
+async function get<T>(path: string): Promise<T[]> {
+  const response = await fetch("/v1/" + path, {
+    signal: AbortSignal.timeout(12000),
+    cache: "no-store",
+  });
+  if (!response.ok) throw Error("Request failed");
+  const data = await response.json();
+  if (!Array.isArray(data)) throw Error("Unexpected response");
+  return data;
+}
+async function runs() {
+  const list: Run[] = [];
+  for (;;) {
+    const page = await get<Run>("runs?limit=100&offset=" + list.length);
+    list.push(...page);
+    if (page.length < 100) return list;
+  }
+}
+function name(run: Run) {
+  const p = run.payload;
+  return (
+    (p.mode === "saved"
+      ? "SCOUT validation"
+      : p.mode === "video"
+        ? "Video session"
+        : p.parent_id
+          ? "SCOUT comparison"
+          : "SCOUT sample") +
+    " · " +
+    run.id.slice(0, 8)
+  );
+}
+function time(us: number | null | undefined) {
+  if (us == null) return "Time unavailable";
+  const ms = Math.round(us / 1000);
+  return (
+    [
+      Math.floor(ms / 3600000),
+      Math.floor(ms / 60000) % 60,
+      Math.floor(ms / 1000) % 60,
+    ]
+      .map((n) => String(n).padStart(2, "0"))
+      .join(":") +
+    "." +
+    String(ms % 1000).padStart(3, "0")
+  );
+}
+function Notice({
+  icon,
+  title,
+  children,
+}: {
+  icon: ReactNode;
+  title: string;
+  children?: ReactNode;
+}) {
+  return (
+    <section className="notice" role="status">
+      <div>{icon}</div>
+      <h2>{title}</h2>
+      {children}
+    </section>
+  );
+}
+function Recovery({ retry, title }: { retry: () => void; title: string }) {
+  return (
+    <Notice icon={<CloudOff />} title={title}>
+      <p>Check the local API and recording cache, then try again.</p>
+      <div className="flex flex-wrap gap-3 justify-center">
+        <button className="solid" onClick={retry}>
+          <RefreshCw />
+          Retry
+        </button>
+        <a className="outlineBtn" href={offline}>
+          Offline replay
+        </a>
+      </div>
+    </Notice>
+  );
+}
+function Tile({
+  source,
+  point,
+  id,
+  expand,
+}: {
+  source: Source;
+  point: Point;
+  id: string;
+  expand?: () => void;
+}) {
+  const c = source.camera;
+  const [broken, setBroken] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const url =
+    "/v1/runs/" +
+    id +
+    "/previews/" +
+    point.frame +
+    "/" +
+    c +
+    "?retry=" +
+    attempt;
+  const label = source.file || "Camera " + String(c).padStart(2, "0");
+  return (
+    <article className="feed">
+      {broken === url || !(c in point.times) ? (
+        <div className="lost">
+          <VideoOff />
+          Missing frame {point.frame}
+          {broken === url && (
+            <button onClick={() => setAttempt(attempt + 1)}>Retry frame</button>
+          )}
+        </div>
+      ) : (
+        <img
+          key={url}
+          src={url}
+          alt={label + " at frame " + point.frame}
+          onError={() => setBroken(url)}
+        />
+      )}
+      <div className="caption">
+        <b>{label}</b>
+        <span>{time(point.times[c])}</span>
+      </div>
+      {expand && (
+        <button
+          className="expand"
+          onClick={expand}
+          aria-label={"Expand " + label}
+        >
+          <Maximize2 />
+        </button>
+      )}
+    </article>
+  );
+}
+function Board({ run }: { run: Run }) {
+  const { sources, mode } = run.payload;
+  const [points, setPoints] = useState<Point[]>();
+  const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [index, setIndex] = useState(0);
+  const [playing, play] = useState(false);
+  const [size, resize] = useState(
+    layouts.includes(Number(params.get("layout")))
+      ? Number(params.get("layout"))
+      : 4,
+  );
+  const [page, go] = useState(0);
+  const [focus, setFocus] = useState<Source>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const pages = Math.ceil(sources.length / size);
+  const point = points?.[index];
+  useEffect(() => {
+    let current = true;
+    setError(false);
+    get<Point>("runs/" + run.id + "/previews")
+      .then((data) => {
+        if (!current) return;
+        const desired =
+          params.get("run") === run.id
+            ? Number(params.get("frame") || 8400)
+            : 8400;
+        setIndex(
+          Math.max(
+            0,
+            data.findIndex((p) => p.frame === desired),
+          ),
+        );
+        if (params.get("run") === run.id)
+          go(
+            Math.min(
+              pages - 1,
+              Math.max(0, Math.floor(Number(params.get("page")) || 0)),
+            ),
+          );
+        setPoints(data);
+      })
+      .catch(() => {
+        if (current) setError(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [run.id, retry]);
+  useEffect(() => {
+    if (!point) return;
+    const query = new URLSearchParams({
+      run: run.id,
+      layout: String(size),
+      page: String(page),
+      frame: String(point.frame),
+    });
+    history.replaceState(null, "", "?" + query);
+  }, [run.id, point, size, page]);
+  useEffect(() => {
+    if (!playing || !points) return;
+    const timer = setInterval(
+      () => setIndex((i) => (i + 1) % points.length),
+      800,
+    );
+    return () => clearInterval(timer);
+  }, [playing, points]);
+  function seek(n: number) {
+    play(false);
+    setIndex(n);
+  }
+  if (error)
+    return (
+      <Recovery
+        title="Previews unavailable"
+        retry={() => setRetry(retry + 1)}
+      />
+    );
+  if (!points)
+    return (
+      <Notice
+        icon={<LoaderCircle className="animate-spin" />}
+        title="Loading previews"
+      />
+    );
+  if (!point)
+    return (
+      <Notice icon={<VideoOff />} title="No sampled frames">
+        <p>
+          {mode === "video"
+            ? "Uploaded video sessions have no SCOUT frame cache."
+            : "This interval has no cached previews."}
+        </p>
+        <a className="solid" href={review + "?run=" + run.id}>
+          Inspect recorded tracks
+        </a>
+      </Notice>
+    );
+  const controls = (
+    <div className="transport flex items-center gap-3">
+      <div className="flex gap-1 items-center">
+        <button
+          title="Previous sample"
+          disabled={!index}
+          onClick={() => seek(index - 1)}
+        >
+          <SkipBack />
+        </button>
+        <button
+          className="play"
+          aria-label={playing ? "Pause" : "Play"}
+          onClick={() => play(!playing)}
+        >
+          {playing ? <Pause /> : <Play />}
+        </button>
+        <button
+          title="Next sample"
+          disabled={index === points.length - 1}
+          onClick={() => seek(index + 1)}
+        >
+          <SkipForward />
+        </button>
+      </div>
+      <input
+        aria-label="Sample timeline"
+        type="range"
+        min="0"
+        max={points.length - 1}
+        value={index}
+        onChange={(e) => seek(Number(e.target.value))}
+      />
+      <strong>Frame {point.frame}</strong>
+      <span className="samples">
+        {index + 1} / {points.length}
+      </span>
+    </div>
+  );
+  return (
+    <>
+      <div className="toolbar flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-3 items-center">
+          <span className="record">
+            <Film />
+            Sampled replay
+          </span>
+          <span className="hint">Sequence 1 · Elapsed time</span>
+        </div>
+        <div className="flex items-center gap-3">
+          {pages > 1 && (
+            <div className="pager flex items-center">
+              <button
+                aria-label="Previous cameras"
+                disabled={!page}
+                onClick={() => go(page - 1)}
+              >
+                <ChevronLeft />
+              </button>
+              {page + 1} / {pages}
+              <button
+                aria-label="Next cameras"
+                disabled={page === pages - 1}
+                onClick={() => go(page + 1)}
+              >
+                <ChevronRight />
+              </button>
+            </div>
+          )}
+          <div className="layouts flex" role="group" aria-label="Grid layout">
+            {layouts.map((n, i) => {
+              const Icon = icons[i];
+              return (
+                <button
+                  key={n}
+                  aria-label={n + " camera layout"}
+                  aria-pressed={n === size}
+                  onClick={() => {
+                    resize(n);
+                    go(0);
+                  }}
+                >
+                  <Icon />
+                  {n}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+      <section aria-label="Camera grid" className={"feeds layout" + size}>
+        {sources.slice(page * size, (page + 1) * size).map((source) => (
+          <Tile
+            key={source.camera}
+            source={source}
+            point={point}
+            id={run.id}
+            expand={() => {
+              setFocus(source);
+              dialog.current?.showModal();
+            }}
+          />
+        ))}
+      </section>
+      {!focus && controls}
+      <dialog
+        ref={dialog}
+        aria-label="Full screen camera"
+        onClose={() => setFocus(undefined)}
+      >
+        <button
+          className="close"
+          aria-label="Close full screen"
+          onClick={() => dialog.current?.close()}
+        >
+          <X />
+        </button>
+        {focus && (
+          <>
+            <Tile source={focus} point={point} id={run.id} />
+            {controls}
+          </>
+        )}
+      </dialog>
+      <p className="foot">
+        <Clock3 />
+        Shared frame index · Camera timestamps may differ. Playback advances one
+        cached sample every 0.8 seconds.
+      </p>
+    </>
+  );
+}
+function App() {
+  const [list, setList] = useState<Run[]>();
+  const [error, setError] = useState(false);
+  const [attempt, retry] = useState(0);
+  const [id, select] = useState(
+    params.get("run") || localStorage.getItem("scout.run") || "",
+  );
+  const run =
+    list?.find((r) => r.id === id) ??
+    list?.find((r) => r.payload.mode === "saved" && r.status === "completed") ??
+    list?.[0];
+  const busy = run?.status === "running" || run?.status === "pending";
+  useEffect(() => {
+    let current = true;
+    setError(false);
+    runs()
+      .then((data) => {
+        if (current) setList(data);
+      })
+      .catch(() => {
+        if (current) setError(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [attempt]);
+  useEffect(() => {
+    if (!busy || error) return;
+    const timer = setTimeout(() => retry((x) => x + 1), 5000);
+    return () => clearTimeout(timer);
+  }, [list, busy, error]);
+  useEffect(() => {
+    if (run) {
+      localStorage.setItem("scout.run", run.id);
+      if (new URLSearchParams(location.search).get("run") !== run.id)
+        history.replaceState(null, "", "?run=" + run.id);
+    }
+  }, [run?.id]);
+  const link = review + "?run=" + (run?.id || "");
+  return (
+    <>
+      <header>
+        <div className="wrap flex items-center justify-between gap-4 flex-wrap">
+          <a className="brand" href="/">
+            <span>
+              <ScanSearch />
+            </span>
+            SCOUT
+          </a>
+          <nav className="flex gap-1">
+            <a aria-current="page" href={location.search || "/"}>
+              <Cctv />
+              Cameras
+            </a>
+            <a href={link + "&view=search"}>
+              <ScanSearch />
+              Person Search
+            </a>
+            <a href={link + "&view=map"}>
+              <Network />
+              Camera Map
+            </a>
+          </nav>
+          <a className="review" href={link}>
+            <Settings2 />
+            Run explorer
+          </a>
+        </div>
+      </header>
+      <main className="wrap">
+        <div className="heading flex items-center justify-between flex-wrap gap-4">
+          <div>
+            <h1>Cameras</h1>
+            {run && !error && (
+              <div className="summary flex gap-3 items-center">
+                <span>{run.payload.sources.length} cameras</span>
+                <span className={run.status === "completed" ? "complete" : ""}>
+                  {run.status === "completed" && <CircleCheck />}
+                  {run.status}
+                </span>
+              </div>
+            )}
+          </div>
+          {run && !error && (
+            <label className="selector">
+              <Layers />
+              <select
+                aria-label="Recording session"
+                value={run.id}
+                onChange={(e) => select(e.target.value)}
+              >
+                {list?.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {name(r)}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown />
+            </label>
+          )}
+        </div>
+        {error ? (
+          <Recovery
+            title="Cannot reach the camera service"
+            retry={() => retry(attempt + 1)}
+          />
+        ) : !list ? (
+          <Notice
+            title="Loading recordings"
+            icon={<LoaderCircle className="animate-spin" />}
+          />
+        ) : !run ? (
+          <Notice icon={<UploadCloud />} title="Add your camera footage">
+            <p>
+              Register your first recording with the processing worker. Browser
+              uploads are not available yet.
+            </p>
+            <button className="solid" onClick={() => retry(attempt + 1)}>
+              <RefreshCw />
+              Check for recordings
+            </button>
+          </Notice>
+        ) : run.status === "completed" ? (
+          <Board key={run.id} run={run} />
+        ) : (
+          <Notice
+            icon={
+              busy ? <LoaderCircle className="animate-spin" /> : <VideoOff />
+            }
+            title={busy ? "Preparing recording" : "Processing failed"}
+          >
+            <p>
+              {Object.keys(run.checkpoint).length} of 3 stages saved.{" "}
+              {run.error}
+            </p>
+            <a className="solid" href={link}>
+              Review job
+            </a>
+          </Notice>
+        )}
+      </main>
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

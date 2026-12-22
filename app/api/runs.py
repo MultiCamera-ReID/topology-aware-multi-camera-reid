@@ -1,6 +1,8 @@
 """Local v1 run and retrieval API."""
 
+import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -20,6 +22,7 @@ from app.storage.database import get_db_session
 from app.storage.ingest import ensure, fingerprint, ingest, paths
 
 router = APIRouter(prefix="/v1")
+REPLAY = Path("artifacts/replay")
 SessionDep = Annotated[Session, Depends(get_db_session)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
@@ -414,6 +417,50 @@ def comparison(rid: UUID, session: SessionDep):
         candidate=candidate,
         graph_id=row.graph_id,
         combined_delta=delta,
+    )
+
+
+def preview_clock(row):
+    if row.payload["mode"] == "video":
+        return {}
+    try:
+        clock = json.loads((REPLAY / "clock.json").read_bytes())
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, "SCOUT preview clock unavailable") from exc
+    return clock
+
+
+@router.get("/runs/{rid}/previews")
+def previews(rid: UUID, session: SessionDep) -> list[dict]:
+    row = fetch(session, rid, completed=True)
+    start, end = row.payload["start"], row.payload["end"]
+    cameras = {str(s["camera"]) for s in row.payload["sources"]}
+    return sorted(
+        [
+            dict(frame=int(key), times={c: times[c] for c in cameras & times.keys()})
+            for key, times in preview_clock(row).items()
+            if key.isdecimal() and 7800 <= int(key) < 9600 and start <= int(key) < end
+        ],
+        key=lambda point: point["frame"],
+    )
+
+
+@router.get("/runs/{rid}/previews/{frame}/{camera}")
+def preview(rid: UUID, frame: int, camera: int, session: SessionDep):
+    row = fetch(session, rid, completed=True)
+    if (
+        not 7800 <= frame < 9600
+        or not row.payload["start"] <= frame < row.payload["end"]
+        or camera not in {s["camera"] for s in row.payload["sources"]}
+        or str(camera) not in preview_clock(row).get(str(frame), {})
+    ):
+        raise HTTPException(404, "Preview outside run")
+    root = (REPLAY / "frames").resolve()
+    path = (root / f"{frame}-{camera}.jpg").resolve()
+    if path.parent != root or not path.is_file():
+        raise HTTPException(404, "Missing recorded preview")
+    return FileResponse(
+        path, media_type="image/jpeg", headers={"Cache-Control": "no-store"}
     )
 
 
