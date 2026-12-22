@@ -1,6 +1,6 @@
 # Camera review and person search — incremental implementation plan
 
-**Status** ? Steps 01 and 02 are implemented on main. See the [design review](../design/step_01_review.md) and the [camera grid guide](../guides/camera_grid.md). The [independent training work](10_parallel_ui_and_clipreid.md) can continue throughout.
+**Status** ? Steps 01 through 03 are implemented on main. See the [design review](../design/step_01_review.md) and the [camera grid guide](../guides/camera_grid.md). The [independent training work](10_parallel_ui_and_clipreid.md) can continue throughout.
 
 ## Target user experience
 
@@ -41,13 +41,15 @@ Treat each numbered increment as a separate reviewable change. Split API and UI 
 - [x] Show camera names, timestamps, processing state, full-screen action and 1/2/4/8 layouts. Use existing recorded previews through a scoped media API. Only show the empty upload state after a successful empty response. Label sampled playback clearly.
 - **Pass when** a real eight-camera run and an empty installation both render correctly. An offline API shows Retry and recovery options. The existing Streamlit URL still works.
 
-**Verification** ? Chrome loaded all eight real validation cameras, tested each layout, expanded a view, restored frame 8401 on refresh and opened the selected run in Streamlit. The narrow layout passed at 390 pixels. Intercepted empty and failed responses showed distinct states and Retry recovered. Preview scope and Streamlit regression tests passed.
+**Verification** - Chrome loaded all eight real validation cameras, tested each layout, expanded a view, restored frame 8401 on refresh and opened the selected run in Streamlit. The narrow layout passed at 390 pixels. Intercepted empty and failed responses showed distinct states and Retry recovered. Preview scope and Streamlit regression tests passed.
 
 #### 03. Connect replay to existing person evidence
 
-- [ ] Use the frame, history, crop, ranking and decisions endpoints for the first complete interaction. Align overlays to the rendered image including black bars and resizing. Allow box selection and an accessible person list.
-- [ ] Display stable aliases such as **Person 24** for predicted groups within the selected run. Store the mapping independently of sorting and filtering. Keep local track IDs and internal keys in developer evidence only.
+- [x] Use the frame, history, crop, ranking and decisions endpoints for the first complete interaction. Align overlays to the rendered image including black bars and resizing. Allow box selection and an accessible person list.
+- [x] Display stable aliases such as **Person 24** for predicted groups within the selected run. Store the mapping independently of sorting and filtering. Keep local track IDs and internal keys in developer evidence only.
 - **Pass when** selecting a person on validation frame 8400 opens the correct recorded journey, and returning restores the frame, camera arrangement and selection. Check against the saved Phase 8 query.
+
+**Verification** - Person 237 at Camera 01, frame 8400, matched the saved journey and ranking responses exactly. Chrome checked all 12 crops, box alignment in grid and expanded views, keyboard selection and return to the original camera page. See the [camera grid guide](../guides/camera_grid.md).
 
 **Demo A** — Open recorded cameras, select a person and inspect their history. This is the first usable version and requires no GPU training.
 

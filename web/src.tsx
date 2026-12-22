@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/inter";
 import "./style.css";
+import { Boxes, PeopleBar, usePeople } from "./evidence";
 
 type Source = { camera: number; file: string | null };
 type Run = {
@@ -133,11 +134,13 @@ function Recovery({ retry, title }: { retry: () => void; title: string }) {
   );
 }
 function Tile({
+  model,
   source,
   point,
   id,
   expand,
 }: {
+  model: ReturnType<typeof usePeople>;
   source: Source;
   point: Point;
   id: string;
@@ -145,6 +148,7 @@ function Tile({
 }) {
   const c = source.camera;
   const [broken, setBroken] = useState("");
+  const [loaded, setLoaded] = useState("");
   const [attempt, setAttempt] = useState(0);
   const url =
     "/v1/runs/" +
@@ -167,12 +171,16 @@ function Tile({
           )}
         </div>
       ) : (
-        <img
-          key={url}
-          src={url}
-          alt={label + " at frame " + point.frame}
-          onError={() => setBroken(url)}
-        />
+        <div className="imagePlane">
+          <img
+            key={url}
+            src={url}
+            onLoad={() => setLoaded(url)}
+            alt={label + " at frame " + point.frame}
+            onError={() => setBroken(url)}
+          />
+          {loaded === url && <Boxes model={model} cam={c} />}
+        </div>
       )}
       <div className="caption">
         <b>{label}</b>
@@ -207,6 +215,8 @@ function Board({ run }: { run: Run }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pages = Math.ceil(sources.length / size);
   const point = points?.[index];
+  const model = usePeople(run.id, point?.frame, () => play(false));
+  const visible = sources.slice(page * size, (page + 1) * size);
   useEffect(() => {
     let current = true;
     setError(false);
@@ -379,8 +389,9 @@ function Board({ run }: { run: Run }) {
         </div>
       </div>
       <section aria-label="Camera grid" className={"feeds layout" + size}>
-        {sources.slice(page * size, (page + 1) * size).map((source) => (
+        {visible.map((source) => (
           <Tile
+            model={model}
             key={source.camera}
             source={source}
             point={point}
@@ -393,6 +404,9 @@ function Board({ run }: { run: Run }) {
         ))}
       </section>
       {!focus && controls}
+      {!focus && (
+        <PeopleBar model={model} cameras={visible.map((s) => s.camera)} />
+      )}
       <dialog
         ref={dialog}
         aria-label="Full screen camera"
@@ -407,11 +421,13 @@ function Board({ run }: { run: Run }) {
         </button>
         {focus && (
           <>
-            <Tile source={focus} point={point} id={run.id} />
+            <Tile model={model} source={focus} point={point} id={run.id} />
             {controls}
+            <PeopleBar model={model} cameras={[focus.camera]} />
           </>
         )}
       </dialog>
+      {model.panel}
       <p className="foot">
         <Clock3 />
         Shared frame index · Camera timestamps may differ. Playback advances one

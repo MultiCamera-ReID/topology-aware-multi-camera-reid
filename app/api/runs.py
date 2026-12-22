@@ -464,6 +464,38 @@ def preview(rid: UUID, frame: int, camera: int, session: SessionDep):
     )
 
 
+@router.get("/runs/{rid}/people")
+def people(rid: UUID, session: SessionDep) -> dict:
+    """Resolve aliases once across all tracks of an immutable completed run."""
+    row = fetch(session, rid, completed=True)
+    t = db.tracks.c
+    tracks = session.execute(
+        select(t.key, t.camera, t.identity)
+        .where(t.run_id == row.id)
+        .order_by(t.identity, t.key)
+    ).all()
+    identities = sorted({track.identity for track in tracks})
+    aliases = {}
+    used = set()
+    for identity in identities:
+        # The association engine persists the group number as -gNNNNNN.
+        suffix = identity.rpartition("-g")[2]
+        if suffix.isdecimal() and int(suffix) > 0 and int(suffix) not in used:
+            aliases[identity] = int(suffix)
+            used.add(int(suffix))
+    number = 1
+    for identity in identities:
+        if identity not in aliases:
+            while number in used:
+                number += 1
+            aliases[identity] = number
+            number += 1
+    return {
+        key: dict(camera=camera, number=aliases[identity])
+        for key, camera, identity in tracks
+    }
+
+
 @router.get("/runs/{rid}/frame/{frame}")
 def frame_tracks(rid: UUID, frame: int, session: SessionDep) -> list[dict]:
     row = fetch(session, rid, completed=True)

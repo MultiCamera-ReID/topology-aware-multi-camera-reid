@@ -208,6 +208,10 @@ def test_api(api, tmp_path, monkeypatch):
     assert client.post(base + "/ingest", json=lease).json() == job
     assert len(client.get(base + "/tracks").json()) == 3
     frame = client.get(base + "/frame/0").json()
+    people = client.get(base + "/people").json()
+    assert set(people) == set(keys)
+    assert sorted(person["number"] for person in people.values()) == [1, 2, 3]
+    assert people == client.get(base + "/people").json()
     assert {item["track"] for item in frame} == set(keys)
     assert client.get(base + "/frame/1").status_code == 404
     scores = client.get(base + "/ranking", params={"track": keys[0]}).json()
