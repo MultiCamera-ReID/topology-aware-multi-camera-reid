@@ -15,6 +15,12 @@ def main():
     print(
         torch.cuda.get_device_name(), "VRAM GiB", torch.cuda.mem_get_info()[1] / 2**30
     )
+    print(
+        "CUDA runtime",
+        torch.version.cuda,
+        "capability",
+        torch.cuda.get_device_capability(),
+    )
     layer = torch.nn.Linear(16, 4).cuda()
     loss = layer(torch.ones(2, 16, device="cuda")).square().mean()
     loss.backward()

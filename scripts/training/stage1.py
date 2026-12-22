@@ -48,7 +48,7 @@ def main():
     )
     args = parser.parse_args()
     if args.train and not torch.cuda.is_available():
-        raise SystemExit("Full schedule requires the college CUDA preflight")
+        raise SystemExit("Full schedule requires a CUDA GPU. Run the GPU preflight.")
     device = "cuda" if torch.cuda.is_available() else "cpu"
     root = Path(__file__).resolve().parents[2]
     revision = yaml.safe_load((root / "configs/models.yaml").read_text())["reid"][

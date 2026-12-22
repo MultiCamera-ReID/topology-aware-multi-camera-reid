@@ -4,7 +4,7 @@ A research-scale system for detecting and tracking people independently across m
 
 ## Start here
 
-Follow the [master plan](docs/planning/08_scout_clipreid.md) and [Phase 0 setup and evaluation protocol](docs/planning/phase_0.md). The foundation runs independently of SCOUT. Run the [frozen appearance benchmark](docs/planning/appearance_baseline.md) locally. Member B can follow the [CLIP-ReID fine-tuning handoff](docs/guides/clipreid_finetuning.md) in parallel. Keep the running application on the frozen baseline.
+Follow the [master plan](docs/planning/08_scout_clipreid.md) and [Phase 0 setup and evaluation protocol](docs/planning/phase_0.md). The foundation runs independently of SCOUT. Run the [frozen appearance benchmark](docs/planning/appearance_baseline.md) locally. Member B can follow the [private GPU quick start](docs/guides/clipreid_gpu_walkthrough.md) in parallel. Keep the running application on the frozen baseline.
 
 See the [Phase 4 topology evaluation](docs/planning/phase_4_topology.md) for the camera graph, five retrieval variants and local interactive report.
 

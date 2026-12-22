@@ -2,33 +2,23 @@
 
 **Goal** is to train a separate SCOUT-adapted ViT-B/16 image encoder while Member A continues the application. Return the selected encoder, reproducibility records and a validation comparison. Leave the deployed frozen encoder, its gallery and the Phase 6 database untouched.
 
-## 1. Decide whether the MiPhi portal can run this experiment
+## 1. Choose a private GPU host
 
-The college machine has Ubuntu 22.04.5, an RTX 2000 Ada with 16 GB VRAM, 128 GB RAM and about 1 TB free. The reported CUDA 13.0 value is the driver's compatibility indication. Check the PyTorch runtime actually available to the job. Start with one GPU and batch 16. Memory use has not been measured on this machine.
-
-The current login exposes model upload, dataset upload and fine-tune. There is no confirmed way to run project Python code. **Do not start a generic fine-tuning job.** A successful upload alone does not establish that the correct objective runs.
-
-Ask the college operator this question before transferring restricted data.
-
-> Can our authorized project accounts run a two-stage PyTorch CLIP-ReID job on GPU 0 using our Python entry points, local ViT-B/16 TorchScript weights, labelled person PNGs and CSV tables? We need separate training and validation inputs, identity-balanced batches, custom losses, persistent checkpoints, logs and downloadable results. What archive layout, file limits, runtime, access controls and retention period apply? If the portal cannot run this recipe, can you run the supplied commands in a private Ubuntu job or provide an authorized GPU environment?
-
-- If the portal supports the exact recipe, follow the operator's confirmed archive contract. Check the extracted paths and dataset counts before starting. Run the checks in section 4 through that recipe.
-- If it only offers fixed language-model, image-classification or unrelated recipes, keep the data local. Use the operator-run or private Linux route below. Renaming a checkpoint, uploading the old ZIP twice or selecting a generic CLIP model will not produce this experiment.
-- If nobody can execute the custom job yet, return the accepted model formats, dataset schema and available recipe names to Member A. Do not report training as started. Never send passwords or session information.
+Use the [quick start](clipreid_gpu_walkthrough.md) for the single ZIP and automated launcher. The manual steps below are an alternative for an authorized Linux machine. Use one NVIDIA GPU with a working CUDA driver and persistent storage. Start with batch 16. Measure actual GPU memory and runtime.
 
 ## 2. Files and permissions
 
-Use the private folder `artifacts/finetune/` on Member A's machine. The SCOUT README restricts redistribution and requires attribution. Only work in an authorized academic environment with access limited to approved project members. Confirm permission for teammate and server access before transfer. If direct sharing is not permitted, use an independently authorized dataset copy or have the authorized operator run the job in place. Keep footage, crops, labels, weights, logs and checkpoints off Git, public drives and public model hubs. Retain the supplied README and CLIP license.
+Use the extracted private training kit. The SCOUT README restricts redistribution and requires attribution. Only work in an authorized academic environment with access limited to approved project members. Confirm permission for teammate and server access before transfer. If direct sharing is not permitted, use an independently authorized dataset copy or have the authorized operator run the job in place. Keep footage, crops, labels, weights, logs and checkpoints off Git, public drives and public model hubs. Retain the supplied README and CLIP license.
 
 | File | Contents and purpose |
 |---|---|
-| `clip-vit-b16.zip` | Base model file `models/ViT-B-16.pt` and CLIP license. Model input only if the operator confirms this format. |
+| `clip-vit-b16.zip` | Base model file `models/ViT-B-16.pt` and CLIP license.  |
 | `scout-train.zip` | Only the 4,560 training crops, train.csv, label_map.json and SCOUT terms. Use this for the **training** dataset slot. |
 | `scout-validation.zip` | 187 query and 374 gallery crops, query.csv, gallery.csv and terms. Use for separate evaluation only. |
 | `clipreid-runner.zip` | Pinned source bundle, trainer, adapter, setup checks, dependency lock, combined development index, validation baseline and guide. This is code, not model weights. |
 | `SHA256SUMS` | Integrity manifest for the four archives and guide. |
 
-The older `artifacts/scout-stage1.zip` mixes training and validation files with code and weights. Do not use it as a dataset upload. No portal-specific format has been verified. All four new ZIPs unpack into one project tree on the Python route.
+The older `artifacts/scout-stage1.zip` mixes training and validation files with code and weights. Do not use it as a dataset upload. All four new ZIPs unpack into one project tree on the Python route.
 
 ## 3. Locked split for this experiment
 

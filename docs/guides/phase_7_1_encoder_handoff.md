@@ -1,6 +1,6 @@
 # Phase 7.1 | CLIP-ReID checkpoint handoff
 
-Member A can develop Phase 8 with the frozen model. Member B can train independently. Keep SCOUT data, weights and outputs private for academic use and closed faculty demonstrations. MiPhi support for the project's custom training scripts and export format remains unconfirmed.
+Member A can develop Phase 8 with the frozen model. Member B can train independently using the [GPU quick start](clipreid_gpu_walkthrough.md). Keep SCOUT data, weights and outputs private for academic use and closed faculty demonstrations.
 
 ## Member B
 

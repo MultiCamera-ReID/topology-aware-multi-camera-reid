@@ -11,9 +11,11 @@ The research question is whether camera relationships and travel times improve c
 
 ## Current order
 
+Use the [parallel UI redesign and CLIP-ReID training plan](10_parallel_ui_and_clipreid.md) for current ownership, Git workflow, checkpoint handoff and validation.
+
 Member A keeps the application on frozen CLIP ViT-B/16 and continues the remaining development. Member B can start the [separate CLIP-ReID training experiment](../guides/clipreid_finetuning.md) now using only the existing SCOUT training partition. This updates the earlier evaluation-only schedule. Use validation for checkpoint selection and keep test and faculty data reserved. Preserve frozen outputs and never initialize full training from the four-image smoke checkpoint.
 
-The MiPhi web interface has no confirmed custom training entry point. Verify runtime support and dataset access permissions first. Before integrating a trained model, lock the baseline and validate the separately versioned encoder and gallery.
+Use the [private Linux GPU quick start](../guides/clipreid_gpu_walkthrough.md) on an authorized rental or local machine. Member B owns training. Member A keeps the frozen baseline and handles validation integration.
 
 ## How to use this plan
 

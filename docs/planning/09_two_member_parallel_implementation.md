@@ -211,7 +211,7 @@ Use zero-based frames and half-open boxes. Store integer microseconds relative t
 
 ## Phase 9 — Final model adaptation and sealed evaluation
 
-The college GPU has 16 GB VRAM. Its upload-only interface has yet to demonstrate custom CLIP-ReID training and checkpoint export. Confirm compatibility with synthetic inputs or secure an authorized alternative. Verify access permissions for the isolated SCOUT training split. Member B handles runtime preflight and adaptation while Member A continues application work. This reassignment supersedes the original Phase 9 points allocation.
+Use the [private Linux GPU quick start](../guides/clipreid_gpu_walkthrough.md) on an authorized rental or local machine. Member B owns training. Member A keeps the frozen baseline and handles validation integration.
 
 - [ ] **B12 · 3 pts · Runtime preflight.** Verify training support, SCOUT adapter, identity-disjoint validation, CUDA backward pass, peak memory, checkpoint recovery and export. Bind caches to model and manifest hashes.
 - [ ] **A12 · 3 pts · Protocol.** Freeze eligible pairs, query and gallery rules, scoring code, resource limits, targets, uncertainty methods and comparisons. Validate against fixtures and archived development outputs.
