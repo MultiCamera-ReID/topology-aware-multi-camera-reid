@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 
 from app.api.runs import router
+from app.api.sessions import router as sessions
 
 app = FastAPI(
     title="Topology-Aware Multi-Camera Re-ID API",
@@ -17,3 +18,4 @@ def health() -> dict[str, str]:
 
 
 app.include_router(router)
+app.include_router(sessions)

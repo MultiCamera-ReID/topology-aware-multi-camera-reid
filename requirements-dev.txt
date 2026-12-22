@@ -1,4 +1,5 @@
 # Test and quality tooling
+-r requirements-media.txt
 pytest>=8.3,<9
 pytest-cov>=5,<7
 black>=24.10,<26

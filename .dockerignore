@@ -7,4 +7,5 @@
 !configs/
 !configs/**
 !requirements.txt
+!requirements-media.txt
 **/__pycache__/

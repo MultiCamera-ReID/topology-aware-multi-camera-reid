@@ -1,6 +1,6 @@
 # Steps 02–03 · Camera grid and person evidence
 
-Use [Cameras](http://127.0.0.1:5173/) on the local machine. The web service uses a read-only same-origin proxy for FastAPI. It also links to Streamlit for Person Search, Camera Map and Run explorer.
+Use [Cameras](http://127.0.0.1:5173/) on the local machine. The web service uses a same-origin proxy for FastAPI with writes limited to recording sessions. It also links to Streamlit for Person Search, Camera Map and Run explorer.
 
 ## Start
 
@@ -11,7 +11,7 @@ docker compose --env-file artifacts/phase7.env -p scout7 up -d --build --wait
 docker compose --env-file artifacts/phase7.env -p scout7 ps
 ~~~
 
-For a fresh installation, follow the [Phase 8 setup](phase_8.md). Compose defaults to port 5173 for React, 8501 for Streamlit and 8000 for FastAPI. The existing scout7 project uses 5173, 8577 and 8077 respectively. Override WEB_PORT if needed. An empty database should show an invitation to add footage. Use the [native processing workflow](phase_7_api.md) for new recordings until browser uploads are implemented.
+For a fresh installation, follow the [Phase 8 setup](phase_8.md). Compose defaults to port 5173 for React, 8501 for Streamlit and 8000 for FastAPI. The existing scout7 project uses 5173, 8577 and 8077 respectively. Override WEB_PORT if needed. An empty database should show an invitation to add footage. Use [Upload videos](recording_sessions.md) to prepare drafts. Processing still uses the [native worker](phase_7_api.md).
 
 ## Review
 

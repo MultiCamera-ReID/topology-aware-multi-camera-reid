@@ -1,0 +1,100 @@
+.wrap.sessions {
+  max-width: 1024px;
+  padding: 32px 0 70px;
+}
+.sessions .back {
+  color: var(--teal);
+  margin-bottom: 24px;
+}
+.sessions
+  :is(.sessionHead, .draftChoice, .queued, .actions, .recording, fieldset) {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.sessions :is(.sessionHead, .queued, .recording) {
+  justify-content: space-between;
+}
+.sessions :is(form, .warning, .saved) {
+  margin-top: 22px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(14px, 3vw, 30px);
+}
+.sessions :is(label, .recording > div, .queued > div) {
+  flex: 1 1 190px;
+  min-width: 0;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.sessions :is(input:not([hidden]), select) {
+  display: block;
+  border: 1px solid #bdcfcd;
+  padding: 10px;
+  border-radius: 8px;
+  background: white;
+  width: 100%;
+  margin-top: 6px;
+  font-weight: 400;
+}
+.sessions .draftChoice {
+  max-width: 100%;
+  flex-wrap: nowrap;
+}
+.sessions .draftChoice select {
+  min-width: 0;
+  max-width: 300px;
+}
+.sessions :is(p, small) {
+  color: #486664;
+  font-weight: 400;
+}
+.sessions .drop {
+  width: 100%;
+  border: 2px dashed #79bdb7;
+  background: #f2fbfa;
+  color: var(--teal);
+  flex-direction: column;
+  padding: 32px 12px;
+  margin: 24px auto;
+}
+.sessions .drop:is(:hover, .hovering) {
+  background: #d5faf5;
+  border-color: var(--teal);
+}
+.sessions .drop svg {
+  width: 32px;
+  height: 32px;
+}
+.sessions :is(.queued, .recording, .actions) {
+  border-top: 1px solid var(--line);
+  padding: 18px 0;
+}
+.sessions .recording fieldset {
+  margin-top: 12px;
+}
+.sessions video {
+  width: min(100%, 280px);
+  aspect-ratio: 16/9;
+  background: #102a2a;
+  border-radius: 10px;
+}
+.sessions :is(.problem, .warning) {
+  color: #9d321c;
+}
+.sessions .saved {
+  color: var(--teal);
+}
+.sessions .actions {
+  padding-bottom: 0;
+}
+.sessions progress {
+  accent-color: var(--teal);
+}
+.sessions button:not(.drop, .solid) {
+  min-height: 40px;
+  padding: 6px;
+}

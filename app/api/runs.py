@@ -20,6 +20,7 @@ from app.reid import registry
 from app.storage import schema_v1 as db
 from app.storage.database import get_db_session
 from app.storage.ingest import ensure, fingerprint, ingest, paths
+from app.storage.recordings import bind_run
 
 router = APIRouter(prefix="/v1")
 REPLAY = Path("artifacts/replay")
@@ -105,6 +106,7 @@ def register(
             409, "Idempotency key already registered with different inputs"
         )
     if created:
+        bind_run(session, created, payload)
         for source in request.sources:
             info = dict(
                 dataset="video" if request.mode == "video" else "scout",

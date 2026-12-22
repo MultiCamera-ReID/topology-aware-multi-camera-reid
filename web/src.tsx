@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { Sessions } from "./sessions";
 import {
   Cctv,
   ScanSearch,
@@ -520,21 +521,27 @@ function App() {
             )}
           </div>
           {run && !error && (
-            <label className="selector">
-              <Layers />
-              <select
-                aria-label="Recording session"
-                value={run.id}
-                onChange={(e) => select(e.target.value)}
-              >
-                {list?.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {name(r)}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown />
-            </label>
+            <div className="flex flex-wrap gap-3">
+              <a className="solid" href="/sessions">
+                <UploadCloud />
+                Upload videos
+              </a>
+              <label className="selector">
+                <Layers />
+                <select
+                  aria-label="Recording session"
+                  value={run.id}
+                  onChange={(e) => select(e.target.value)}
+                >
+                  {list?.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {name(r)}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown />
+              </label>
+            </div>
           )}
         </div>
         {error ? (
@@ -549,11 +556,12 @@ function App() {
           />
         ) : !run ? (
           <Notice icon={<UploadCloud />} title="Add your camera footage">
-            <p>
-              Register your first recording with the processing worker. Browser
-              uploads are not available yet.
-            </p>
-            <button className="solid" onClick={() => retry(attempt + 1)}>
+            <p>Create a recording session and review your camera videos.</p>
+            <a className="solid" href="/sessions">
+              <UploadCloud />
+              Upload videos
+            </a>
+            <button onClick={() => retry(attempt + 1)}>
               <RefreshCw />
               Check for recordings
             </button>
@@ -580,4 +588,10 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  location.pathname === "/sessions" ? (
+    <Sessions leave={() => location.assign("/")} />
+  ) : (
+    <App />
+  ),
+);

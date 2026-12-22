@@ -285,3 +285,71 @@ def test_expired_lease(api):
     assert client.post(base + "/progress", json=stale).status_code == 409
     assert client.post(base + "/ingest", json=stale).status_code == 409
     assert client.post(base + "/ingest", json=replacement).status_code == 409
+
+
+def test_recording_sessions(api, tmp_path, monkeypatch):
+    import hashlib
+    import io
+
+    import av
+    from app.api import sessions
+
+    client, _ = api
+    monkeypatch.setattr(sessions, "ROOT", tmp_path)
+    buf = io.BytesIO()
+    with av.open(buf, "w", format="mp4") as video:
+        stream = video.add_stream("libx264", rate=10)
+        stream.width, stream.height = 160, 96
+        stream.pix_fmt = "yuv420p"
+        frame = av.VideoFrame.from_ndarray(
+            np.zeros((96, 160, 3), np.uint8), format="rgb24"
+        )
+        video.mux(stream.encode(frame))
+        video.mux(stream.encode())
+    data = buf.getvalue()
+    base = "/v1/sessions"
+    header = dict(name="Gate", start="2026-01-01T10:00:00", timezone="UTC")
+    assert client.post(base, json=dict(header, timezone="Invalid")).status_code == 422
+    a, b = [base + "/" + client.post(base, json=header).json()["id"] for _ in range(2)]
+
+    def put(path=a, slot=0, rev=1, file="gate.mp4", body=data, headers=None):
+        return client.put(
+            f"{path}/media/{slot}",
+            params=dict(filename=file, name="East", revision=rev),
+            content=body,
+            headers=headers,
+        )
+
+    assert put(file="../gate.mp4").status_code == 422
+    assert put(slot=8).status_code == 422
+    assert put(slot=-1).status_code == 422
+    assert put(body=b"bad").status_code == 422
+    assert put(headers={"Content-Length": str(len(data) + 1)}).status_code == 400
+    with monkeypatch.context() as patch:
+        patch.setattr(sessions, "RESERVE", 10**20)
+        assert put().status_code == 507
+        patch.setattr(sessions, "MAX_BYTES", 1)
+        assert put().status_code == 413
+    assert not list(tmp_path.rglob("*.part"))
+    assert put().status_code == put(b).status_code == 201
+    assert put(rev=2).status_code == put(slot=1, rev=2).status_code == 409
+    assert len(list(tmp_path.glob("*.mp4"))) == 2
+    camera = client.get(a).json()["cameras"][0]
+    media = camera["media"]
+    assert media["sha256"] == hashlib.sha256(data).hexdigest()
+    assert media["width"] == 160 and media["duration_us"] > 0
+    url = "/media/" + media["id"]
+    assert client.get(b + url).status_code == 404
+    assert client.get(a + url, headers={"Range": "bytes=0-9"}).content == data[:10]
+    edit = dict(
+        header,
+        revision=2,
+        cameras=[dict(id=camera["id"], name="West", offset_us=-250000)],
+    )
+    assert client.put(a, json=edit).json()["cameras"][0]["offset_us"] == -250000
+    assert client.put(a, json=edit).status_code == 409
+    assert client.get(a + "/revisions/2").json()["cameras"][0]["offset_us"] == 0
+    assert client.delete(a + "?revision=3").status_code == 409
+    assert client.delete(a + url + "?revision=3").status_code == 200
+    assert client.delete(a + "?revision=4").is_success
+    assert len(list(tmp_path.glob("*.mp4"))) == 1

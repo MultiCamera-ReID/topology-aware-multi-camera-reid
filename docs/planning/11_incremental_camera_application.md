@@ -57,8 +57,10 @@ Treat each numbered increment as a separate reviewable change. Split API and UI 
 
 #### 04. Introduce recording sessions and upload
 
-- [ ] Add session, camera and media records with server-generated IDs, display names, checksums, duration, dimensions, time base, start time, timezone and per-camera offsets. Associate existing runs with sessions without changing predictions. Version changes to source timing.
-- [ ] Support drag-and-drop multi-video upload, rename, preview, retry and removal before processing. Probe actual media, constrain type, size and storage, isolate partial uploads and reject invalid paths. The backend currently mounts artifacts read-only. Use a dedicated private media volume shared with the native worker.
+[Recording session guide](../guides/recording_sessions.md)
+
+- [x] Add session, camera and media records with server-generated IDs, display names, checksums, duration, dimensions, time base, start time, timezone and per-camera offsets. Associate existing runs with sessions without changing predictions. Version changes to source timing.
+- [x] Support drag-and-drop multi-video upload, rename, preview, retry and removal before processing. Probe actual media, constrain type, size and storage, isolate partial uploads and reject invalid paths. The backend currently mounts artifacts read-only. Use a dedicated private media volume shared with the native worker.
 - **Pass when** two recordings with identical filenames in different sessions cannot collide. Test invalid media, duplicate cameras, interrupted upload, insufficient space and the eight-camera limit.
 
 #### 05. Start processing and show progress

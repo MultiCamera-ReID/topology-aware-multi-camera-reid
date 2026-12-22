@@ -6,7 +6,7 @@ from logging.config import fileConfig
 
 from alembic import context
 from app.storage.database import get_settings
-from app.storage.schema_v1 import metadata as target_metadata
+from app.storage.recordings import metadata as target_metadata
 from sqlalchemy import engine_from_config, pool
 
 config = context.config
