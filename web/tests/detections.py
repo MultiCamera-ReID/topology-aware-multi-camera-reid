@@ -12,6 +12,23 @@ def check(page):
     expect(cards).to_have_count(12, timeout=30000)
     assert "SCOUT comparison" not in page.locator("select").first.inner_text()
     print(page.get_by_role("status").inner_text())
+    page.get_by_label("Include IDs without images").check()
+    expect(page.get_by_role("status")).to_contain_text("1763 people shown")
+    expect(cards.nth(2)).to_contain_text("No eligible image")
+    page.get_by_label("Include IDs without images").uncheck()
+    for camera in range(8):
+        page.get_by_role("combobox", name="Camera", exact=True).select_option(
+            str(camera)
+        )
+        expect(cards.first).to_contain_text(f"{camera:02d}")
+        page.wait_for_function(
+            """c=>document.querySelector('.det-photo img')?.src.includes('-c'+c+'-')""",
+            arg=camera,
+        )
+    page.get_by_role("combobox", name="Camera", exact=True).select_option("-1")
+    page.get_by_label("Seen on").select_option("7")
+    expect(cards).to_have_count(2)
+    page.get_by_text("Clear filters").click()
     page.get_by_label("Next people").click()
     field = page.get_by_label("Person number")
     field.fill("237")
@@ -35,6 +52,15 @@ def check(page):
     expect(cards).to_have_count(12)
     page.set_viewport_size(dict(width=390, height=900))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.get_by_role("button", name="Rename recording").click()
+    page.get_by_label("Recording name").fill("Main campus")
+    page.get_by_text("Save name").click()
+    expect(page.locator("select").first).to_contain_text("Main campus")
+    page.get_by_role("link", name="Cameras", exact=True).click()
+    expect(page.get_by_label("Recording session")).to_contain_text("Main campus")
+    page.get_by_role("button", name="Rename recording").click()
+    page.get_by_text("Reset name").click()
+    expect(page.get_by_label("Recording session")).to_contain_text("SCOUT validation")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
+import { RecordingPicker } from "./recording-picker";
 import { useEffect, useState } from "react";
 import { ArrowRight, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { Evidence, useData, type Directory } from "./evidence";
-import { get, runName, runs } from "./recordings";
+import { get, runs } from "./recordings";
 import type { Run } from "./src";
 
 type Track = {
@@ -24,10 +25,12 @@ const pageSize = 12;
 function Card({
   id,
   group,
+  camera,
   open,
 }: {
   id: string;
   group: Group;
+  camera: number;
   open: (s: Selection) => void;
 }) {
   const { data, failed, retry } = useData<{ crops: Crop[] }>(
@@ -35,11 +38,17 @@ function Card({
   );
   const [index, advance] = useState(0);
   const crop = data?.crops
-    .slice()
+    .filter(
+      (c) =>
+        camera < 0 ||
+        group.tracks.some((t) => t.key === c.key && t.camera === camera),
+    )
     .sort((a, b) => (b.quality ?? 0) - (a.quality ?? 0))[index];
   const track =
-    group.tracks.find((t) => t.key === crop?.key) ?? group.tracks[0];
-  const cameras = new Set(group.tracks.map((t) => t.camera)).size;
+    group.tracks.find((t) => t.key === crop?.key) ??
+    group.tracks.find((t) => t.camera === camera) ??
+    group.tracks[0];
+  const cameras = [...new Set(group.tracks.map((t) => t.camera))].sort();
   return (
     <button
       className="pv-card"
@@ -69,6 +78,8 @@ function Card({
             }
             onError={() => advance((n) => n + 1)}
           />
+        ) : track.exclusion === "no_eligible_crop" ? (
+          "No eligible image · View track"
         ) : (
           "No saved image"
         )}
@@ -79,9 +90,10 @@ function Card({
           <ArrowRight />
         </strong>
         <p>
-          {cameras} camera{cameras === 1 ? "" : "s"} · {group.tracks.length}{" "}
-          track{group.tracks.length === 1 ? "" : "s"}
+          {cameras.length} camera{cameras.length === 1 ? "" : "s"} ·{" "}
+          {group.tracks.length} track{group.tracks.length === 1 ? "" : "s"}
         </p>
+        <p>CAM {cameras.map((n) => String(n).padStart(2, "0")).join(", ")}</p>
         {data && (
           <small>
             {data.crops.length} saved image{data.crops.length === 1 ? "" : "s"}
@@ -96,16 +108,21 @@ function Results({
   id,
   number,
   clear,
+  sources,
 }: {
   id: string;
   number: number | null;
   clear: () => void;
+  sources: Run["payload"]["sources"];
 }) {
   const directory = useData<Directory>(id + "/people");
   const [groups, set] = useState<Group[]>();
   const [failed, error] = useState(false);
   const [attempt, retry] = useState(0);
   const [page, turn] = useState(0);
+  const [include, includeAll] = useState(false);
+  const [camera, pick] = useState(-1);
+  const [count, limit] = useState(0);
   const [selected, open] = useState<Selection>();
   useEffect(() => {
     const people = directory.data;
@@ -157,9 +174,20 @@ function Results({
     );
   if (!groups || !directory.data)
     return <p role="status">Loading recorded people…</p>;
-  const matches = groups.filter((g) =>
-    number === null ? g.tracks.some((t) => !t.exclusion) : g.number === number,
-  );
+  const coverage = (g: Group) => new Set(g.tracks.map((t) => t.camera)).size;
+  const indexed = groups.filter((g) => g.tracks.some((t) => !t.exclusion));
+  const pool = include ? groups : indexed;
+  const matches =
+    number !== null
+      ? groups.filter((g) => g.number === number)
+      : pool.filter(
+          (g) =>
+            (!count || coverage(g) === count) &&
+            (camera < 0 ||
+              g.tracks.some(
+                (t) => t.camera === camera && (include || !t.exclusion),
+              )),
+        );
   const current = number === null ? page : 0;
   const pages = Math.ceil(matches.length / pageSize);
   const pager = pages > 1 && (
@@ -197,10 +225,83 @@ function Results({
           pager
         )}
       </div>
+      {number === null && groups.length > indexed.length && (
+        <label className="pv-check">
+          <input
+            type="checkbox"
+            checked={include}
+            onChange={(e) => {
+              includeAll(e.target.checked);
+              limit(0);
+              turn(0);
+            }}
+          />
+          Include IDs without images ({groups.length - indexed.length})
+        </label>
+      )}
+      {number === null && pool.length > 0 && (
+        <div className="det-filters">
+          <label>
+            Camera
+            <select
+              value={camera}
+              onChange={(e) => {
+                pick(+e.target.value);
+                turn(0);
+              }}
+            >
+              <option value={-1}>All cameras</option>
+              {sources.map((s) => (
+                <option key={s.camera} value={s.camera}>
+                  Camera {String(s.camera).padStart(2, "0")} ·{" "}
+                  {
+                    pool.filter((g) =>
+                      g.tracks.some(
+                        (t) =>
+                          t.camera === s.camera && (include || !t.exclusion),
+                      ),
+                    ).length
+                  }{" "}
+                  people
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Seen on
+            <select
+              value={count}
+              onChange={(e) => {
+                limit(+e.target.value);
+                turn(0);
+              }}
+            >
+              <option value={0}>Any number of cameras</option>
+              {[...new Set(pool.map(coverage))].sort().map((n) => (
+                <option key={n} value={n}>
+                  {n} {n === 1 ? "camera" : "cameras"}
+                </option>
+              ))}
+            </select>
+          </label>
+          {(count > 0 || camera >= 0) && (
+            <button
+              className="pv-secondary"
+              onClick={() => {
+                pick(-1);
+                limit(0);
+                turn(0);
+              }}
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
+      )}
       <p role="status">
         {number === null
           ? matches.length +
-            " indexed people · " +
+            (include ? " people shown · " : " indexed people · ") +
             groups.length +
             " predicted IDs in this recording"
           : matches.length
@@ -208,13 +309,23 @@ function Results({
             : "Person " + number + " was not found in this recording."}
       </p>
       {!matches.length && number === null && (
-        <p>No indexed people. Select another recording or enter a known ID.</p>
+        <p>
+          {pool.length
+            ? "No people match these camera filters."
+            : "No indexed people. Select another recording or enter a known ID."}
+        </p>
       )}
       <div className="pv-gallery">
         {matches
           .slice(current * pageSize, (current + 1) * pageSize)
           .map((g) => (
-            <Card id={id} key={g.number} group={g} open={open} />
+            <Card
+              id={id}
+              key={g.number}
+              camera={number === null ? camera : -1}
+              group={g}
+              open={open}
+            />
           ))}
       </div>
       {selected && (
@@ -271,19 +382,15 @@ export function Detections({ requested }: { requested: string | null }) {
           }}
         >
           <h2>Find a person</h2>
-          <label>
-            Recording
-            <select
-              value={chosen.id}
-              onChange={(e) => location.assign("/search?run=" + e.target.value)}
-            >
-              {list.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {runName(r)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div>
+            <strong>Recording</strong>
+            <RecordingPicker
+              search
+              list={list}
+              run={chosen}
+              choose={(id) => location.assign("/search?run=" + id)}
+            />
+          </div>
           <label>
             Person number
             <input
@@ -310,7 +417,13 @@ export function Detections({ requested }: { requested: string | null }) {
           Preview text and image search <ArrowRight />
         </a>
       </aside>
-      <Results key={chosen.id} id={chosen.id} number={number} clear={clear} />
+      <Results
+        key={chosen.id}
+        id={chosen.id}
+        number={number}
+        clear={clear}
+        sources={chosen.payload.sources}
+      />
     </div>
   );
 }

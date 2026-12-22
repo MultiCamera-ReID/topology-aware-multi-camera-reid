@@ -20,17 +20,11 @@ export async function runs() {
       );
   }
 }
-export function runName(run: Run) {
+export function defaultName(run: Run) {
   const p = run.payload;
-  return (
-    (p.mode === "saved"
-      ? "SCOUT validation"
-      : p.mode === "video"
-        ? "Video session"
-        : p.parent_id
-          ? "SCOUT comparison"
-          : "SCOUT sample") +
-    " · " +
-    run.id.slice(0, 8)
-  );
+  return p.mode === "saved"
+    ? "SCOUT validation"
+    : p.mode === "video"
+      ? "Video session " + run.id.slice(0, 8)
+      : "SCOUT sample";
 }

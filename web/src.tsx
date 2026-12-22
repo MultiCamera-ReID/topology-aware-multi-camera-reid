@@ -1,10 +1,10 @@
-import { get, runs, runName } from "./recordings";
+import { RecordingPicker } from "./recording-picker";
+import { get, runs } from "./recordings";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Navigation, Preview, previewPage } from "./preview";
 import { Sessions } from "./sessions";
 import {
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Maximize2,
@@ -19,7 +19,6 @@ import {
   UploadCloud,
   CircleCheck,
   LoaderCircle,
-  Layers,
   Square,
   Columns2,
   Grid2X2,
@@ -464,21 +463,7 @@ function App() {
                 <UploadCloud />
                 Upload videos
               </a>
-              <label className="selector">
-                <Layers />
-                <select
-                  aria-label="Recording session"
-                  value={run.id}
-                  onChange={(e) => select(e.target.value)}
-                >
-                  {list?.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {runName(r)}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown />
-              </label>
+              <RecordingPicker list={list ?? []} run={run} choose={select} />
             </div>
           )}
         </div>

@@ -475,3 +475,100 @@ dialog .close {
   width: 100%;
   accent-color: var(--teal);
 }
+
+.record-pick,
+.det-filters {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.record-pick .selector {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+}
+.record-pick .selector select {
+  margin: 0;
+  padding: 12px 37px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  max-width: 360px;
+}
+.record-pick .selector svg {
+  left: 10px;
+}
+.record-pick .selector svg:last-child {
+  left: auto;
+  right: 10px;
+}
+.record-pick .rename {
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--teal);
+}
+.record-pick .rename:hover {
+  background: #d7f7ef;
+}
+.preview .record-pick {
+  margin-top: 6px;
+}
+.preview .record-pick .selector select {
+  padding: 12px 24px 12px 8px;
+  margin: 0;
+  border: none;
+}
+.preview .record-pick .selector svg:first-child {
+  display: none;
+}
+.preview .record-pick .selector svg:last-child {
+  right: 4px;
+}
+.rename-dialog {
+  padding: 24px;
+  border-radius: 16px;
+  width: min(92vw, 400px);
+  color: #123434;
+}
+.rename-dialog form {
+  display: grid;
+  gap: 16px;
+}
+.rename-dialog h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+.rename-dialog input {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #b2ccca;
+  border-radius: 8px;
+  margin-top: 6px;
+}
+.rename-dialog p {
+  color: #486561;
+}
+.rename-dialog [role="alert"] {
+  color: #a03020;
+}
+.rename-dialog::backdrop {
+  background: #0b313580;
+}
+.det-filters {
+  flex-wrap: wrap;
+  align-items: end;
+}
+.det-filters label {
+  flex: 1 1 170px;
+}
+.preview .det-filters select {
+  appearance: auto;
+}
+.heading > div {
+  min-width: 0;
+  max-width: 100%;
+}
