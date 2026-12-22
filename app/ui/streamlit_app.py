@@ -31,7 +31,7 @@ h1,h2,h3{letter-spacing:-.035em}
 
 
 def clock(us):
-    return "Time unavailable" if us is None else f"{us/1e6:.3f} s"
+    return "Time unavailable" if us is None else f"{us / 1e6:.3f} s"
 
 
 def number(value):
@@ -76,17 +76,22 @@ def replay(job=None):
         return
     play = st.toggle("Play recorded frames", key="play" + rid)
     key = "cursor" + rid
-    if key not in st.session_state:
+    if st.session_state.get(key) not in frames:
         st.session_state[key] = 8400 if 8400 in frames else frames[0]
+
+    def step(delta):
+        index = frames.index(st.session_state[key])
+        st.session_state[key] = frames[(index + delta) % len(frames)]
 
     @st.fragment(run_every=0.6 if play else None)
     def player():
         if play:
-            st.session_state[key] = frames[
-                (frames.index(st.session_state[key]) + 1) % len(frames)
-            ]
+            step(1)
         if len(frames) > 1:
-            st.select_slider("Frame", frames, key=key, disabled=play)
+            prev, scrub, nxt = st.columns([1, 5, 1], vertical_alignment="bottom")
+            prev.button("Previous", on_click=step, args=(-1,), disabled=play)
+            scrub.select_slider("Frame", frames, key=key, disabled=play)
+            nxt.button("Next", on_click=step, args=(1,), disabled=play)
         f = st.session_state[key]
         try:
             rows = [] if offline else frame_rows(rid, f)
@@ -115,9 +120,9 @@ def replay(job=None):
                 row = st.selectbox(
                     "Person in frame",
                     visible,
-                    format_func=lambda r: track_name(r["track"])
-                    + " / "
-                    + label(r["identity"]),
+                    format_func=lambda r: (
+                        track_name(r["track"]) + " / " + label(r["identity"])
+                    ),
                 )
                 if st.button("Open person search", type="primary"):
                     st.session_state["focus" + rid] = dict(row, key=row["track"])
@@ -128,7 +133,7 @@ def replay(job=None):
                 st.info("No recorded tracks in view.")
 
     player()
-    st.caption("Every fifth frame plus frames 8400-8449. Slowed for review.")
+    st.caption(f"{len(frames)} cached time points. Playback slowed for review.")
 
 
 def photo(api, rid, entry, width=100):
@@ -151,7 +156,7 @@ def search(api, job):
         )
         n = page.number_input("Track page", 1, step=1, key="pg" + rid + str(camera))
         tracks = api.request(
-            list[dict], prefix + f"/tracks?camera={camera}&offset={(n-1)*50}"
+            list[dict], prefix + f"/tracks?camera={camera}&offset={(n - 1) * 50}"
         )
         if not tracks:
             st.info("No tracks on this page.")
@@ -159,8 +164,10 @@ def search(api, job):
         track = st.selectbox(
             "Query track",
             tracks,
-            format_func=lambda t: f"{track_name(t['key'])} / "
-            f"{label(t['identity'])}   /   {clock(t['start_us'])}",
+            format_func=lambda t: (
+                f"{track_name(t['key'])} / "
+                f"{label(t['identity'])}   /   {clock(t['start_us'])}"
+            ),
         )
     key = track["key"]
     identity = track["identity"]
@@ -210,7 +217,7 @@ def search(api, job):
         with st.container(border=True):
             st.markdown(
                 f"**{track_name(item['key'])}**   /   {item['start']} to "
-                f"{item['end']} s / {item.get('status','')}"
+                f"{item['end']} s / {item.get('status', '')}"
             )
             images = [c for c in journey.crops if c["key"] == item["key"]][:5]
             for col, c in zip(st.columns(5), images, strict=False):
@@ -280,7 +287,7 @@ def research(api, job):
     st.write(
         "Cameras "
         + ", ".join(str(s.camera) for s in job.payload.sources)
-        + f"  /  Frames {job.payload.start} to {job.payload.end-1}"
+        + f"  /  Frames {job.payload.start} to {job.payload.end - 1}"
     )
     if "identity" in data:
         st.subheader("Annotated reference evaluation")
@@ -317,7 +324,7 @@ def research(api, job):
     st.caption(
         "Directed adjacent routes. Edge labels show median travel time in seconds."
     )
-    nodes = [f'C{int(n["id"])};' for n in graph["nodes"]]
+    nodes = [f"C{int(n['id'])};" for n in graph["nodes"]]
     edges = [
         f'C{int(e["source"])} -> C{int(e["target"])} [label="{e["seconds"][1]:.1f}"];'
         for e in graph["edges"]
@@ -339,19 +346,29 @@ def faculty():
     data = json.loads((ROOT / "cases.json").read_bytes())
     st.caption(f"Faculty  /  {data['samples']} annotated samples  /  Frozen CLIP-ReID")
     st.info("Reference boxes for retrieval. Separate from automatic tracking metrics.")
-    choice = st.radio("Example", list(data["cases"]), horizontal=True)
+    cases = list(data["cases"])
+    if not cases:
+        st.info("No reserved examples available.")
+        return
+    names = [f"Case {i + 1}" for i in range(len(cases))]
+    selected = st.radio("Example", names, horizontal=True)
+    choice = cases[names.index(selected)]
     case = data["cases"][choice]
     st.subheader(f"Camera {case['camera']}   /   Frame {case['frame']}")
     st.write(f"Top two cosine scores differ by {case['gap']:.4f}.")
-    reveal = st.toggle("Reveal annotated reference", key=choice)
+    if not case["ranking"]:
+        st.info("No ranked candidates available.")
+        return
+    reveal = st.toggle("Reveal annotated reference", key=selected)
     st.dataframe(
         [
-            {k: v for k, v in row.items() if reveal or k != "correct"}
-            for row in case["ranking"]
+            dict(rank=i, **{k: v for k, v in row.items() if reveal or k != "correct"})
+            for i, row in enumerate(case["ranking"], 1)
         ],
         hide_index=True,
     )
     if reveal:
+        st.subheader(choice)
         st.write(
             {
                 "Success": "The highest-ranked crop matches the reference person.",
@@ -373,11 +390,15 @@ def browse(api):
         )
         return
     jobs.sort(key=lambda j: j.payload.mode != "saved")
-    job = st.sidebar.selectbox(
+    by_id = {j.id: j for j in jobs}
+    run_id = st.sidebar.selectbox(
         "Run",
-        jobs,
-        format_func=lambda j: f"{j.payload.mode.title()} / {j.id[:8]} / {j.status}",
+        list(by_id),
+        format_func=lambda rid: f"{by_id[rid].payload.mode.title()} / {rid[:8]}",
+        key="selected_run",
     )
+    job = by_id[run_id]
+    st.sidebar.caption(f"Status / {job.status.title()}")
     st.sidebar.progress(len(job.checkpoint) / 3)
     st.sidebar.caption(
         f"Attempt {job.attempt}  /  {len(job.checkpoint)} of 3 stages saved"
@@ -411,6 +432,9 @@ def browse(api):
                 f"scripts.processing.job --resume {job.id}"
             )
         return
+    if not job.model_id:
+        st.warning("Completed run has no encoder ID. Select another run.")
+        return
     st.sidebar.caption("Model " + job.model_id[:12])
     if "navigate" in st.session_state:
         st.session_state.section = st.session_state.pop("navigate")
@@ -431,7 +455,9 @@ def browse(api):
 
 st.sidebar.header("SCOUT")
 mode = st.sidebar.radio(
-    "Review mode", ["Run explorer", "Faculty cases", "Offline replay"]
+    "Review mode",
+    ["Run explorer", "Faculty cases", "Offline replay"],
+    index=2 if st.query_params.get("offline") == "1" else 0,
 )
 st.sidebar.caption(
     "Private academic use. Group IDs are predictions within a recording."
@@ -454,8 +480,9 @@ try:
             browse(client)
 except APIError as exc:
     st.error(str(exc))
+    st.button("Retry connection")
     st.info("Choose Offline replay or Faculty cases while the API is unavailable.")
 except (OSError, json.JSONDecodeError):
     st.warning(
-        "Private replay assets unavailable. See the Phase 8 guide to restore them."
+        "Replay unavailable. See docs/guides/phase_8.md to restore them."
     )
