@@ -1,13 +1,13 @@
 # Parallel plan for the UI redesign and CLIP-ReID training
 
-Start from main at `0c598ce`, the working Phase 8 reference. Member A owns the UI, application fixes and integration. Member B owns GPU execution, prompt learning and visual fine-tuning. Each can proceed without waiting for the other's branch. Stage 2 depends on the completed Stage 1 prompt checkpoint. Both stages can overlap with UI development.
+Work directly on `main`. The original Phase 8 reference is `0c598ce`. Member A owns the UI, application fixes and integration. Member B owns GPU execution, prompt learning and visual fine-tuning. Each can proceed without waiting for the other member. Stage 2 depends on the completed Stage 1 prompt checkpoint. Both stages can overlap with UI development.
 
 ## 1. First working session
 
 | When | Member A, application workstation | Member B, training environment |
 |---|---|---|
 | Start together | Record the current run, model ID, graph ID, metrics and screenshots privately. Agree which UI changes matter most for the demonstration. | Record the runner checksum and source revision. Confirm access to private storage and a GPU job that can run both Python entry points and return files. |
-| Work independently | Create the UI branch. Sketch the new screen flow and complete one working path from replay to a selected person's journey. | Verify the handoff archives, environment, data loaders, synthetic backward pass and smoke test. Start Stage 1 after these checks pass. |
+| Work independently | Sketch the new screen flow and complete one working path from replay to a selected person's journey. | Verify the handoff archives, environment, data loaders, synthetic backward pass and smoke test. Start Stage 1 after these checks pass. |
 | During Stage 1 | Implement replay controls, camera views, navigation and person selection. Keep the application usable after each merge. | Monitor prompt learning, verify resume and preserve the prompt checkpoint and feature cache. |
 | During Stage 2 | Finish search, comparison, metrics, faculty views and small fixes. Test the empty, offline and failed states. | Monitor training, validate every five epochs and select the checkpoint with highest validation mAP. |
 | Before integration | Rehearse the redesigned app with the frozen model and record a second baseline if application logic changed. | Verify the exported checkpoint from a fresh process. Return the private result bundle and checksum. |
@@ -17,7 +17,7 @@ These are milestones, not GPU runtime predictions. If the UI finishes first, A c
 
 ## 2. Git and ownership
 
-Both members start in their own checkout. Run the first two commands together, then create only your own branch.
+Use your own checkout of `main`. Synchronize before starting work.
 
 ~~~bash
 git switch main
@@ -25,14 +25,9 @@ git pull --ff-only origin main
 git rev-parse HEAD
 ~~~
 
-| Owner | Branch command | Files |
-|---|---|---|
-| A | `git switch -c feature/ui-redesign` | `app/ui/`, UI tests, walkthrough and UI Docker settings |
-| B | `git switch -c feature/clipreid-training` | `scripts/training/`, training checks, training documentation and sanitized experiment notes |
-| A after handoff | `git switch -c feature/encoder-validation` from updated main | Integration tests, validation automation and comparison reports |
-
-- Commit one working change at a time. Stage named files, review `git diff --cached`, then use `git push -u origin HEAD`. Open a small pull request and have the other member review it. Merge independent UI changes without waiting for training.
-- Use `git fetch origin` and `git merge origin/main` in the development checkout to pick up merged changes. Keep the active GPU job in a separate, fixed directory. Record the actual code and package hashes used, even if main advances.
+- Member A owns the UI, tests, walkthrough, Docker settings and integration checks. Member B owns training scripts, checks and sanitized experiment notes.
+- Commit one working change at a time on `main`. Stage named files and review `git diff --cached`. Coordinate shared-file edits before publishing.
+- Keep the active GPU job in a separate, fixed directory. Record the actual code and package hashes used, even if main advances.
 - A owns API changes. Agree on changes to `app/api/contracts.py`, `app/reid/`, `configs/models.yaml`, preprocessing or data manifests together. Prefer additive fields with compatibility tests. If B changes training code, rebuild and verify the runner before a new experiment. Preserve the earlier run.
 - Keep images, weights, private logs, local credentials, database dumps and generated caches out of Git. B needs the approved training package only. No full SSD or production database copy is necessary.
 

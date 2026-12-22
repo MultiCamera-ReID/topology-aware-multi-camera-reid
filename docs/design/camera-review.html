@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCOUT · Design preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f9f9;color:#102a2a;font:15px/1.5 system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}button,select{cursor:pointer;border:1px solid #d3e1df;border-radius:9px;background:white;padding:10px 15px;font-weight:600}
+button:hover,button.active{background:#ccfbf1;color:#115e59}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #087b76;outline-offset:2px}
+.primary{background:#0f766e;border-color:#0f766e;color:white}.bar,.row,.spread,nav,.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.spread,.bar{justify-content:space-between}header{background:white;border-bottom:1px solid #dce8e6}.bar,main,footer{width:min(1250px,94%);margin:auto}
+.bar{min-height:76px;padding:10px 0}.brand{font-size:21px;font-weight:850;letter-spacing:2px}.brand i{display:inline-block;width:24px;height:24px;background:#14b8a6;vertical-align:-4px;margin-right:10px;border-radius:8px 8px 8px 0;box-shadow:inset 0 0 0 6px #0f766e}
+nav button,.flat{border-color:transparent;background:transparent}main{padding:30px 0 40px}h1,h2,p{margin:0}h1{font-size:32px;letter-spacing:-1.3px}h2{font-size:19px;letter-spacing:-.4px}
+small,.muted,p{color:#526969;font-size:14px}.tag{display:inline-block;font-size:12px;font-weight:650;color:#115e59;background:#d4f7ef;padding:5px 10px;border-radius:20px}.warn{background:#fff1d6;color:#854600}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:20px 0}.people{grid-template-columns:repeat(4,minmax(0,1fr))}
+.panel,.tile{background:white;border:1px solid #dce8e6;border-radius:15px;overflow:hidden;box-shadow:0 3px 7px #102a2a04}
+.panel{padding:21px;margin:18px 0}.tile{padding:0;text-align:left;position:relative;display:block;width:100%}.tile svg{display:block;width:100%}
+.meta{display:block;padding:14px}.meta small{display:block;margin:5px 0;font-weight:400}
+.over{position:absolute;left:12px;top:12px;color:white;background:#0f2f35e6;padding:5px 10px;font-size:13px;border-radius:6px}
+.hover{display:none;position:absolute;inset:0;background:#102a2a;color:white;padding:9px}
+.tile:hover .hover,.tile:focus-visible .hover{display:block}.center{text-align:center;padding:clamp(28px,8vw,110px) 14px}.center p{margin:10px auto 25px;max-width:490px}
+input[type=range]{flex:1;min-width:90px;accent-color:#0f766e}input[type=text]{min-width:0;flex:1;padding:13px;background:#f5f9f9;border:1px solid #c6d8d6;border-radius:8px}
+footer{padding:18px 0;border-top:1px solid #ccdcd9}footer label{font-size:13px}footer select{max-width:100%}
+.map{background:radial-gradient(#c4d7d4 1px,transparent 1px) 0 0/19px 19px;position:relative;height:365px}
+.map svg{width:100%;height:100%}.node{position:absolute;transform:translate(-50%,-50%);font-size:14px;box-shadow:0 4px 12px #102a2a14}
+.line{padding:16px 0;border-bottom:1px solid #dce8e6}.portrait{width:83px;overflow:hidden;border-radius:9px}.portrait svg{display:block;width:100%}
+@media(max-width:760px){.bar{gap:6px}.brand{font-size:16px}.bar select{max-width:50%}nav{order:4;width:100%;gap:0;justify-content:space-between}nav button{font-size:13px;padding:9px 5px}
+.grid{grid-template-columns:1fr;gap:12px}.people{grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:12px}.meta{padding:10px}main{padding:18px 0}h1{font-size:25px}.node{font-size:12px;padding:8px 5px}.map{height:300px}.row{gap:7px}button,select{padding:9px;font-size:14px}.portrait{width:58px}.tools{width:100%}.bar .tag{display:none}input[type=text]{flex-basis:100%}}
+</style></head><body>
+<header><div class="bar"><div class="brand"><i></i>SCOUT</div><nav id="nav" aria-label="Main"></nav>
+<select id="session" aria-label="Session"><option>North campus</option><option>New session</option></select>
+<span class="tag">Design preview</span></div></header>
+<main id="screen"></main>
+<footer class="spread"><small>Step 01 · Synthetic examples only. No video, clipboard or network access.</small>
+<label>Review state <select id="state"></select></label></footer>
+<script>
+const $=s=>document.getElementById(s)
+const states={grid:'Camera grid',empty:'Empty session',upload:'Upload preview',loading:'Processing',partial:'Partial footage',error:'Connection error',search:'Search results',none:'No match',photo:'Pasted screenshot',detail:'Person details',locked:'Locked person',timeline:'Timeline',unknown:'Unavailable scores',map:'Camera map',route:'Person map',edit:'Configure map',export:'Export preview'}
+const names=['East gate','Courtyard','Library','West hall'],times=['09:14:08','09:14:25','09:14:56','09:15:12']
+const colors=['#c63f39','#ad383d','#cc6149','#9e3047'],ids=[24,108,57,36]
+let who=0,locked=false,back='search',query='Person wearing a red shirt',frame=8,view='grid'
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const btn=(label,page,cls='')=>`<button class="${cls}" data-go="${page}">${label}</button>`
+const title=(a,b,c='')=>`<div class="spread"><div><h1>${a}</h1><p>${b}</p></div><div class="row">${c}</div></div>`
+const person=(color)=>`<path fill="#293c4c" d="M-12 36h24l4 61h-11l-6-42-4 42h-12z"/><circle cy="-13" r="11" fill="#945f45"/><path fill="#263238" d="M-11-11q-3-18 15-14 10 1 7 14L3-18z"/><path d="M-13 8l-9 31m35-31 8 31" stroke="#945f45" stroke-width="7" stroke-linecap="round"/><path fill="${color}" d="M-20 18l3-17 12-4q5 9 10 0l12 4 3 17-7 2 1 24h-28l1-24z"/>`
+function scene(i,portrait=false,subject=who){
+ const x=[218,328,266,381][i]
+ return `<svg viewBox="${portrait?'0 0 180 148':'0 0 560 276'}" aria-hidden="true">${portrait?
+ `<rect width="180" height="148" fill="#d5e3e1"/><path d="M0 95L180 42v106H0" fill="#bbcfcb"/><g transform="translate(90 43) scale(1.4)">${person(colors[i])}</g>`:
+ `<rect width="560" height="276" fill="${['#cfe1e6','#e1e9e6','#d9e3e3','#c6dadd'][i]}"/>
+ <path d="M0 117h560v159H0" fill="#b4c3c4"/><path d="M270 117h55l218 159H29" fill="#d9dfde"/>
+ <path d="M0 0l233 63v68L0 209" fill="#758d90"/><path d="M560 0L359 65v67l201 76" fill="#91a6aa"/>
+ <path d="M0 32L222 77v19L0 83M371 78L560 32v47L371 98" fill="#435e63"/>
+ <path d="M0 237L560 237M0 191H560M0 158H560M296 117L180 276M307 117l88 159" stroke="#83999b" opacity=".43"/>
+ <path d="M0 209l166-55-57 38L0 230M560 202l-134-51 65 49 69 22" fill="#688e76"/>
+ <g transform="translate(${x} 125) scale(.87)">${person(colors[subject])}</g>
+ <g transform="translate(${x>300?143:425} 159) scale(.68)">${person('#3c5c83')}</g>
+ <rect x="${x-24}" y="98" width="48" height="117" fill="none" stroke="#007064" stroke-width="2"/>
+ <rect x="${x-24}" y="79" width="82" height="19" fill="#02665f"/><text x="${x-19}" y="93" fill="white" font-size="13">Person ${ids[subject]}</text>`}</svg>`
+}
+function center(head,copy,action){return `<section class="panel center"><h1>${head}</h1><p>${copy}</p>${action}</section>`}
+function cameras(){
+ return title('Cameras','North campus · 4 recordings',btn('+ Add camera','upload','primary'))+
+ '<div class="grid">'+names.map((name,i)=>view==='partial'&&i===2?center('Library','Footage unavailable for this interval.',btn('Retry','grid')):`<button class="tile" data-go="detail" data-person="${i}" aria-label="Inspect Person ${ids[i]} in ${name}">${scene(i,false,i)}<span class="over">0${i+1} &nbsp; ${name} · 09:14:${String(frame).padStart(2,'0')}</span></button>`).join('')+'</div>'+
+ `<section class="panel row"><b>09:14:${String(frame).padStart(2,'0')}</b><input type="range" min="0" max="59" value="${frame}" aria-label="Shared time" onchange="frame=Number(this.value);render(view)"><small>Shared timeline · Select a view to inspect</small></section>`
+}
+
+function search(){
+ return title('Person Search','Search across 4 cameras in North campus')+
+ `<form class="panel row" onsubmit="event.preventDefault();query=this.q.value;render(query.toLowerCase().includes('absent')?'none':'search')">
+ <input type="text" name="q" aria-label="Description" value="${esc(query)}" placeholder="Describe clothing or accessories">
+ ${btn('Paste example · Ctrl+V','photo')}<button class="primary">Search</button></form>`+
+ (view==='none'?center('No confident match','Try a broader description or review weaker candidates.',btn('Review possible matches','search')):
+ view==='photo'?`<div class="panel"><h2>Choose the person in this sample screenshot</h2><p>Preview only · select a crop to simulate image search.</p><div class="grid people">${[0,1].map(i=>`<button class="tile" data-go="search">${scene(i,true)}<span class="meta">Subject ${i+1}</span></button>`).join('')}</div></div>`:
+ `<h2>4 possible matches</h2><p>Ranked by relevance · Select a person to review the evidence.</p><div class="grid people">${ids.map((id,i)=>`<button class="tile" data-person="${i}" data-go="detail">${scene(i,true)}<span class="meta">Person ${id}<small>4 cameras · 4 sightings</small><span class="tag ${i>1?'warn':''}">${i>1?'Possible':'Strong'} match</span></span></button>`).join('')}</div>`)
+}
+function graph(person){
+ return `<section class="panel"><h2>${person?'Predicted journey':'Estimated camera connections'}</h2>
+ <p>${person?'Solid lines show inferred links. Dashes indicate uncertainty.':'Typical transition times • schematic layout, no physical scale'}</p>
+ <div class="map"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+ <path d="M17 25H78V75" fill="none" stroke="#0f766e" stroke-width="1"/><path d="M78 75H17" stroke="#ae690b" stroke-width="1" stroke-dasharray="2 1"/>
+ </svg>${names.map((n,i)=>`<button class="node" style="left:${i===1||i===2?78:17}%;top:${i<2?25:75}%" onmouseenter="visit(${i})" onfocus="visit(${i})" onclick="visit(${i})">${i+1} · ${n}</button>`).join('')}</div>
+ <div id="visit" aria-live="polite"></div></section>`
+}
+function visit(i){
+ const personal=view==='route'
+ $('visit').innerHTML=`<div class="row">${personal?'<div class="portrait">'+scene(who,true)+'</div>':''}<div><b>${names[i]} ${personal?' · '+times[i]:''}</b>
+ <p>${personal?['First observation','17 s from East gate · Strong link','31 s from Courtyard · Strong link','16 s from Library · Uncertain link'][i]:['Courtyard · 18 s median','Library · 30 s median','West hall · Limited evidence','No outgoing link observed'][i]}</p></div></div>`
+}
+function details(){
+ const uncertain=view==='unknown'
+ return btn('← Back',back,'flat')+`<section class="panel spread"><div class="row"><div class="portrait">${scene(who,true)}</div><div><h2>Person ${ids[who]} ${locked?'· Locked':''}</h2><p>09:14:08 – 09:15:12 · 4 cameras</p></div></div>
+ ${btn(locked?'Unlock':'Lock person',locked?'detail':'locked','primary')}</section>
+ <div class="row">${btn('Sightings',locked?'locked':'detail',!['timeline','route'].includes(view)?'active':'')+btn('Timeline','timeline',view==='timeline'?'active':'')+(locked?btn('Person Map','route',view==='route'?'active':'')+btn('Export','export'):'')}</div>`+
+ (view==='route'?graph(true):view==='timeline'?`<div class="panel">${times.map((t,i)=>`<div class="line spread"><b>${t} &nbsp; ${names[i]}</b><span class="tag ${i===3?'warn':''}">${['First seen','Strong link','Strong link','Uncertain link'][i]}</span></div>`).join('')}</div>`:
+ `<div class="grid people">${names.map((n,i)=>`<button class="tile" data-go="timeline">${scene(who,true)}<span class="meta">${n}<small>${times[i]}</small><span class="tag ${i===3?'warn':''}">${uncertain?'Score unavailable':['First seen','Similarity 0.91','Similarity 0.88','Possible · 0.68'][i]}</span></span><span class="hover">${scene(i)}${n} · ${times[i]}<br>View timeline</span></button>`).join('')}</div><p>Similarity is a model score. It does not measure the probability of a correct identification.</p>`)
+}
+function render(page){
+ view=page
+ if(['route','locked','export'].includes(view))locked=true
+ if(['detail','empty','unknown'].includes(view))locked=false
+ $('state').value=view
+ $('session').selectedIndex=['empty','upload','loading'].includes(view)?1:0
+ $('nav').innerHTML=[['Cameras','grid'],['Person Search','search'],['Camera Map','map']].map(([name,k])=>btn(name,k,(['grid','empty','upload','partial','loading','error'].includes(view)?'grid':['map','edit'].includes(view)?'map':'search')===k?'active':'flat')).join('')
+ let body=''
+ switch(view){
+ case 'empty':body=center('Add your camera footage','Upload recordings from up to eight cameras in one session.',btn('+ Upload camera videos','upload','primary'));break
+ case 'upload':body=title('Upload camera videos','Preview with four sample files')+'<div class="panel">'+names.map((n,i)=>`<div class="spread line"><b>${n}</b><span>camera-0${i+1}.mp4</span><small>09:14:00 · Offset 0 s</small></div>`).join('')+'</div>'+btn('Simulate processing','loading','primary');break
+ case 'loading':body=center('Processing recordings','Tracking people · 2 of 4 cameras complete',btn('Preview completed grid','grid','primary'));break
+ case 'error':body=center('Connection lost','Could not load recordings. Your saved session is unchanged.',btn('Retry','grid','primary'));break
+ case 'grid':case 'partial':body=cameras();break
+ case 'search':case 'none':case 'photo':body=search();break
+ case 'map':body=title('Camera Map','North campus · Generated after processing',btn('Configure map','edit','primary'))+graph(false);break
+ case 'edit':body=title('Configure map','Draft revision · North campus',btn('Preview saved map','map','primary'))+center('Position cameras on a floor plan','Upload a floor plan, place camera markers and set distances before estimating walking speed.',btn('Sample floor plan','map')+' '+btn('Manual connections','map'));break
+ case 'export':body=center('Export journey','Person '+ids[who]+' · Path, timestamps and link confidence. Images excluded by default. Preview only.',btn('PDF report','route')+' '+btn('PNG map','route')+' '+btn('Cancel','route'));break
+ default:body=details()
+ }
+ $('screen').innerHTML=body
+ if($('visit'))visit(0)
+ if(locked&&['grid','map','search'].includes(view)){
+  $('screen').insertAdjacentHTML('afterbegin','<div class="panel spread"><b>Person '+ids[who]+' locked</b>'+btn('Return to person','locked')+'</div>')
+ }
+}
+$('state').innerHTML=Object.entries(states).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')
+$('state').onchange=e=>render(e.target.value)
+$('session').onchange=e=>render(e.target.selectedIndex?'empty':'grid')
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-go]')
+ if(!b)return
+ e.preventDefault()
+ if(b.dataset.go==='detail'&&['grid','partial','search'].includes(view)){back=view;who=Number(b.dataset.person||0)}
+ render(b.dataset.go)
+ window.scrollTo(0,0)
+})
+render(Object.hasOwn(states,location.hash.slice(1))?location.hash.slice(1):'grid')
+</script></body></html>
+
+<!-- Original design notes
+UI CHANGES NEEDS TO BE DONE
+Landing Page - Showing a grid view of available camera footages
+
+Camera video upload - option - first (if no videos available in landing page)
+
+Person Search:
+
+prompt search and image search(pastable instead of file upload eg: screenshot) should be there
+
+prompt could be like : person with red shirt
+
+Result:
+it should identify a representative image of a person, if can't identify display that also, and when we click on that representative image it should display the complete story of that person, the spotings of that person, how accurate is each spotings and the confidence level we have for the appearance of each spotings
+From the list(image grid) of possible people from the search result we need to be able to select one and after which a list of the detected images of that person to be shown and when we hover over we can see that detected instance.
+General Map Generation:
+
+graph printings based on time, speed of the people walking, appearance confidence, the map should display after the complete video ingestion and processing
+there should be also an option for those who have the maps to manually configure the map correctly(or upload), so the accuracy will be really good
+- ensure the prompt uses the map efficient search
+
+Person Map ( should be accessable after person search is done)
+we have option to search, we need an option to lock on a person (person id)
+
+after locking on a person, the entire map of the person just like graph display should be there and when we hover over the nodes of the graph (cameras), it should show the spoting of that person in that graph(camera)
+
+after locking on a person, we need to show the appearance of a person with complete spotting, instead of showing the id to the user, show the global id like person 1, person 2 .... person 12122.. .... to the user, global id should be like same person with different id with a confidence threshold greater than 85 or 90 should be the person which have the same global id, so after locking on a person, it should show the grid view of the person spotting with timestamps and camera where the person spotted
+
+there should be an option to export map of the person, the map should export the path which the person travels and confidence level through the path
+
+
+Colour theme : tourquise and white for now
+-->
