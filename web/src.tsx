@@ -53,7 +53,6 @@ const params = new URLSearchParams(location.search);
 const layouts = [1, 2, 4, 8];
 const icons = [Square, Columns2, Grid2X2, Grid3X3];
 const review = import.meta.env.DEV ? "http://127.0.0.1:8577/" : "/review";
-const offline = review + "?offline=1";
 
 function time(us: number | null | undefined) {
   if (us == null) return "Time unavailable";
@@ -96,9 +95,6 @@ function Recovery({ retry, title }: { retry: () => void; title: string }) {
           <RefreshCw />
           Retry
         </button>
-        <a className="outlineBtn" href={offline}>
-          Offline replay
-        </a>
       </div>
     </Notice>
   );
@@ -263,7 +259,7 @@ function Board({ run }: { run: Run }) {
             ? "Uploaded video sessions have no SCOUT frame cache."
             : "This interval has no cached previews."}
         </p>
-        <a className="solid" href={review + "?run=" + run.id}>
+        <a className="solid" href={"/search?run=" + run.id}>
           Inspect recorded tracks
         </a>
       </Notice>
@@ -518,7 +514,6 @@ function App() {
           <Processing
             key={run.id}
             run={run}
-            review={link}
             refresh={() => retry((x) => x + 1)}
           />
         ) : (
@@ -532,9 +527,6 @@ function App() {
               {Object.keys(run.checkpoint).length} of 3 stages saved.{" "}
               {run.error}
             </p>
-            <a className="solid" href={link}>
-              Review job
-            </a>
           </Notice>
         )}
         {run?.status === "completed" &&
@@ -543,12 +535,11 @@ function App() {
             <Processing
               key={run.id}
               run={run}
-              review={link}
               refresh={() => retry((x) => x + 1)}
             />
           ) : (
             run.payload.mode === "video" && (
-              <a className="solid" href={link + "&view=search"}>
+              <a className="solid" href={"/search?run=" + run.id}>
                 Inspect recorded tracks
               </a>
             )

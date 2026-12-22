@@ -14,7 +14,10 @@ export async function runs() {
   for (;;) {
     const page = await get<Run>("runs?limit=100&offset=" + list.length);
     list.push(...page);
-    if (page.length < 100) return list;
+    if (page.length < 100)
+      return list.filter(
+        ({ payload }) => !(payload.mode === "scout" && payload.parent_id),
+      );
   }
 }
 export function runName(run: Run) {

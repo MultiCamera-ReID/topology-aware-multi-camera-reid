@@ -22,7 +22,10 @@ import {
 import "./preview.css";
 import { Detections } from "./detections";
 
-const pages = ["search", "map", "rehearsal"];
+const showResearchTools = false;
+const pages = showResearchTools
+  ? ["search", "map", "rehearsal"]
+  : ["search", "map"];
 export const previewPage = pages.includes(location.pathname.slice(1))
   ? location.pathname.slice(1)
   : "";
@@ -61,20 +64,22 @@ export function Navigation({ review }: { review: string }) {
             Camera Map
           </a>
         </nav>
-        <div className="flex items-center gap-2">
-          <a
-            className="review"
-            aria-label="Release rehearsal"
-            title="Release rehearsal"
-            href={"/rehearsal" + review.slice(review.indexOf("?"))}
-          >
-            <ClipboardCheck />
-          </a>
-          <a className="review" href={review}>
-            <Settings2 />
-            Run explorer
-          </a>
-        </div>
+        {showResearchTools && (
+          <div className="flex items-center gap-2">
+            <a
+              className="review"
+              aria-label="Release rehearsal"
+              title="Release rehearsal"
+              href={"/rehearsal" + review.slice(review.indexOf("?"))}
+            >
+              <ClipboardCheck />
+            </a>
+            <a className="review" href={review}>
+              <Settings2 />
+              Run explorer
+            </a>
+          </div>
+        )}
       </div>
     </header>
   );
@@ -979,17 +984,21 @@ export function Preview({ review }: { review: string }) {
               )}
             </div>
           ) : (
-            <a
-              className="pv-secondary"
-              href={review + (map ? "&view=map" : search ? "&view=search" : "")}
-            >
-              {map
-                ? "Existing topology viewer"
-                : search
-                  ? "Existing track search"
-                  : "Run explorer"}
-              <ExternalLink />
-            </a>
+            showResearchTools && (
+              <a
+                className="pv-secondary"
+                href={
+                  review + (map ? "&view=map" : search ? "&view=search" : "")
+                }
+              >
+                {map
+                  ? "Existing topology viewer"
+                  : search
+                    ? "Existing track search"
+                    : "Run explorer"}
+                <ExternalLink />
+              </a>
+            )
           )}
         </div>
         {live ? (

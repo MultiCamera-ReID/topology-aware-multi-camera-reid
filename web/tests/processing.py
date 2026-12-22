@@ -39,10 +39,10 @@ def main():
         page.reload()
         expect(panel).to_contain_text("Graph ready (uncalibrated)")
         page.locator(".processing a").click()
-        expect(page.get_by_text("Query track", exact=True)).to_be_visible(timeout=30000)
-        expect(page.get_by_text("Cross-camera gallery", exact=True)).to_be_visible(
+        expect(page.get_by_text("Detected people", exact=True)).to_be_visible(
             timeout=30000
         )
+        expect(page.locator(".det-photo img").first).to_be_visible(timeout=30000)
         print("Search results opened after cancel, retry and reload")
         browser.close()
 

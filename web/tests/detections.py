@@ -10,6 +10,7 @@ def check(page):
     page.goto(base + "/search")
     cards = page.locator(".pv-card")
     expect(cards).to_have_count(12, timeout=30000)
+    assert "SCOUT comparison" not in page.locator("select").first.inner_text()
     print(page.get_by_role("status").inner_text())
     page.get_by_label("Next people").click()
     field = page.get_by_label("Person number")

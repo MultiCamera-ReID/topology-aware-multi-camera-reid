@@ -37,13 +37,15 @@ def check(page):
     page.get_by_text("Camera 02", exact=True).wait_for()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.set_viewport_size(dict(width=1440, height=970))
-    for label, viewer, target in [
-        ("Camera Map", "Existing topology viewer", "Camera topology"),
-        ("Person Search", "Existing track search", "Query track"),
+    assert not page.locator('a[href^="/review"],a[href^="/rehearsal"]').count()
+    assert "SCOUT comparison" not in page.get_by_label("Recording session").inner_text()
+    for label, target in [
+        ("Camera Map", "Camera connectivity"),
+        ("Person Search", "Find a person"),
     ]:
         page.get_by_text(label, exact=True).click()
-        page.get_by_text(viewer, exact=True).click()
         page.get_by_text(target, exact=True).first.wait_for()
+        assert not page.locator('a[href^="/review"],a[href^="/rehearsal"]').count()
         page.goto(url)
     pattern = "**/v1/runs?*"
     page.route(pattern, lambda route: route.fulfill(json=[]))

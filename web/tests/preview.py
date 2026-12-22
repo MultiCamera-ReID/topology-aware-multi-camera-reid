@@ -13,7 +13,8 @@ def check(page):
     )
     page.set_default_timeout(4000)
     page.goto(
-        os.getenv("SCOUT_WEB_URL", "http://127.0.0.1:5173/").rstrip("/") + "/search?demo=1"
+        os.getenv("SCOUT_WEB_URL", "http://127.0.0.1:5173/").rstrip("/")
+        + "/search?demo=1"
     )
 
     def click(label):
@@ -63,9 +64,8 @@ def check(page):
     pending("Upload floor plan")
     click("Scoring")
     pending("Compare rankings")
-    page.get_by_role("link", name="Release rehearsal").click()
-    fits()
-    pending("Save review")
+    assert not page.get_by_role("link", name="Release rehearsal").count()
+    assert not page.get_by_role("link", name="Run explorer").count()
     assert not calls, calls
 
 

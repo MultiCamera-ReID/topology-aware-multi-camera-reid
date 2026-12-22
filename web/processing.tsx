@@ -19,11 +19,9 @@ const stages = [
 export function Processing({
   run,
   refresh,
-  review,
 }: {
   run: Run;
   refresh: () => void;
-  review: string;
 }) {
   const [info, set] = useState<Info>();
   const [error, fail] = useState("");
@@ -127,7 +125,7 @@ export function Processing({
       )}
       {done ? (
         info?.indexed ? (
-          <a className="solid" href={review + "&view=search"}>
+          <a className="solid" href={"/search?run=" + run.id}>
             Search people
           </a>
         ) : (
