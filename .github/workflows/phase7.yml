@@ -1,0 +1,42 @@
+name: CPU and PostgreSQL
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci_disposable
+          POSTGRES_DB: reid_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d reid_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_DB: reid_ci
+      POSTGRES_USER: ci
+      POSTGRES_PASSWORD: ci_disposable
+      RUN_DB_INTEGRATION: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements-main.lock
+      - run: python -m alembic upgrade head
+      - run: python -m alembic check
+      - run: python -m pytest tests/unit tests/integration -q
+      - name: Restore disposable database
+        run: |
+          container=${{ job.services.postgres.id }}
+          docker exec "$container" pg_dump -U ci -Fc reid_ci -f /tmp/reid.dump
+          docker exec "$container" createdb -U ci restored
+          docker exec "$container" pg_restore -U ci --exit-on-error -d restored /tmp/reid.dump
+          POSTGRES_DB=restored python -m alembic check
+          POSTGRES_DB=restored python -m pytest tests/integration/test_phase7_database.py -q

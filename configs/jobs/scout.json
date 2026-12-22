@@ -1,0 +1,13 @@
+{
+  "mode": "scout",
+  "sources": [
+    {
+      "camera": 1
+    },
+    {
+      "camera": 2
+    }
+  ],
+  "start": 8400,
+  "end": 8420
+}

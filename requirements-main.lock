@@ -121,7 +121,7 @@ psycopg==3.3.10
     # via -r requirements.txt
 psycopg-binary==3.3.10
     # via psycopg
-pyarrow==26.0.1
+pyarrow==19.0.1
     # via streamlit
 pydantic==2.14.4
     # via

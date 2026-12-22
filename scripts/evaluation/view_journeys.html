@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCOUT · Journey review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f6;color:#173341;font:16px/1.5 system-ui}
+main{max-width:1050px;margin:auto;padding:24px}h1,h2,h3,p{margin:0 0 12px}
+header{background:#103342;color:white;padding:28px;border-radius:16px}
+small{letter-spacing:.1em;color:#8de6cd}nav,.photos{display:flex;gap:10px;flex-wrap:wrap}
+nav{margin:20px 0}button,select,input{font:inherit;max-width:100%;padding:9px;border:1px solid #aabcc5;border-radius:7px;background:white;color:inherit}
+button{cursor:pointer;color:#006958}button:hover{background:#d4f4ef}
+article{background:white;border-left:4px solid #148674;padding:20px;margin:12px 0;border-radius:9px}
+figure{margin:0;text-align:center}img{height:162px;width:98px;object-fit:contain;background:#e8eef1}
+figcaption,summary{font-size:.88rem}summary{cursor:pointer;margin:12px 0}strong{color:#006958}
+details button{display:block;margin-top:6px;text-align:left}#note{color:#49626c}
+</style>
+<main>
+<header><small>SCOUT / VALIDATION ONLY</small><h1>Journey review</h1>
+<div id="totals"></div></header>
+<nav><select id="filter" aria-label="Journey type"><option value="linked">Linked</option>
+<option value="spatial">Links with ground evidence</option>
+<option value="ground_only">Links without appearance</option>
+<option value="unmatched">Unmatched</option><option value="no_descriptor">Missing descriptor · singleton</option>
+<option value="all">All</option></select>
+<input type="search" id="query" placeholder="Identity or track key" aria-label="Search">
+<select id="choose" aria-label="Identity"></select><button id="next">Next →</button></nav>
+<p id="note">Times use the shared sequence clock. Confidence is the lowest accepted link score, not a probability. Select an alternative to inspect its journey.</p>
+<section id="content"></section></main>
+<script>
+const data=__DATA__;
+const el=id=>document.getElementById(id), root=el('content'), picker=el('choose');
+const num=n=>n==null?'—':n.toFixed(3), when=t=>t==null?'unknown':t.toFixed(2)+' s';
+const owners=new Map();
+for(const j of data)for(const t of j.timeline)owners.set(t.key,j.identity);
+el('totals').textContent=data.length+' anonymous identities · '+owners.size+' local tracks · '+data.filter(j=>j.links.length).length+' linked journeys';
+function add(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
+function draw(){
+ root.replaceChildren();
+ const j=data.find(x=>x.identity===picker.value);
+ if(!j){add(root,'p','No matching journeys');return}
+ add(root,'h2',j.identity+' · '+j.timeline.length+' tracks');
+ if(j.links.length)add(root,'strong','Confidence '+num(j.confidence));
+ for(const t of j.timeline){
+  const a=add(root,'article','');
+  add(a,'h3','Camera '+t.camera+' · '+when(t.start)+' – '+when(t.end));
+  add(a,'p',t.key+' · '+t.status.replaceAll('_',' '));
+  const photos=add(a,'div','');photos.className='photos';
+  for(const c of j.crops.filter(c=>c.key===t.key)){
+   const fig=add(photos,'figure',''),im=add(fig,'img','');
+   im.alt='Camera '+c.camera+' frame '+c.frame;im.src=c.path;
+   add(fig,'figcaption',when(c.timestamp_us==null?null:c.timestamp_us/1e6));
+  }
+  if(!photos.children.length)add(a,'p','No eligible crop or appearance descriptor');
+  if(t.alternatives.length){
+   const d=add(a,'details','');add(d,'summary','Closest alternatives');
+   for(const x of t.alternatives){
+    const b=add(d,'button',[x.other,num(x.score),x.reason,x.action].join(' · '));
+    b.onclick=()=>{el('query').value='';el('filter').value='all';refresh(owners.get(x.other));window.scrollTo(0,0)}
+   }
+  }
+ }
+ if(j.links.length)add(root,'h2','Accepted links');
+ for(const link of j.links){
+  const c=link.components,a=add(root,'article','');
+  add(a,'strong',link.a+' ↔ '+link.b);
+  add(a,'p','Camera '+c.source+' → '+c.target+' · '+c.reason+' · gap '+when(c.gap_s));
+  if(c.support)add(a,'p',c.support+' synchronized samples · median distance '+num(c.distance_m)+' m · proximity '+num(c.proximity));
+  if(c.reason==='ground_only')add(a,'strong','Spatial evidence only. One or both tracks lack an appearance descriptor.');
+  add(a,'div','Cosine '+num(link.cosine)+' · adjacency '+num(c.adjacency)+' · time '+num(c.time)+' · score '+num(c.score));
+ }
+}
+function refresh(id){
+ const f=el('filter').value,q=el('query').value.trim().toLowerCase();
+ picker.replaceChildren();
+ for(const j of data)if((f==='all'||j.timeline[0].status===f||
+  (f==='spatial'&&j.links.some(l=>l.components.support))||
+  (f==='ground_only'&&j.links.some(l=>l.components.reason==='ground_only')))&&
+  [j.identity,...j.timeline.map(t=>t.key)].some(k=>k.toLowerCase().includes(q)))
+  picker.add(new Option(j.identity,j.identity));
+ if(id)picker.value=id;
+ draw()
+}
+el('filter').onchange=()=>refresh();el('query').oninput=()=>refresh();picker.onchange=draw;
+el('next').onclick=()=>{if(picker.length)picker.selectedIndex=(picker.selectedIndex+1)%picker.length;draw()};
+refresh()
+</script></html>

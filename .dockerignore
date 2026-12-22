@@ -1,0 +1,10 @@
+**
+!app/
+!app/**
+!alembic/
+!alembic/**
+!alembic.ini
+!configs/
+!configs/**
+!requirements.txt
+**/__pycache__/

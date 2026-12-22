@@ -1,0 +1,17 @@
+{
+  "mode": "video",
+  "sources": [
+    {
+      "camera": 0,
+      "file": "camera_0.mp4",
+      "offset_us": 0
+    },
+    {
+      "camera": 1,
+      "file": "camera_1.mp4",
+      "offset_us": 0
+    }
+  ],
+  "start": 0,
+  "end": 40
+}

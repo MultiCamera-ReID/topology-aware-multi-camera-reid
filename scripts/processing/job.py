@@ -1,0 +1,226 @@
+"""Register or resume a local API job. Only the API writes to PostgreSQL."""
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+import networkx as nx
+import yaml
+from app.api.client import Client
+from app.api.contracts import Registration
+from app.core.config import load_settings
+
+
+def interpreter(env):
+    return str(Path(env) / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+
+
+def graph_file(request, data):
+    target = data / "topology/graph.json"
+    target.parent.mkdir(parents=True)
+    if request.mode == "scout":
+        shutil.copyfile("artifacts/scout/topology/graph.json", target)
+    else:
+        graph = nx.DiGraph()
+        graph.add_nodes_from(s.camera for s in request.sources)
+        provenance = dict(
+            config=yaml.safe_load(Path("configs/topology.yaml").read_text()),
+            cameras=sorted(graph.nodes),
+            version="uncalibrated-video-v1",
+        )
+        graph.graph.update(provenance)
+        graph.graph["id"] = hashlib.sha256(
+            json.dumps(provenance, sort_keys=True).encode()
+        ).hexdigest()
+        target.write_text(json.dumps(nx.node_link_data(graph, edges="edges")))
+    return target
+
+
+def execute(client, rid, settings):
+    token = uuid4()
+
+    def notify(action="progress", **kwargs):
+        return client.update(rid, action, token, **kwargs)
+
+    job = notify("claim")
+    if job.status == "completed":
+        return job
+    request = job.payload
+    root = Path("artifacts/jobs") / job.id
+    attempt = root / str(job.attempt)
+
+    def stage(name):
+        return root / str(job.checkpoint.get(name, job.attempt)) / name
+
+    def run(exe, module, *args):
+        with (attempt / "worker.log").open("a") as log:
+            with subprocess.Popen(
+                [exe, "-m", module, *map(str, args)],
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                env=dict(
+                    os.environ,
+                    OMP_NUM_THREADS="4",
+                    OPENBLAS_NUM_THREADS="1",
+                    YOLO_AUTOINSTALL="false",
+                ),
+            ) as child:
+                try:
+                    while child.poll() is None:
+                        try:
+                            child.wait(timeout=30)
+                        except subprocess.TimeoutExpired:
+                            notify()
+                except BaseException:
+                    child.terminate()
+                    raise
+                if child.returncode:
+                    raise RuntimeError(f"{module} failed. See {attempt}/worker.log")
+
+    current = "setup"
+    try:
+        attempt.mkdir(parents=True, exist_ok=False)
+        (attempt / "request.json").write_text(request.model_dump_json())
+        track = stage("tracking") / job.id
+        assoc = stage("association")
+        evaluation = stage("evaluation")
+        for current in ("tracking", "association", "evaluation"):
+            if current in job.checkpoint:
+                continue
+            print(job.id, current, flush=True)
+            if request.mode == "saved":
+                # Read-only import of the audited full SCOUT validation baseline.
+                marker = {
+                    "tracking": "runs/phase51_full/verification.json",
+                    "association": "phase6/verification.json",
+                    "evaluation": "phase6/automatic/report.json",
+                }[current]
+                if not (Path("artifacts") / marker).is_file():
+                    raise FileNotFoundError(marker)
+            elif current == "tracking":
+                if request.mode == "video":
+                    base = (settings.data_root / "videos").resolve()
+                    videos = {}
+                    for source in request.sources:
+                        path = (base / source.file).resolve()
+                        if path.parent != base or not path.is_file():
+                            raise ValueError("Missing registered video")
+                        videos[source.camera] = dict(
+                            path=str(path), offset_us=source.offset_us
+                        )
+                    manifest = attempt / "videos.json"
+                    manifest.write_text(json.dumps(videos))
+                    args = ["--dataset", "video", "--video-manifest", manifest]
+                else:
+                    if not settings.scout_root:
+                        raise ValueError("Set SCOUT_ROOT")
+                    args = ["--root", settings.scout_root]
+                run(
+                    interpreter(".venv-worker"),
+                    "scripts.processing.run_pipeline",
+                    *args,
+                    "--config",
+                    "configs/pipeline_phase51.yaml",
+                    "--output",
+                    track.parent,
+                    "--run-id",
+                    job.id,
+                    "--start-frame",
+                    request.start,
+                    "--end-frame",
+                    request.end,
+                    "--cameras",
+                    *[s.camera for s in request.sources],
+                )
+                run(sys.executable, "scripts.processing.verify_run", track)
+            elif current == "association":
+                data = attempt / "data"
+                graph = graph_file(request, data)
+                run(
+                    sys.executable,
+                    "scripts.processing.associate",
+                    "--run",
+                    track,
+                    "--data",
+                    data,
+                    "--output",
+                    assoc,
+                    "--replay",
+                )
+                shutil.copyfile(graph, assoc / "graph.json")
+                run(
+                    sys.executable,
+                    "scripts.processing.verify_association",
+                    assoc,
+                    "--data",
+                    data,
+                )
+            elif request.mode == "scout":
+                if not settings.scout_root:
+                    raise ValueError("Set SCOUT_ROOT")
+                run(
+                    interpreter(".venv-evaluation"),
+                    "scripts.evaluation.evaluate_tracking",
+                    "--run-id",
+                    job.id,
+                    "--output",
+                    track.parent,
+                    "--root",
+                    settings.scout_root,
+                )
+                run(
+                    sys.executable,
+                    "scripts.evaluation.evaluate_identity",
+                    "--mode",
+                    "automatic",
+                    "--root",
+                    settings.scout_root,
+                    "--association",
+                    assoc,
+                    "--output",
+                    evaluation,
+                )
+            else:
+                evaluation.mkdir()
+            job = notify(stage=current)
+        current = "ingestion"
+        return notify("ingest")
+    except BaseException:
+        from contextlib import suppress
+
+        with suppress(Exception):
+            notify(
+                error=f"{current} interrupted or failed. Inspect attempt {job.attempt}."
+            )
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--request", type=Path)
+    source.add_argument("--resume")
+    parser.add_argument("--key")
+    args = parser.parse_args()
+    settings = load_settings()
+    client = Client(settings.api_base_url)
+    try:
+        rid = args.resume
+        if args.request:
+            if not args.key:
+                parser.error("--key required for registration")
+            request = Registration.model_validate_json(args.request.read_bytes())
+            rid = client.register(request, args.key).id
+        print(execute(client, rid, settings).model_dump_json())
+    finally:
+        client.close()
+
+
+if __name__ == "__main__":
+    main()

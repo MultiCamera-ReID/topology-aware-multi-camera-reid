@@ -17,7 +17,7 @@ Prepared 22 December 2026. Use this checklist with [master plan 08](08_scout_cli
 | 6 | Matching and global assignment | Identity history and evaluation | 10 | B |
 | 7 | Worker, jobs and recovery | Database, vector search and API | 13 | A |
 | 8 | Camera replay and operations UI | Search, journeys and research UI | 8 | B |
-| 9 | Final model adaptation and export | Benchmark automation and analysis | 10 | A |
+| 9 | Benchmark automation and analysis | Final model adaptation and export | 10 | A |
 | 10 | Packaging, architecture and handoff | Independent reproduction, report and presentation | 6 | B |
 | **Total** | **60 points** | **60 points** | **60 per member** | **3 phases each** |
 
@@ -108,7 +108,7 @@ uv pip check --python .venv-main/Scripts/python.exe
 
 The main lock covers CPU tests and the application. Real inference also requires a compatible worker environment with PyTorch, torchvision, YOLO, ByteTrack, the pinned CLIP-ReID checkout and verified weights. A records worker versions and B maintains the dependency files. Configure SCOUT_ROOT locally. Never hard-code a drive letter.
 
-- Keep the frozen encoder through Phase 8. SCOUT is evaluation-only. Do not run or upload the earlier SCOUT training ZIP. The sealed test and reserved faculty examples stay separate.
+- Keep the deployed encoder frozen through Phase 8. Member B owns the separate [SCOUT fine-tuning experiment](../guides/clipreid_finetuning.md). Do not upload the older mixed ZIP. The sealed test and reserved faculty examples stay separate.
 - Never commit raw frames, crops, labels, credentials, weights, private archives, embeddings or generated reports. Share permitted aggregate results, hashes and commands in PRs.
 - If only one person has the SSD, they run the real-data checks from the integrated SHA. The other person develops against synthetic fixtures and reviews aggregate evidence. No restricted media transfer is needed.
 - The previous annotated protocol used 187 queries. Appearance Rank-1 was 74.33% and pair timing reached 80.75%. Use these only to check the unchanged annotated protocol. Automatic detection and tracking need separate results.
@@ -170,18 +170,18 @@ Use zero-based frames and half-open boxes. Store integer microseconds relative t
 
 **Round 1. Define decisions and histories.**
 
-- [ ] **A4 · 3 pts · Candidates.** Generate each eligible unordered pair once. Preserve chronological direction. Reuse app/topology/scoring.py with appearance, generic time, adjacency, pair timing and combined variants. Reject incompatible runs and encoder versions.
-- [ ] **B4 · 3 pts · Histories.** Implement app/identity/ using mock memberships. Order observations deterministically by time and key. Return camera, crop, scores, explanations, alternatives and singleton journeys. Never return evaluation IDs.
+- [x] **A4 · 3 pts · Candidates.** Generate each eligible unordered pair once. Preserve chronological direction. Reuse app/topology/scoring.py with appearance, generic time, adjacency, pair timing and combined variants. Reject incompatible runs and encoder versions.
+- [x] **B4 · 3 pts · Histories.** Implement app/identity/ using mock memberships. Order observations deterministically by time and key. Return camera, crop, scores, explanations, alternatives and singleton journeys. Never return evaluation IDs.
 
 **Round 2. Build independent algorithms.**
 
-- [ ] **A5 · 5 pts · Assignment.** Resolve competing links before persisting identities. Allow simultaneous overlap across compatible cameras. Prevent contradictory same-camera assignments and transitive conflicts. Keep ambiguous cases unmatched. Test shuffled inputs, lookalikes, ties, repeated execution and three-camera conflicts.
-- [ ] **B5 · 5 pts · Identity evaluation.** Match predicted tracks to references in the evaluator only. Document penalties for unmatched tracks. Measure pairwise precision, recall, F1, false merges, splits, purity, completeness, consistency and end-to-end assignment F1. Test known outcomes and optimal label mapping.
+- [x] **A5 · 5 pts · Assignment.** Resolve competing links before persisting identities. Allow simultaneous overlap across compatible cameras. Prevent contradictory same-camera assignments and transitive conflicts. Keep ambiguous cases unmatched. Test shuffled inputs, lookalikes, ties, repeated execution and three-camera conflicts.
+- [x] **B5 · 5 pts · Identity evaluation.** Match predicted tracks to references in the evaluator only. Document penalties for unmatched tracks. Measure pairwise precision, recall, F1, false merges, splits, purity, completeness, consistency and end-to-end assignment F1. Test known outcomes and optimal label mapping.
 
 **Round 3. Compare results.**
 
-- [ ] **A6 · 2 pts · Association CLI.** Export canonical decisions and memberships. Verify repeat runs preserve equivalent memberships independently of generated UUIDs.
-- [ ] **B6 · 2 pts · Failure analysis.** Compare appearance and timing on identical automatic tracks. Include corrections, regressions, missing times, unknown routes and per-camera-pair support. Keep annotated results separate.
+- [x] **A6 · 2 pts · Association CLI.** Export canonical decisions and memberships. Verify repeat runs preserve equivalent memberships independently of generated UUIDs.
+- [x] **B6 · 2 pts · Failure analysis.** Compare appearance and timing on identical automatic tracks. Include corrections, regressions, missing times, unknown routes and per-camera-pair support. Keep annotated results separate.
 
 **Gate 6 — B leads.** Every tracklet has exactly one current identity, including singletons. Replays are stable and each link has evidence. Record docs/planning/phase_6_results.md. Do not tune thresholds on SCOUT.
 
@@ -189,12 +189,14 @@ Use zero-based frames and half-open boxes. Store integer microseconds relative t
 
 **Shared kickoff.** B publishes request and response examples for registration, jobs, ingestion, search, histories, topology and evaluation. Both agree on pagination, idempotency keys, error codes, run IDs and model compatibility. A can mock HTTP immediately.
 
-- [ ] **A7 · 3 pts · API client.** Implement worker and UI clients with typed responses, bounded retries, timeouts and clear errors. Test mock responses, invalid payloads and interrupted connections.
-- [ ] **B7 · 5 pts · Database.** Build reviewed Alembic migrations for sources, runs, run-video membership, tracks, observations, versioned vectors, graph metadata, decisions, identity links and evaluations. Enforce uniqueness and relationships. Test blank setup and upgrade from a disposable foundation database.
-- [ ] **A8 · 5 pts · Jobs.** Connect the Phase 5 and 6 commands. Implement pending, running, failed and complete states, per-run output directories, progress and checkpoint boundaries. Workers use FastAPI for persistent data.
-- [ ] **B8 · 5 pts · FastAPI.** Implement versioned routers and service transactions. Validate camera exclusions, dimensions, model versions, chronological order and run isolation. Publish OpenAPI examples and meaningful error responses.
-- [ ] **A9 · 5 pts · Recovery.** Integrate Docker health checks, native workers, safe retries and end-to-end smoke commands. Verify interrupted execution, two independent runs and a service restart without duplication.
-- [ ] **B9 · 3 pts · Database tests and CI.** Compare pgvector rankings with exact cosine search. Cover rollback, duplicate ingestion, wrong vector size, empty search and restore. Add CPU tests and disposable PostgreSQL integration checks to CI.
+- [x] **A7 · 3 pts · API client.** Implement worker and UI clients with typed responses, bounded retries, timeouts and clear errors. Test mock responses, invalid payloads and interrupted connections.
+- [x] **B7 · 5 pts · Database.** Build reviewed Alembic migrations for sources, runs, run-video membership, tracks, observations, versioned vectors, graph metadata, decisions, identity links and evaluations. Enforce uniqueness and relationships. Test blank setup and upgrade from a disposable foundation database.
+- [x] **A8 · 5 pts · Jobs.** Connect the Phase 5 and 6 commands. Implement pending, running, failed and complete states, per-run output directories, progress and checkpoint boundaries. Workers use FastAPI for persistent data.
+- [x] **B8 · 5 pts · FastAPI.** Implement versioned routers and service transactions. Validate camera exclusions, dimensions, model versions, chronological order and run isolation. Publish OpenAPI examples and meaningful error responses.
+- [x] **A9 · 5 pts · Recovery.** Integrate Docker health checks, native workers, safe retries and end-to-end smoke commands. Verify interrupted execution, two independent runs and a service restart without duplication.
+- [x] **B9 · 3 pts · Database tests and CI.** Compare pgvector rankings with exact cosine search. Cover rollback, duplicate ingestion, wrong vector size, empty search and restore. Add CPU tests and disposable PostgreSQL integration checks to CI.
+
+[Phase 7 results](phase_7_results.md) and [execution guide](../guides/phase_7_api.md).
 
 **Gate 7 — A leads.** Merge API contracts before clients, migrations before database-backed routers, and live integration last. Restart services and retrieve both runs independently through the API. B confirms one migration head. Never clear a shared database to make a test pass. Record docs/planning/phase_7_results.md.
 
@@ -205,20 +207,20 @@ Use zero-based frames and half-open boxes. Store integer microseconds relative t
 - [ ] **A11 · 3 pts · Demo integration.** Register B's pages, implement offline replay and label recorded versus live output. Test missing media, no matches, service interruptions and restart on the presentation machine.
 - [ ] **B11 · 3 pts · Faculty walkthrough.** Prepare reserved examples with a success, failure and ambiguous case. Check navigation, timing and readability. Keep scoring labels hidden during inference.
 
-**Gate 8 — B leads.** B rehearses startup, processing, search, journey inspection and comparison. A repeats without code edits or manual correction. Freeze the working application before adapting the model. Record docs/planning/phase_8_results.md.
+**Gate 8 — B leads.** B rehearses startup, processing, search, journey inspection and comparison. A repeats without code edits or manual correction. Freeze the working application before integrating a new model. Record docs/planning/phase_8_results.md.
 
 ## Phase 9 — Final model adaptation and sealed evaluation
 
-The college GPU has 16 GB VRAM. Its upload-only interface has yet to demonstrate custom CLIP-ReID training and checkpoint export. Confirm compatibility with synthetic inputs or secure an authorized alternative. Select an independent training dataset and verify permissions. The previous SCOUT training kit stays unused.
+The college GPU has 16 GB VRAM. Its upload-only interface has yet to demonstrate custom CLIP-ReID training and checkpoint export. Confirm compatibility with synthetic inputs or secure an authorized alternative. Verify access permissions for the isolated SCOUT training split. Member B handles runtime preflight and adaptation while Member A continues application work. This reassignment supersedes the original Phase 9 points allocation.
 
-- [ ] **A12 · 3 pts · Runtime preflight.** Verify training support, independent data adapter, identity-disjoint validation, CUDA backward pass, peak memory, checkpoint recovery and export. Bind caches to model and manifest hashes.
-- [ ] **B12 · 3 pts · Protocol.** Freeze eligible pairs, query and gallery rules, scoring code, resource limits, targets, uncertainty methods and comparisons. Validate against fixtures and archived development outputs.
-- [ ] **A13 · 5 pts · Adaptation.** Learn prompts on approved independent data. Verify gradients and resume. Fine-tune the encoder as the final model-development step. Select using independent validation mAP and preserve the original frozen checkpoint.
-- [ ] **B13 · 5 pts · Benchmark automation.** Implement E1–E6 from plan 08 with interchangeable encoders. Include appearance, generic time, adjacency, timing, combined and automatic-track comparisons. Use identical inputs within comparisons, count rejected positives and report support, uncertainty, latency and memory.
+- [ ] **B12 · 3 pts · Runtime preflight.** Verify training support, SCOUT adapter, identity-disjoint validation, CUDA backward pass, peak memory, checkpoint recovery and export. Bind caches to model and manifest hashes.
+- [ ] **A12 · 3 pts · Protocol.** Freeze eligible pairs, query and gallery rules, scoring code, resource limits, targets, uncertainty methods and comparisons. Validate against fixtures and archived development outputs.
+- [ ] **B13 · 5 pts · Adaptation.** Learn prompts on the 301 SCOUT training IDs. Verify gradients and resume. Fine-tune the image encoder separately. Select using the 42 validation IDs and preserve the original frozen checkpoint.
+- [ ] **A13 · 5 pts · Benchmark automation.** Implement E1–E6 from plan 08 with interchangeable encoders. Include appearance, generic time, adjacency, timing, combined and automatic-track comparisons. Use identical inputs within comparisons, count rejected positives and report support, uncertainty, latency and memory.
 - [ ] **A14 · 2 pts · Model export.** Export checksum, preprocessing contract, model card and training logs. Verify fresh-process inference, compatible dimensions and equivalent embeddings. Use separate cache namespaces.
 - [ ] **B14 · 2 pts · Final analysis.** After joint approval of the exact SHA, weights, manifests, graph and thresholds, run the prespecified sealed evaluation once. Report scripted journey success, ablations, failure cases and limitations.
 
-**Gate 9 — A leads.** Both review the experiment register and comparison with the frozen system. If training access is unresolved, B can finish the frozen benchmark harness while A investigates runtime support. Keep the adaptation task open and preserve sealed data until the comparison plan is settled. Record docs/planning/phase_9_results.md.
+**Gate 9 — A leads.** Both review the experiment register and comparison with the frozen system. If training access is unresolved, A can finish the frozen benchmark harness while B investigates runtime support. Keep the adaptation task open and preserve sealed data until the comparison plan is settled. Record docs/planning/phase_9_results.md.
 
 ## Phase 10 — Release and submission
 
@@ -240,7 +242,7 @@ The integration lead records PR links, SHA, input partition, configuration hashe
 | 6 | | | | | Needs predicted tracks |
 | 7 | | | | | API planning can start early |
 | 8 | | | | | Mockups can start early |
-| 9 | | | | | Runtime and training data unresolved |
+| 9 | | | | | Training split packaged, runtime unconfirmed |
 | 10 | | | | | Needs release candidate |
 
 Close each phase only when its acceptance checks and the matching gate in plan 08 pass. Completion requires an independently reproducible application, an honest research comparison, documented decisions on deviations and delivery of the reviewed submission materials.

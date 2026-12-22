@@ -1,0 +1,346 @@
+"""Local v1 run and retrieval API."""
+
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+from uuid import UUID, uuid4
+
+import numpy as np
+import psycopg
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi.responses import FileResponse
+from sqlalchemy import insert, select, update
+from sqlalchemy.dialects.postgresql import insert as upsert
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.api.contracts import History, Hit, Job, Lease, Progress, Registration, Search
+from app.storage import schema_v1 as db
+from app.storage.database import get_db_session
+from app.storage.ingest import ensure, fingerprint, ingest, paths
+
+router = APIRouter(prefix="/v1")
+SessionDep = Annotated[Session, Depends(get_db_session)]
+Limit = Annotated[int, Query(ge=1, le=100)]
+Offset = Annotated[int, Query(ge=0)]
+TTL = timedelta(minutes=5)
+STAGES = ("tracking", "association", "evaluation")
+
+
+def fetch(session, rid, lock=False, completed=False):
+    query = select(db.runs).where(db.runs.c.id == str(rid))
+    row = session.execute(query.with_for_update() if lock else query).first()
+    if not row:
+        raise HTTPException(404, "Run not found")
+    if completed and row.status != "completed":
+        raise HTTPException(409, "Run is not complete")
+    return row
+
+
+def public(row):
+    return Job(**{k: getattr(row, k) for k in Job.model_fields})
+
+
+def change(session, row, **values):
+    updated = session.execute(
+        update(db.runs)
+        .where(db.runs.c.id == row.id)
+        .values(**values)
+        .returning(db.runs)
+    ).one()
+    session.commit()
+    return public(updated)
+
+
+@router.get("/ready")
+def ready(session: SessionDep):
+    session.execute(select(db.vectors.c.model_id).limit(0))
+    return {"status": "ready"}
+
+
+@router.post("/runs")
+def register(
+    request: Registration,
+    session: SessionDep,
+    key: Annotated[
+        str, Header(alias="Idempotency-Key", pattern=r"^[a-zA-Z0-9_-]{1,100}$")
+    ],
+) -> Job:
+    payload = request.model_dump()
+    created = session.scalar(
+        upsert(db.runs)
+        .values(
+            id=str(uuid4()),
+            request_key=key,
+            payload=payload,
+            status="pending",
+            checkpoint={},
+        )
+        .on_conflict_do_nothing(index_elements=["request_key"])
+        .returning(db.runs.c.id)
+    )
+    row = session.execute(select(db.runs).where(db.runs.c.request_key == key)).one()
+    if row.payload != payload:
+        raise HTTPException(
+            409, "Idempotency key already registered with different inputs"
+        )
+    if created:
+        for source in request.sources:
+            info = dict(
+                dataset="video" if request.mode == "video" else "scout",
+                sequence=1,
+                **source.model_dump(),
+            )
+            sid = fingerprint(info)
+            ensure(session, db.sources, sid, info)
+            session.execute(
+                insert(db.videos).values(
+                    run_id=created, camera=source.camera, source_id=sid
+                )
+            )
+    session.commit()
+    return public(row)
+
+
+@router.get("/runs")
+def listing(session: SessionDep, limit: Limit = 20, offset: Offset = 0) -> list[Job]:
+    return [
+        public(r)
+        for r in session.execute(
+            select(db.runs)
+            .order_by(db.runs.c.created.desc(), db.runs.c.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    ]
+
+
+@router.get("/runs/{rid}")
+def status(rid: UUID, session: SessionDep) -> Job:
+    return public(fetch(session, rid))
+
+
+@router.post("/runs/{rid}/claim")
+def claim(rid: UUID, body: Lease, session: SessionDep) -> Job:
+    row = fetch(session, rid, lock=True)
+    now = datetime.now(UTC)
+    if row.status == "completed":
+        return public(row)
+    if row.status == "running" and row.expires > now:
+        if row.lease == str(body.token):
+            return public(row)
+        raise HTTPException(409, "Worker lease is active")
+    if row.lease == str(body.token):
+        raise HTTPException(409, "Use a fresh token after interruption")
+    return change(
+        session,
+        row,
+        status="running",
+        attempt=row.attempt + 1,
+        error=None,
+        lease=str(body.token),
+        expires=now + TTL,
+    )
+
+
+def owner(row, body):
+    if (
+        row.status != "running"
+        or row.lease != str(body.token)
+        or row.expires <= datetime.now(UTC)
+    ):
+        raise HTTPException(409, "Worker lease invalid or expired")
+
+
+@router.post("/runs/{rid}/progress")
+def progress(rid: UUID, body: Progress, session: SessionDep) -> Job:
+    row = fetch(session, rid, lock=True)
+    if (
+        row.status == "failed"
+        and body.error == row.error
+        and row.lease == str(body.token)
+    ):
+        return public(row)
+    owner(row, body)
+    if body.error:
+        return change(session, row, status="failed", error=body.error, expires=None)
+    checkpoints = row.checkpoint.copy()
+    if body.stage and body.stage not in checkpoints:
+        if body.stage != STAGES[len(checkpoints)]:
+            raise HTTPException(409, "Out of order checkpoint")
+        checkpoints[body.stage] = row.attempt
+    return change(session, row, checkpoint=checkpoints, expires=datetime.now(UTC) + TTL)
+
+
+@router.post("/runs/{rid}/ingest")
+def finish(rid: UUID, body: Lease, session: SessionDep) -> Job:
+    row = fetch(session, rid, lock=True)
+    if row.status == "completed":
+        return public(row)
+    owner(row, body)
+    if set(row.checkpoint) != set(STAGES):
+        raise HTTPException(409, "Missing checkpoints")
+    try:
+        ingest(session, row)
+        return change(session, row, status="completed", expires=None, lease=None)
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        IndexError,
+        OSError,
+        SQLAlchemyError,
+        psycopg.Error,
+    ) as exc:
+        session.rollback()
+        current = fetch(session, rid, lock=True)
+        if current.lease == str(body.token) and current.status == "running":
+            change(
+                session,
+                current,
+                status="failed",
+                checkpoint={},
+                expires=None,
+                error="Ingestion failed. Check artifacts and database logs.",
+            )
+        raise HTTPException(422, "Ingestion failed and was rolled back") from exc
+
+
+@router.get("/runs/{rid}/tracks")
+def tracks(
+    rid: UUID,
+    session: SessionDep,
+    limit: Limit = 50,
+    offset: Offset = 0,
+    camera: Annotated[int | None, Query(ge=0, le=7)] = None,
+) -> list[dict]:
+    row = fetch(session, rid, completed=True)
+    t = db.tracks.c
+    query = select(db.tracks).where(t.run_id == row.id)
+    if camera is not None:
+        query = query.where(t.camera == camera)
+    return [
+        dict(x)
+        for x in session.execute(
+            query.order_by(t.start_us, t.key).limit(limit).offset(offset)
+        ).mappings()
+    ]
+
+
+@router.post("/runs/{rid}/search")
+def search(rid: UUID, body: Search, session: SessionDep) -> list[Hit]:
+    row = fetch(session, rid, completed=True)
+    if row.model_id != body.model_id:
+        raise HTTPException(409, "Incompatible model")
+    cameras = {s["camera"] for s in row.payload["sources"]}
+    exclude = set(body.exclude)
+    if not exclude <= cameras:
+        raise HTTPException(422, "Unknown camera")
+    v, t = db.vectors.c, db.tracks.c
+    joined = db.vectors.join(db.tracks)
+    if body.track:
+        found = session.execute(
+            select(v.embedding, t.camera)
+            .select_from(joined)
+            .where(v.run_id == row.id, v.track == body.track)
+        ).first()
+        if not found:
+            raise HTTPException(404, "No descriptor for this track")
+        query = found.embedding
+        exclude.add(found.camera)
+    else:
+        vector = np.asarray(body.vector)
+        query = vector / np.linalg.norm(vector)
+    distance = v.embedding.cosine_distance(query)
+    stmt = (
+        select(v.track, t.camera, t.identity, (1 - distance).label("cosine"))
+        .select_from(joined)
+        .where(
+            v.run_id == row.id, v.model_id == body.model_id, t.camera.not_in(exclude)
+        )
+        .order_by(distance, v.track)
+        .limit(body.limit)
+    )
+    return [Hit(**x) for x in session.execute(stmt).mappings()]
+
+
+@router.get("/runs/{rid}/identities/{identity}")
+def history(rid: UUID, identity: str, session: SessionDep) -> History:
+    row = fetch(session, rid, completed=True)
+    t = db.identities.c
+    item = session.scalar(select(t.payload).where(t.run_id == row.id, t.id == identity))
+    if item is None:
+        raise HTTPException(404, "Identity not found")
+    return History(**item)
+
+
+@router.get("/runs/{rid}/topology")
+def topology(rid: UUID, session: SessionDep) -> dict:
+    row = fetch(session, rid, completed=True)
+    return session.scalar(
+        select(db.graphs.c.payload).where(db.graphs.c.id == row.graph_id)
+    )
+
+
+@router.get("/runs/{rid}/evaluation")
+def evaluation(rid: UUID, session: SessionDep) -> dict:
+    row = fetch(session, rid, completed=True)
+    t = db.evaluations.c
+    return dict(
+        session.execute(select(t.kind, t.payload).where(t.run_id == row.id)).all()
+    )
+
+
+@router.get("/runs/{rid}/observations")
+def observations(
+    rid: UUID, session: SessionDep, track: str, limit: Limit = 50, offset: Offset = 0
+) -> list[dict]:
+    row = fetch(session, rid, completed=True)
+    t = db.observations.c
+    return list(
+        session.scalars(
+            select(t.payload)
+            .where(t.run_id == row.id, t.track == track)
+            .order_by(t.frame)
+            .offset(offset)
+            .limit(limit)
+        )
+    )
+
+
+@router.get("/runs/{rid}/decisions")
+def decisions(
+    rid: UUID, session: SessionDep, track: str, limit: Limit = 50, offset: Offset = 0
+) -> list[dict]:
+    row = fetch(session, rid, completed=True)
+    t = db.decisions.c
+    return list(
+        session.scalars(
+            select(t.payload)
+            .where(t.run_id == row.id, (t.left_key == track) | (t.right_key == track))
+            .order_by(t.left_key, t.right_key)
+            .offset(offset)
+            .limit(limit)
+        )
+    )
+
+
+@router.get("/runs/{rid}/crops/{track}/{frame}")
+def crop(rid: UUID, track: str, frame: int, session: SessionDep):
+    row = fetch(session, rid, completed=True)
+    t = db.tracks.c
+    identity = session.scalar(
+        select(t.identity).where(t.run_id == row.id, t.key == track)
+    )
+    if identity is not None:
+        journey = history(rid, identity, session)
+        root = (paths(row)[0] / "crops").resolve()
+        for item in journey.crops:
+            if item["key"] == track and item["frame"] == frame:
+                path = (root / f"{track}-{frame}.png").resolve()
+                if path.parent == root and path.is_file():
+                    return FileResponse(
+                        path,
+                        media_type="image/png",
+                        headers={"Cache-Control": "no-store"},
+                    )
+    raise HTTPException(404, "Crop not found")

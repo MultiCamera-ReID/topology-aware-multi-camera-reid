@@ -11,9 +11,9 @@ The research question is whether camera relationships and travel times improve c
 
 ## Current order
 
-Use frozen CLIP ViT-B/16 through the CLIP-ReID visual architecture for the entire system. SCOUT is evaluation-only. Preserve the old training partition as unused and the faculty partition for closed assessment. No further prompt learning, threshold fitting or encoder updates on SCOUT. The earlier four-image smoke checkpoint is excluded. This order supersedes the training directions in the pilot and Phase 0 notes.
+Member A keeps the application on frozen CLIP ViT-B/16 and continues the remaining development. Member B can start the [separate CLIP-ReID training experiment](../guides/clipreid_finetuning.md) now using only the existing SCOUT training partition. This updates the earlier evaluation-only schedule. Use validation for checkpoint selection and keep test and faculty data reserved. Preserve frozen outputs and never initialize full training from the four-image smoke checkpoint.
 
-Complete application development and validation first. Fine-tuning is the final model-development step, using a separately approved training source. Then rerun the locked comparisons before release. The web upload form has not demonstrated support for custom CLIP-ReID losses or checkpoint formats. No upload is required for the frozen pipeline.
+The MiPhi web interface has no confirmed custom training entry point. Verify runtime support and dataset access permissions first. Before integrating a trained model, lock the baseline and validate the separately versioned encoder and gallery.
 
 ## How to use this plan
 
@@ -56,7 +56,7 @@ Start GPU setup and backend contracts during Phase 0. Video processing can proce
 - [ ] Implement a reader and overlay viewer. Check frame origin, box coordinates, ignored rows, cross-camera ID consistency, ID reuse between sequences, clock alignment and simultaneous views. Review sampled frames and transitions manually.
 - [ ] Produce counts of usable people, camera pairs, cross-camera positives, trajectories, transitions, crop sizes and annotation gaps. Verify that the selected cameras provide enough evidence to evaluate topology. Narrow unsupported claims if coverage is sparse.
 - [ ] Generate bounded person crops with deterministic sampling and quality checks. Preserve source frame, camera, time, box, original identity, label quality and exclusion reason. Estimate storage on a small subset before scaling.
-- [ ] Keep the legacy training partition unused and retain identity-disjoint validation, sealed test and faculty partitions. Keep all views of each person together. Define query/gallery rules, cross-camera positives, distractors and treatment of queries without positives.
+- [ ] Use the training partition for the isolated experiment and retain identity-disjoint validation, sealed test and faculty partitions. Keep all views of each person together. Define query/gallery rules, cross-camera positives, distractors and treatment of queries without positives.
 - [ ] Reserve continuous multi-camera clips for video evaluation and demonstration. Reconcile mixed-identity scenes with the split by excluding overlapping training identities and documenting ignored regions. Test for shared identities, duplicate crops and reused evaluation footage.
 - [ ] Freeze versioned manifests, hashes, seed, split statistics, evaluation thresholds and metric definitions. Keep labels accessible to scoring code only during evaluation. Exclude pseudo-labels from primary ground truth.
 
@@ -99,21 +99,27 @@ Start GPU setup and backend contracts during Phase 0. Video processing can proce
 
 ## Phase 6 — Resolve global identities
 
-- [ ] Generate eligible tracklet pairs, score each once and resolve competing matches before writing memberships. Define when one-to-one constraints apply and allow unmatched people.
-- [ ] Prevent incompatible simultaneous same-camera assignments and transitive conflicts. Allow valid overlapping camera views. Assign each tracklet to exactly one anonymous identity within its run.
-- [ ] Generate chronological histories with crops, camera, timestamps, component scores, confidence and decision reasons. Preserve rejected alternatives.
-- [ ] Test shuffled input, similar clothing, missed detections, conflicting three-camera chains, repeated association and isolated tracks. Compare memberships independently of generated ID names.
-- [ ] Score annotated and predicted tracklets separately. Report pairwise precision, recall, F1, false merges, splits, purity and completeness.
+- [x] Generate eligible tracklet pairs, score each once and resolve competing matches before writing memberships. Define when one-to-one constraints apply and allow unmatched people.
+- [x] Prevent incompatible simultaneous same-camera assignments and transitive conflicts. Allow valid overlapping camera views. Assign each tracklet to exactly one anonymous identity within its run.
+- [x] Generate chronological histories with crops, camera, timestamps, component scores, confidence and decision reasons. Preserve rejected alternatives.
+- [x] Test shuffled input, similar clothing, missed detections, conflicting three-camera chains, repeated association and isolated tracks. Compare memberships independently of generated ID names.
+- [x] Score annotated and predicted tracklets separately. Report pairwise precision, recall, F1, false merges, splits, purity and completeness.
 
 **Gate 6** — Repeated runs produce consistent memberships. A reviewer can reconstruct why a journey was accepted and identify false merges and missed links.
 
+## Phase 6.1 - Identity accuracy and failure analysis
+
+- [x] Compare calibrated matching against frozen controls and audit fragmentation, descriptor exclusions and error cases. See [results](phase_6_1_results.md). The Phase 6 default remains unchanged.
+
 ## Phase 7 — Integrate storage, APIs and pipeline execution
 
-- [ ] Create reviewed Alembic migrations for sources, runs, run-video membership, tracklets, observations, model versions, vectors, graph versions, decisions, identities, links and evaluation summaries.
-- [ ] Add run-scoped constraints and indexes. Validate vector dimensions and compare pgvector rankings with exact cosine retrieval on fixtures.
-- [ ] Expose registration, processing status, search, identity history, topology and evaluation through FastAPI. Route application workers and Streamlit through the API. Document requests and errors.
-- [ ] Support pending, running, failed and completed runs. Implement safe retries, checkpoint recovery, transactional writes and per-run artifact directories.
-- [ ] Test empty installation, migration, backup and restore, repeated ingestion, interrupted processing, invalid requests and isolation across two runs. Add CPU unit and disposable database integration tests to CI.
+- [x] Create reviewed Alembic migrations for sources, runs, run-video membership, tracklets, observations, model versions, vectors, graph versions, decisions, identities, links and evaluation summaries.
+- [x] Add run-scoped constraints and indexes. Validate vector dimensions and compare pgvector rankings with exact cosine retrieval on fixtures.
+- [x] Expose registration, processing status, search, identity history, topology and evaluation through FastAPI. Route application workers and Streamlit through the API. Document requests and errors.
+- [x] Support pending, running, failed and completed runs. Implement safe retries, checkpoint recovery, transactional writes and per-run artifact directories.
+- [x] Test empty installation, migration, backup and restore, repeated ingestion, interrupted processing, invalid requests and isolation across two runs. Add CPU unit and disposable database integration tests to CI.
+
+[Phase 7 results](phase_7_results.md) and [execution guide](../guides/phase_7_api.md).
 
 **Gate 7** — One documented workflow registers videos, processes them, persists results and retrieves a complete history through the API. Restarting services preserves results and retries create no duplicates.
 
@@ -129,7 +135,7 @@ Start GPU setup and backend contracts during Phase 0. Video processing can proce
 
 ## Phase 9 — Final model adaptation and research evaluation
 
-- [ ] Demonstrate the frozen application and lock the baseline. Verify independent training data and runtime compatibility.
+- [ ] Demonstrate the frozen application and lock the baseline. Verify the SCOUT training split and runtime compatibility. Member B can carry out training in parallel before integration.
 - [ ] Run a small GPU batch, verify losses and gradients, overfit a tiny training subset and test checkpoint resume. Choose batch size and precision from measured memory use.
 - [ ] Run Stage 1 prompt learning with training identities only. Version cached image features and learned prompts against the model and manifest.
 - [ ] Run Stage 2 image encoder fine-tuning. Record losses, optimizer, schedule, seeds, hardware, runtime and validation Rank-1, Rank-5, Rank-10 and mAP. Select the checkpoint using validation mAP.

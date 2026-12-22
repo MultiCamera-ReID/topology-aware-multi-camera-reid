@@ -1,0 +1,266 @@
+"""Real API and pgvector integration using generated data inside a rollback."""
+
+import json
+import os
+from uuid import uuid4
+
+import numpy as np
+import pytest
+from app.api.main import app
+from app.pipeline.verify import verify
+from app.reid.encoder import model_config
+from app.storage import schema_v1 as db
+from app.storage.database import get_db_session, get_engine
+from app.topology.geometry import digest
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        os.getenv("RUN_DB_INTEGRATION") != "1",
+        reason="Disposable migrated PostgreSQL required",
+    ),
+]
+
+
+@pytest.fixture
+def api():
+    with get_engine().connect() as conn:
+        transaction = conn.begin()
+
+        def session():
+            with Session(conn, join_transaction_mode="create_savepoint") as current:
+                yield current
+
+        app.dependency_overrides[get_db_session] = session
+        try:
+            with TestClient(app) as client:
+                yield client, conn
+        finally:
+            app.dependency_overrides.pop(get_db_session)
+            transaction.rollback()
+
+
+def fixture_run(tmp, rid, attempt, broken=False):
+    folder = tmp / rid / str(attempt)
+    run = folder / "tracking" / rid
+    assoc = folder / "association"
+    assoc.mkdir(parents=True)
+    (run / "crops").mkdir(parents=True)
+
+    def write(path, obj):
+        path.write_text(json.dumps(obj))
+
+    def rows(path, data):
+        path.write_text("".join(json.dumps(x) + "\n" for x in data))
+
+    cameras = [0, 1, 2]
+    keys = [f"{rid}-c{i}-t1" for i in cameras]
+    counts = dict(frames=1, detections=1, crops=1, tracks=1, excluded=0)
+    model = model_config()
+    write(
+        run / "manifest.json",
+        dict(
+            args=dict(
+                run_id=rid,
+                dataset="video",
+                sequence=1,
+                start_frame=0,
+                end_frame=1,
+                cameras=cameras,
+            ),
+            encoder=model,
+            status="complete",
+            inputs={c: dict(path=f"{c}.avi", offset_us=0) for c in cameras},
+            config=dict(selection=dict(max_samples=3)),
+            cameras=dict.fromkeys(cameras, counts),
+        ),
+    )
+    frames = [dict(frame=0, camera=c, timestamp_us=0, detections=[{}]) for c in cameras]
+    rows(run / "detections.jsonl", frames)
+    obs = dict(frame=0, width=6, height=9, timestamp_us=0)
+    rows(
+        run / "tracklets.jsonl",
+        [
+            dict(camera=i, key=k, local_id=1, observations=[obs], exclusion=None)
+            for i, k in enumerate(keys)
+        ],
+    )
+    crops = [
+        dict(
+            camera=i,
+            key=k,
+            path=f"crops/{k}-0.png",
+            box=[0, 0, 6, 9],
+            quality=1,
+            frame=0,
+            timestamp_us=0,
+        )
+        for i, k in enumerate(keys)
+    ]
+    for item in crops:
+        Image.new("RGB", (6, 9)).save(run / item["path"])
+    rows(run / "observations.jsonl", crops)
+    vectors = np.eye(3, 1280, dtype=np.float32)
+    vectors[2, :3] = [0.8, 0, 0.6]
+    np.savez(
+        run / "descriptors.npz", keys=keys, vectors=vectors, model=json.dumps(model)
+    )
+    graph = {"graph": {"id": "test-fixture"}}
+    write(assoc / "graph.json", graph)
+    write(
+        assoc / "association.json",
+        dict(
+            inputs=verify(run)["hashes"],
+            actions={},
+            graph_sha256=digest(assoc / "graph.json"),
+            graph="test-fixture",
+        ),
+    )
+    write(assoc / "verification.json", dict(candidates=4 if broken else 3))
+    write(assoc / "memberships.json", dict(combined={k: k for k in keys}))
+    rows(
+        assoc / "journeys.jsonl",
+        [
+            dict(
+                identity=k,
+                timeline=[dict(key=k, start=0, end=0)],
+                crops=[c],
+                links=[],
+                confidence=None,
+            )
+            for k, c in zip(keys, crops, strict=True)
+        ],
+    )
+    import gzip
+
+    with gzip.open(assoc / "decisions.jsonl.gz", "wt") as stream:
+        from itertools import combinations
+
+        for a, b in combinations(keys, 2):
+            stream.write(
+                json.dumps(
+                    dict(
+                        a=a,
+                        b=b,
+                        graph="test-fixture",
+                        variants=dict(combined=[0, "appearance", "below_floor"]),
+                    )
+                )
+                + "\n"
+            )
+    return keys, vectors
+
+
+def test_api(api, tmp_path, monkeypatch):
+    client, conn = api
+    monkeypatch.chdir(tmp_path)
+    data = dict(
+        mode="video",
+        start=0,
+        end=1,
+        sources=[dict(camera=i, file=f"{i}.avi") for i in range(3)],
+    )
+
+    def register(key, body=data):
+        return client.post("/v1/runs", headers={"Idempotency-Key": key}, json=body)
+
+    key = str(uuid4())
+    rid = register(key).json()["id"]
+    assert register(key).json()["id"] == rid
+    assert register(key, dict(data, end=2)).status_code == 409
+    base = f"/v1/runs/{rid}"
+    assert client.get(base + "/tracks").status_code == 409
+
+    def claim(path):
+        lease = dict(token=str(uuid4()))
+        job = client.post(path + "/claim", json=lease).json()
+        assert (
+            client.post(path + "/claim", json=dict(token=str(uuid4()))).status_code
+            == 409
+        )
+        assert (
+            client.post(
+                path + "/progress", json=dict(lease, stage="evaluation")
+            ).status_code
+            == 409
+        )
+        for stage in ["tracking", "association", "evaluation"]:
+            assert client.post(
+                path + "/progress", json=dict(lease, stage=stage)
+            ).is_success
+        return lease, job["attempt"]
+
+    lease, n = claim(base)
+    fixture_run(tmp_path / "artifacts/jobs", rid, n, broken=True)
+    assert client.post(base + "/ingest", json=lease).status_code == 422
+    assert client.get(base).json()["status"] == "failed"
+    assert (
+        conn.execute(select(db.tracks).where(db.tracks.c.run_id == rid)).first() is None
+    )
+    lease, n = claim(base)
+    keys, vectors = fixture_run(tmp_path / "artifacts/jobs", rid, n)
+    job = client.post(base + "/ingest", json=lease).json()
+    assert job["status"] == "completed"
+    assert client.post(base + "/ingest", json=lease).json() == job
+    assert len(client.get(base + "/tracks").json()) == 3
+    query = dict(track=keys[0], model_id=job["model_id"])
+    result = client.post(base + "/search", json=query).json()
+    assert [h["track"] for h in result] == [keys[2], keys[1]]
+    assert np.allclose([h["cosine"] for h in result], vectors[[2, 1]] @ vectors[0])
+    assert client.post(base + "/search", json=dict(query, exclude=[1, 2])).json() == []
+    assert (
+        client.post(base + "/search", json=dict(query, exclude=[7])).status_code == 422
+    )
+    assert (
+        client.post(base + "/search", json=dict(query, model_id="bad")).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            base + "/search", json=dict(model_id=job["model_id"], vector=[1])
+        ).status_code
+        == 422
+    )
+    assert client.get(base + "/identities/" + keys[0]).json()["identity"] == keys[0]
+    assert client.get(base + "/crops/" + keys[0] + "/0").status_code == 200
+    second = register(str(uuid4())).json()["id"]
+    path = f"/v1/runs/{second}"
+    lease, n = claim(path)
+    fixture_run(tmp_path / "artifacts/jobs", second, n)
+    assert client.post(path + "/ingest", json=lease).is_success
+    assert client.post(path + "/search", json=query).status_code == 404
+    assert client.get(path + "/identities/" + keys[0]).status_code == 404
+    assert client.get(path + "/crops/" + keys[0] + "/0").status_code == 404
+
+
+def test_expired_lease(api):
+    from datetime import UTC, datetime, timedelta
+
+    client, conn = api
+    registered = client.post(
+        "/v1/runs",
+        headers={"Idempotency-Key": str(uuid4())},
+        json=dict(mode="scout", sources=[dict(camera=0)], start=7800, end=7801),
+    )
+    rid = registered.json()["id"]
+    base = f"/v1/runs/{rid}"
+    stale = dict(token=str(uuid4()))
+    assert client.post(base + "/claim", json=stale).is_success
+    assert client.post(
+        base + "/progress", json=dict(stale, stage="tracking")
+    ).is_success
+    conn.execute(
+        db.runs.update()
+        .where(db.runs.c.id == rid)
+        .values(expires=datetime.now(UTC) - timedelta(seconds=1))
+    )
+    replacement = dict(token=str(uuid4()))
+    resumed = client.post(base + "/claim", json=replacement).json()
+    assert resumed["attempt"] == 2 and resumed["checkpoint"] == {"tracking": 1}
+    assert client.post(base + "/progress", json=stale).status_code == 409
+    assert client.post(base + "/ingest", json=stale).status_code == 409
+    assert client.post(base + "/ingest", json=replacement).status_code == 409

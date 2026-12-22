@@ -4,13 +4,21 @@ A research-scale system for detecting and tracking people independently across m
 
 ## Start here
 
-Follow the [master plan](docs/planning/08_scout_clipreid.md) and [Phase 0 setup and evaluation protocol](docs/planning/phase_0.md). The foundation runs independently of SCOUT. Run the [frozen appearance benchmark](docs/planning/appearance_baseline.md) locally. SCOUT is evaluation-only. Fine-tuning comes after application development.
+Follow the [master plan](docs/planning/08_scout_clipreid.md) and [Phase 0 setup and evaluation protocol](docs/planning/phase_0.md). The foundation runs independently of SCOUT. Run the [frozen appearance benchmark](docs/planning/appearance_baseline.md) locally. Member B can follow the [CLIP-ReID fine-tuning handoff](docs/guides/clipreid_finetuning.md) in parallel. Keep the running application on the frozen baseline.
 
 See the [Phase 4 topology evaluation](docs/planning/phase_4_topology.md) for the camera graph, five retrieval variants and local interactive report.
 
 Run the [Phase 5 automatic pipeline](docs/guides/phase_5_processing.md) or review the [eight-camera validation results](docs/planning/phase_5_results.md).
 
 See the [Phase 5.1 detector comparison](docs/planning/phase_5_1_results.md) for the five validation variants, runtime and descriptor coverage.
+
+The [Phase 5.2 full validation](docs/planning/phase_5_2_results.md) covers all 14,400 frames and identifies the Phase 6 inputs and exclusions.
+
+See [Phase 6 global identity results](docs/planning/phase_6_results.md) for association, private journey review, validation metrics and reproduction.
+
+See [Phase 6.1 accuracy analysis](docs/planning/phase_6_1_results.md) for the spatial experiments, precision tradeoff and two local journey viewers.
+
+Use the [Phase 7 execution guide](docs/guides/phase_7_api.md) to register a run, start a native worker and inspect results. See the [database and API validation report](docs/planning/phase_7_results.md).
 
 ## Implementation Status
 
@@ -19,18 +27,18 @@ See the [Phase 5.1 detector comparison](docs/planning/phase_5_1_results.md) for 
 | Configuration loading | Implemented foundation |
 | FastAPI health endpoint | Implemented foundation |
 | SQLAlchemy session boundary | Implemented foundation |
-| Alembic baseline | Implemented foundation |
-| PostgreSQL and pgvector Compose service | Configured; requires target-machine validation |
-| Streamlit health shell | Implemented foundation |
-| Domain database schema | Not implemented |
+| Alembic migrations | Phase 7 schema and pgvector extension |
+| PostgreSQL and pgvector Compose service | Verified locally with backup and restore |
+| Streamlit operations | Run status, gallery search, crops and identity history |
+| Domain database schema | 12 tables with run-scoped constraints |
 | Video ingestion | SCOUT JPEG sequences and recorded video |
 | Person detection | YOLOv8n default and YOLOv8s comparison, human class only |
 | Camera-local tracking | ByteTrack with per-camera state |
 | Representative observations and crops | Up to three observations per local track |
 | Frozen CLIP embedding generation | Verified on SCOUT validation crops |
-| Vector ingestion and search API | Not implemented |
-| Cross-camera association | Not implemented |
-| Anonymous global identity history | Not implemented |
+| Vector ingestion and search API | Transactional ingestion and exact cosine retrieval |
+| Cross-camera association | Five offline variants evaluated on SCOUT validation |
+| Anonymous global identity history | Verified memberships, journey export and local viewer |
 | Search UI | Local annotated-view browser available |
 
 ## V1 Scope
