@@ -11,6 +11,8 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 COPY requirements-media.txt ./
 RUN pip install --no-cache-dir -r requirements-media.txt
+COPY requirements-plans.txt ./
+RUN pip install --no-cache-dir -r requirements-plans.txt
 
 COPY app ./app
 COPY alembic ./alembic

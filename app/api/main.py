@@ -2,9 +2,13 @@
 
 from fastapi import FastAPI
 
+from app.api.images import router as images
+from app.api.maps import router as maps
+from app.api.match_review import router as match_review
 from app.api.playback import router as playback
 from app.api.processing import router as processing
 from app.api.runs import router
+from app.api.semantic import router as semantic
 from app.api.sessions import router as sessions
 
 app = FastAPI(
@@ -20,6 +24,11 @@ def health() -> dict[str, str]:
 
 
 app.include_router(router)
+app.include_router(maps)
+app.include_router(match_review)
 app.include_router(sessions)
 app.include_router(processing)
 app.include_router(playback)
+app.include_router(images)
+
+app.include_router(semantic)

@@ -1,0 +1,120 @@
+.personMap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.journeyBoard {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.journeyBoard aside {
+  padding: 16px;
+  border: 1px solid #d3e5e2;
+  border-radius: 16px;
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.journeyTools,
+.journeyEdges,
+.cameraVisits section > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.journeyTools select,
+.journeyPlay,
+.journeyEdges button,
+.cameraVisits button,
+.visitMap button {
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  background: white;
+  color: #115e59;
+  border: 1px solid #b4d8d3;
+  border-radius: 10px;
+  text-align: left;
+}
+.journeyTools button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.journeyTools label {
+  margin-left: auto;
+}
+.personMap .journeyPlay,
+.personMap button[aria-pressed="true"] {
+  background: #0f766e;
+  color: white;
+}
+.personMap .cameraDiagram [role="button"],
+.personMap .cameraDiagram a {
+  cursor: pointer;
+}
+.journeyEdges {
+  margin: 12px 0;
+}
+.journeyEvidence {
+  padding: 14px;
+  background: #e6faf5;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.journeyEvidence.uncertain,
+.journeyEdges button.uncertain {
+  color: #92400e;
+  border-color: #f3cc88;
+  background: #fff6e5;
+}
+.journeyEdges button.uncertain[aria-pressed="true"] {
+  background: #92400e;
+  color: white;
+}
+.cameraVisits {
+  max-height: 290px;
+  overflow: auto;
+}
+.cameraVisits section {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 4px;
+}
+.cameraVisits img {
+  height: 78px;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.cameraVisits a {
+  font-size: 13px;
+  text-decoration: underline;
+  color: #0f655e;
+}
+.personMap .visitStrip {
+  overflow: auto;
+}
+.personMap .storyMedia {
+  overflow: hidden;
+  border-radius: 10px;
+}
+.personMap small {
+  font-size: 13px;
+  color: #47625f;
+  line-height: 1.5;
+}
+@media (max-width: 800px) {
+  .journeyBoard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .journeyTools label {
+    margin-left: 0;
+  }
+}

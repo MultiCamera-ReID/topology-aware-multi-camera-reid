@@ -250,3 +250,4 @@ data/scout/
 
 .venv-evaluation/
 .venv-worker/
+docker-compose.override.yml

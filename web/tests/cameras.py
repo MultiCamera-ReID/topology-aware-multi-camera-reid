@@ -40,7 +40,7 @@ def check(page):
     assert not page.locator('a[href^="/review"],a[href^="/rehearsal"]').count()
     assert "SCOUT comparison" not in page.get_by_label("Recording session").inner_text()
     for label, target in [
-        ("Camera Map", "Camera connectivity"),
+        ("Camera Map", "Calibrated connectivity"),
         ("Person Search", "Find a person"),
     ]:
         page.get_by_text(label, exact=True).click()

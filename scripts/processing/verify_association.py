@@ -8,10 +8,17 @@ from itertools import combinations
 from pathlib import Path
 
 import networkx as nx
-from app.association.resolve import VARIANTS, incompatible, partition
+from app.association.resolve import (
+    LINK_POLICY,
+    VARIANTS,
+    incompatible,
+    link_barrier,
+    partition,
+)
 from app.pipeline.verify import lines
 from app.topology.geometry import digest
 from app.topology.scoring import View
+from app.topology.versions import check_run
 from scripts.processing.associate import load_graph
 
 
@@ -19,6 +26,14 @@ def audit(folder, data, variant="combined"):
     stats = json.loads((folder / "association.json").read_bytes())
     run = Path(stats["run"])
     graph = load_graph(data)
+    check_run(
+        graph,
+        json.loads((run / "manifest.json").read_bytes()),
+        stats["inputs"],
+        formal=stats.get("formal", False),
+    )
+    if stats["graph"] != graph.graph["id"]:
+        raise ValueError("Wrong graph version")
     if digest(data / "topology/graph.json") != stats["graph_sha256"]:
         raise ValueError("Graph changed")
     for name, checksum in stats["inputs"].items():
@@ -73,6 +88,18 @@ def audit(folder, data, variant="combined"):
             count += 1
             for v in variants:
                 value, reason, action = row["variants"][v]
+                if (
+                    stats.get("link_policy") == LINK_POLICY
+                    and v in ("combined", "represented")
+                    and members[v][a] == members[v][b]
+                    and (
+                        value is None
+                        or action == "ambiguous"
+                        or value < stats["floor"]
+                        or link_barrier(graph, views[a], views[b])
+                    )
+                ):
+                    raise ValueError("Unsupported identity group")
                 counters[v][action] += 1
                 if action == "accepted":
                     if (a, b) in extra and (

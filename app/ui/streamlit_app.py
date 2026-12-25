@@ -333,7 +333,12 @@ def research(api, job):
     )
     nodes = [f"C{int(n['id'])};" for n in graph["nodes"]]
     edges = [
-        f'C{int(e["source"])} -> C{int(e["target"])} [label="{e["seconds"][1]:.1f}"];'
+        f"C{int(e['source'])} -> C{int(e['target'])} "
+        + (
+            f'[label="{e["seconds"][1]:.1f}"];'
+            if e.get("seconds")
+            else ('[label="overlap"];' if e["overlap"] else '[label="unknown"];')
+        )
         for e in graph["edges"]
         if e["adjacent"]
     ]

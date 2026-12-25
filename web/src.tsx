@@ -32,8 +32,12 @@ import { Boxes, PeopleBar, usePeople } from "./evidence";
 
 import { Processing } from "./processing";
 import { Playback } from "./playback";
+import { LockedBar, useRecording } from "./person-lock";
+import { Release } from "./release";
 type Source = { camera: number; file: string | null };
 export type Run = {
+  model_id: string | null;
+  graph_id: string | null;
   attempt: number;
   id: string;
   status: "pending" | "running" | "completed" | "failed";
@@ -163,7 +167,17 @@ function Tile({
     </article>
   );
 }
+function nearestSample(points: Point[], camera: number, us: number) {
+  return points.reduce((best, p, i) => {
+    const delta = (point: Point) =>
+      point.times[camera] == null
+        ? Infinity
+        : Math.abs(point.times[camera]! - us);
+    return delta(p) < delta(points[best]) ? i : best;
+  }, 0);
+}
 function Board({ run }: { run: Run }) {
+  const [params] = useState(() => new URLSearchParams(location.search));
   const { sources, mode } = run.payload;
   const [points, setPoints] = useState<Point[]>();
   const [error, setError] = useState(false);
@@ -192,18 +206,28 @@ function Board({ run }: { run: Run }) {
           params.get("run") === run.id
             ? Number(params.get("frame") || 8400)
             : 8400;
+        const cam =
+          params.get("run") === run.id && params.has("camera")
+            ? sources.findIndex(
+                (s) => s.camera === Number(params.get("camera")),
+              )
+            : -1;
         setIndex(
-          Math.max(
-            0,
-            data.findIndex((p) => p.frame === desired),
-          ),
+          cam >= 0 && !params.has("frame") && params.has("at")
+            ? nearestSample(data, sources[cam].camera, Number(params.get("at")))
+            : Math.max(
+                0,
+                data.findIndex((p) => p.frame === desired),
+              ),
         );
         if (params.get("run") === run.id)
           go(
-            Math.min(
-              pages - 1,
-              Math.max(0, Math.floor(Number(params.get("page")) || 0)),
-            ),
+            cam >= 0
+              ? Math.floor(cam / size)
+              : Math.min(
+                  pages - 1,
+                  Math.max(0, Math.floor(Number(params.get("page")) || 0)),
+                ),
           );
         setPoints(data);
       })
@@ -353,6 +377,16 @@ function Board({ run }: { run: Run }) {
           </div>
         </div>
       </div>
+      <LockedBar
+        run={run.id}
+        now={Object.values(point.times).find((t) => t != null)! / 1e6}
+        select={(v) => {
+          const i = sources.findIndex((s) => s.camera === v.camera);
+          if (i >= 0) go(Math.floor(i / size));
+          if (v.start != null)
+            seek(nearestSample(points, v.camera, v.start * 1e6));
+        }}
+      />
       <section aria-label="Camera grid" className={"feeds layout" + size}>
         {visible.map((source) => (
           <Tile
@@ -402,6 +436,7 @@ function Board({ run }: { run: Run }) {
   );
 }
 function App() {
+  const [params] = useState(() => new URLSearchParams(location.search));
   const [list, setList] = useState<Run[]>();
   const [error, setError] = useState(false);
   const [attempt, retry] = useState(0);
@@ -413,6 +448,7 @@ function App() {
     list?.find((r) => r.payload.mode === "saved" && r.status === "completed") ??
     list?.[0];
   const busy = run?.status === "running" || run?.status === "pending";
+  useRecording(run?.id);
   useEffect(() => {
     let current = true;
     setError(false);
@@ -533,13 +569,56 @@ function App() {
     </>
   );
 }
+// A camera seek from search keeps the gallery mounted, including its transient
+// query scores. Browser Back restores the story without serializing any image.
+function ReviewRoute() {
+  const [camera, setCamera] = useState(false);
+  useEffect(() => {
+    const change = () => setCamera(location.pathname === "/");
+    window.addEventListener("popstate", change);
+    return () => window.removeEventListener("popstate", change);
+  }, []);
+  return (
+    <>
+      <div
+        hidden={camera}
+        onClick={(e) => {
+          if (
+            e.defaultPrevented ||
+            e.button ||
+            e.ctrlKey ||
+            e.metaKey ||
+            e.shiftKey ||
+            e.altKey
+          )
+            return;
+          const link = (e.target as Element).closest<HTMLAnchorElement>(
+            "a[data-seek]",
+          );
+          if (!link || location.pathname !== "/search") return;
+          e.preventDefault();
+          history.pushState(null, "", link.href);
+          window.dispatchEvent(new PopStateEvent("popstate"));
+          window.scrollTo(0, 0);
+        }}
+      >
+        <Preview
+          review={
+            review + "?run=" + encodeURIComponent(params.get("run") || "")
+          }
+        />
+      </div>
+      {camera && <App />}
+    </>
+  );
+}
 createRoot(document.getElementById("root")!).render(
-  location.pathname === "/sessions" ? (
+  location.pathname === "/release" ? (
+    <Release />
+  ) : location.pathname === "/sessions" ? (
     <Sessions leave={() => location.assign("/")} />
   ) : previewPage ? (
-    <Preview
-      review={review + "?run=" + encodeURIComponent(params.get("run") || "")}
-    />
+    <ReviewRoute />
   ) : (
     <App />
   ),

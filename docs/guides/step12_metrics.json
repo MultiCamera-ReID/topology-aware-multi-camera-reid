@@ -1,0 +1,113 @@
+{
+  "scope": "SCOUT development views only",
+  "graph": "1265b3623d94880eb2a42eb36e406aa428ab5703bee5e16c3bf6cad49fe73cba",
+  "cache": "d518abed7f518a34f03fe0c5cdebead42856cacf7c4166d6e889231e277ecbec",
+  "fit_ids": [
+    3622,
+    2010,
+    1671,
+    4206,
+    3365,
+    2847,
+    1688,
+    1706,
+    1670,
+    945,
+    4208,
+    941,
+    4268,
+    6303,
+    4205,
+    911,
+    1715,
+    1703,
+    4270,
+    3930,
+    4215
+  ],
+  "evaluation_ids": [
+    924,
+    1692,
+    1707,
+    1679,
+    920,
+    964,
+    910,
+    2835,
+    4210,
+    919,
+    903,
+    953,
+    4272,
+    4209,
+    4234,
+    1718,
+    4260,
+    902,
+    906,
+    2004,
+    1696
+  ],
+  "fit": {
+    "views": 76,
+    "pairs": 2486,
+    "positives": 143,
+    "lost_if_hard_filtered": 0,
+    "withheld_by_all_gates": 0,
+    "pruned_from_search": 0,
+    "appearance_top10_positives": 209,
+    "map_top10_positives": 245,
+    "dropped_from_top10": 9,
+    "gained_in_top10": 45,
+    "appearance_ms_per_view": 0.1636684210097883,
+    "additional_map_ms_per_view": 0.2921736842453308
+  },
+  "evaluation": {
+    "views": 111,
+    "pairs": 5377,
+    "positives": 315,
+    "lost_if_hard_filtered": 0,
+    "withheld_by_all_gates": 0,
+    "pruned_from_search": 0,
+    "appearance_top10_positives": 402,
+    "map_top10_positives": 462,
+    "dropped_from_top10": 43,
+    "gained_in_top10": 103,
+    "appearance_ms_per_view": 0.43496666664912087,
+    "additional_map_ms_per_view": 0.402732432514706
+  },
+  "coefficients": [
+    -10.212248722351754,
+    6.814869702550714,
+    4.619615153524856
+  ],
+  "eligible_pairs": 4734,
+  "calibration": {
+    "ece10": 0.0206354015968934,
+    "brier": 0.04198969999479389
+  },
+  "proposed_thresholds": {
+    "0.85": {
+      "true_links": 0,
+      "false_merges": 0,
+      "missed_links": 315,
+      "precision": null,
+      "recall": 0.0
+    },
+    "0.9": {
+      "true_links": 0,
+      "false_merges": 0,
+      "missed_links": 315,
+      "precision": null,
+      "recall": 0.0
+    }
+  },
+  "engineering_groups": {
+    "true_links": 54,
+    "false_merges": 3,
+    "missed_links": 261,
+    "precision": 0.9473684210526315,
+    "recall": 0.17142857142857143
+  },
+  "production_confidence": null
+}

@@ -10,6 +10,7 @@ from tempfile import TemporaryFile
 import numpy as np
 
 from app.topology.scoring import View, score
+from app.topology.versions import ESTIMATED
 
 VARIANTS = {
     "appearance": {},
@@ -21,6 +22,7 @@ VARIANTS = {
 # Fixed engineering defaults, not fitted to validation labels.
 MIN_SCORE = 0.85
 MARGIN = 0.01
+LINK_POLICY = "route-supported-v1"
 
 
 @dataclass(frozen=True)
@@ -45,17 +47,64 @@ def incompatible(graph, a, b):
     span = min(a.end, b.end) - max(a.start, b.start)
     if a.camera == b.camera:
         return span >= 0
+    first, second = sorted((a, b), key=lambda v: (v.start + v.end, v.camera))
+    edit = graph.get_edge_data(first.camera, second.camera, {}).get("override")
+    if edit:
+        return edit["kind"] == "blocked" or (
+            edit["kind"] != "overlap"
+            and span > graph.graph["config"]["clock_tolerance_s"]
+        )
+    if graph.graph.get("version") == ESTIMATED:
+        # Missing overlap observations cannot establish non-overlap.
+        return False
     if span <= graph.graph["config"]["clock_tolerance_s"]:
         return False
     return any(
-        graph.has_edge(i, j) and not graph[i][j]["overlap"]
+        graph.has_edge(i, j)
+        and not graph[i][j].get("override")
+        and not graph[i][j]["overlap"]
         for i, j in ((a.camera, b.camera), (b.camera, a.camera))
     )
 
 
-def resolve(graph, tracks, matrix, spatial=None):
+def link_barrier(graph, a, b):
+    """A searchable candidate can still lack evidence for a shared identity."""
+    if not a.timed or not b.timed:
+        return "missing_time"
+    if incompatible(graph, a, b):
+        return "overlap_conflict"
+    if a.camera == b.camera:
+        return None
+    first, second = sorted((a, b), key=lambda v: (v.start + v.end, v.camera))
+    edge = graph.get_edge_data(first.camera, second.camera)
+    if edge is None:
+        return "unknown_route"
+    if edge.get("override"):
+        return None  # Speed and time bounds are enforced by the combined matrix.
+    if graph.graph.get("version") == ESTIMATED:
+        if edge["uncertainty"] == "high":
+            return "weak_route"
+        gap = second.start - first.end
+        tol = graph.graph["config"]["clock_tolerance_s"]
+        if gap < -tol and not edge["overlap"]:
+            return "unknown_overlap"
+        if gap > tol and not edge.get("seconds"):
+            return "unknown_travel_time"
+    return None
+
+
+def resolve(graph, tracks, matrix, spatial=None, *, strict=False, trace=None):
     """Mutual best per camera pair, followed by constrained component merging."""
     cams = np.array([t.view.camera for t in tracks])
+    barriers = {}
+    if strict:
+        matrix = matrix.copy()
+        for i, row in enumerate(matrix):
+            for j in np.flatnonzero(row[i + 1 :] >= MIN_SCORE) + i + 1:
+                reason = link_barrier(graph, tracks[i].view, tracks[j].view)
+                if reason:
+                    barriers[i, j] = reason
+                    matrix[i, j] = matrix[j, i] = -np.inf
     choices = {}
     ambiguous = set()
     for cam in sorted(set(cams)):
@@ -95,6 +144,7 @@ def resolve(graph, tracks, matrix, spatial=None):
             if matrix[i, j] >= MIN_SCORE and wins(i, j) and wins(j, i):
                 extra.add((-matrix[i, j], i, j))
         edges = sorted(extra | {edge for edge in edges if edge[1:] not in spatial})
+    spatial_winners = {(i, j) for _, i, j in extra}
     groups = [{i} for i in range(len(tracks))]
     reasons = {}
     for _, i, j in edges:
@@ -105,6 +155,17 @@ def resolve(graph, tracks, matrix, spatial=None):
         if any(
             incompatible(graph, tracks[x].view, tracks[y].view)
             or (cams[x] != cams[y] and not np.isfinite(matrix[x, y]))
+            or (
+                strict
+                and cams[x] != cams[y]
+                and (
+                    matrix[x, y] < MIN_SCORE
+                    or (
+                        ((x, cams[y]) in ambiguous or (y, cams[x]) in ambiguous)
+                        and (min(x, y), max(x, y)) not in spatial_winners
+                    )
+                )
+            )
             for x in left
             for y in right
         ):
@@ -114,9 +175,13 @@ def resolve(graph, tracks, matrix, spatial=None):
         for k in merged:
             groups[k] = merged
         reasons[i, j] = "accepted"
-    members = {t.key: f"{t.run}-g{min(groups[i])+1:06d}" for i, t in enumerate(tracks)}
+    members = {
+        t.key: f"{t.run}-g{min(groups[i]) + 1:06d}" for i, t in enumerate(tracks)
+    }
 
     def decision(i, j):
+        if (i, j) in barriers:
+            return barriers[i, j]
         if not np.isfinite(matrix[i, j]):
             return "filtered"
         if matrix[i, j] < MIN_SCORE:
@@ -129,6 +194,14 @@ def resolve(graph, tracks, matrix, spatial=None):
             return "ambiguous"
         return "not_mutual"
 
+    if trace is not None:
+        # Persist the sparse exceptions to non-mutual decisions for map reviews.
+        trace["attempts"] = {tracks[i].key: {} for i, _ in reasons}
+        for (i, j), reason in reasons.items():
+            trace["attempts"][tracks[i].key][tracks[j].key] = reason
+        trace["ambiguous"] = {}
+        for i, cam in sorted(ambiguous):
+            trace["ambiguous"].setdefault(tracks[i].key, []).append(int(cam))
     return members, decision
 
 
@@ -205,7 +278,11 @@ def associate(graph, segments, out, ground_pairs=None):
             stream.write(json.dumps(row, allow_nan=False) + "\n")
         results = {
             v: resolve(
-                graph, tracks, m, spatial if v in ("combined", "represented") else None
+                graph,
+                tracks,
+                m,
+                spatial if v in ("combined", "represented") else None,
+                strict=v in ("combined", "represented"),
             )
             for v, m in matrices.items()
         }
@@ -225,6 +302,7 @@ def associate(graph, segments, out, ground_pairs=None):
     (out / "memberships.json").write_text(json.dumps(memberships, indent=2))
     return memberships, dict(
         actions=counts,
+        link_policy=LINK_POLICY,
         combined_reasons=reasons,
         tracks=n,
         without_descriptor=n - len(available),

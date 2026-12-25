@@ -1,0 +1,236 @@
+.evidence .lockAction,
+.storyActions a,
+.storyActions button,
+.storyTabs button,
+.visits section > button,
+.lockBar button,
+.lockBar a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid #b3d5ce;
+  border-radius: 9px;
+  color: #0f665e;
+  background: white;
+  font-size: 13px;
+  font-weight: 600;
+}
+.evidence .lockAction,
+.storyTabs button[aria-pressed="true"],
+.storyActions a {
+  background: #0f766e;
+  color: white;
+}
+.evidence .lockAction[aria-pressed="true"] {
+  background: #ccfbf1;
+  color: #115e59;
+}
+.storySummary,
+.storyTabs,
+.storyActions,
+.lockBar > div:first-child,
+.lockBar strong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.storySummary {
+  margin: 12px 0;
+}
+.storySummary img {
+  width: 65px;
+  height: 94px;
+  object-fit: contain;
+  background: #dbece9;
+  border-radius: 8px;
+}
+.storyGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 14px;
+}
+.storyList,
+.storyGrid aside {
+  min-width: 0;
+}
+.storyList {
+  max-height: 440px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.storyList .visits {
+  grid-template-columns: 1fr;
+  margin: 0;
+}
+.storyList .visits section > button {
+  margin: 8px 4px 0 0;
+}
+.storyList .crops button {
+  flex: none;
+  cursor: pointer;
+}
+.storyGrid aside {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  align-self: start;
+}
+.storyGrid h4 {
+  margin-top: 15px;
+}
+.storyMedia {
+  display: block;
+  position: relative;
+  background: #112626;
+  margin: 10px 0;
+}
+.storyMedia img,
+.storyMedia video {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.storyBox {
+  position: absolute;
+  outline: 3px solid #5eead4;
+  box-shadow: 0 0 0 4px #102a2a99;
+  pointer-events: none;
+}
+.storyActions {
+  margin: 8px 0;
+  font-size: 12px;
+}
+.storyActions button:disabled {
+  opacity: 0.5;
+}
+.detectionRow {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  background: white;
+}
+.detectionRow[aria-pressed="true"],
+.visitStrip [aria-current="true"] {
+  background: #ccfbf1;
+}
+.visitStrip {
+  display: grid;
+  gap: 4px;
+  max-height: 180px;
+  overflow: auto;
+  margin-top: 10px;
+}
+.visitStrip :is(button, a) {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  font-size: 12px;
+  color: #164946;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 6px;
+}
+.visitLane {
+  background: #e4efed;
+  height: 10px;
+  border-radius: 4px;
+  position: relative;
+  font-size: 10px;
+}
+.visitLane i {
+  background: #0f766e;
+  position: absolute;
+  min-width: 3px;
+  height: 100%;
+  border-radius: 4px;
+}
+.lockBar {
+  border: 1px solid #75c8b9;
+  border-radius: 12px;
+  background: #e8faf6;
+  padding: 12px;
+  margin: 10px 0;
+  color: #115e59;
+}
+.lockBar strong {
+  margin-right: auto;
+  font-size: 14px;
+}
+.lockBar svg,
+.lockAction svg {
+  width: 16px;
+  height: 16px;
+}
+.feed .box.pinned {
+  outline: 3px solid #5eead4;
+  box-shadow: 0 0 0 4px #113230;
+  z-index: 4;
+}
+.feed .box.pinned span {
+  background: #ccfbf1 !important;
+}
+.preview .pv-card.lockedCard {
+  outline: 3px solid #0f766e;
+}
+.visitMap {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 12px;
+}
+.visitMap section {
+  display: grid;
+  align-content: start;
+  background: #f5f9f9;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 12px;
+}
+.visitMap .visited {
+  background: #ccfbf1;
+  border: 2px solid #0f766e;
+}
+.visitMap a {
+  text-decoration: underline;
+  font-size: 14px;
+}
+@media (max-width: 720px) {
+  .storyGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .storyGrid aside {
+    grid-row: 1;
+  }
+  .storyTabs button,
+  .storyActions button,
+  .evidence .lockAction {
+    font-size: 12px;
+    padding: 7px;
+  }
+  .storyList {
+    max-height: 320px;
+  }
+  .storyTabs {
+    gap: 4px;
+  }
+}
+.preview svg.cameraDiagram {
+  display: block;
+  width: min(100%, 620px);
+  height: auto;
+  margin: auto;
+  background: #f5f9f9;
+  border-radius: 16px;
+}
+.cameraDiagram a:is(:focus, :hover) circle {
+  stroke: #102a2a;
+  stroke-width: 3;
+}

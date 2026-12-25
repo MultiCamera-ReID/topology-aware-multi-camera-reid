@@ -12,6 +12,7 @@ from app.evaluation.association_diagnostics import crop_failure, diagnose
 from app.evaluation.identity import changes, match_frame, metrics, review_cases
 from app.pipeline.verify import lines
 from app.topology.geometry import digest
+from app.topology.versions import SCOUT, version
 from scripts.evaluation.appearance import load, views
 from scripts.evaluation.evaluate_tracking import ground_truth
 from scripts.evaluation.topology import intervals
@@ -33,6 +34,8 @@ def evaluate(members, cameras, counts, hits, truth):
 
 def annotated(data, root, out):
     graph = load_graph(data)
+    if version(graph) != SCOUT:
+        raise ValueError("Annotated SCOUT evaluation requires SCOUT calibration")
     dataset, vectors, meta = load(data)
     refs, matrix = views(dataset.query + dataset.gallery, vectors)
     clock = root / "timestamps/timestamps_sequence_1.json"
@@ -73,7 +76,11 @@ def automatic(folder, root):
     manifest = json.loads((run / "manifest.json").read_bytes())
     args = manifest["args"]
     start, end = args["start_frame"], args["end_frame"]
-    if args["sequence"] != 1 or not 7800 <= start < end <= 9600:
+    if (
+        args["dataset"] != "scout"
+        or args["sequence"] != 1
+        or not 7800 <= start < end <= 9600
+    ):
         raise ValueError("Outside validation")
     members = json.loads((folder / "memberships.json").read_bytes())
     coverage = {}

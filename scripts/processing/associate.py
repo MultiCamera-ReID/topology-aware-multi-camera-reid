@@ -1,51 +1,39 @@
 """Associate verified camera-local tracks without loading evaluation labels."""
 
 import argparse
-import hashlib
 import json
 import random
 from collections import defaultdict
 from pathlib import Path
 
-import networkx as nx
 import numpy as np
 from app.association.resolve import Segment, associate, partition
 from app.identity.history import histories
 from app.pipeline.verify import lines, verify
 from app.topology.geometry import digest
 from app.topology.scoring import View
+from app.topology.versions import check_run, decode
 
 
 def load_graph(data):
     path = data / "topology/graph.json"
-    graph = nx.node_link_graph(json.loads(path.read_bytes()), edges="edges")
-    provenance = {k: v for k, v in graph.graph.items() if k != "id"}
-    if (
-        hashlib.sha256(json.dumps(provenance, sort_keys=True).encode()).hexdigest()
-        != graph.graph["id"]
-    ):
-        raise ValueError("Graph provenance mismatch")
-    return graph
+    return decode(json.loads(path.read_bytes()))
 
 
-def inputs(run, graph=None):
+def inputs(run, graph=None, *, formal=False):
     m = json.loads((run / "manifest.json").read_bytes())
     args = m["args"]
-    if args["dataset"] == "video":
-        if (
-            graph is None
-            or graph.number_of_edges()
-            or graph.graph.get("version") != "uncalibrated-video-v1"
-            or set(graph) != set(args["cameras"])
-        ):
-            raise ValueError("Video requires a matching uncalibrated graph")
-    elif (
+    if args["dataset"] != "video" and (
         args["dataset"] != "scout"
         or args["sequence"] != 1
         or not 7800 <= args["start_frame"] < args["end_frame"] <= 9600
     ):
         raise ValueError("Outside SCOUT validation")
     checked = verify(run)
+    if graph is not None:
+        check_run(graph, m, checked["hashes"], formal=formal)
+    elif args["dataset"] == "video":
+        raise ValueError("Video graph required")
     with np.load(run / "descriptors.npz", allow_pickle=False) as data:
         vectors = dict(zip(data["keys"].tolist(), data["vectors"], strict=True))
     segments = []
@@ -76,6 +64,7 @@ def main():
     parser.add_argument("--data", type=Path, default=Path("artifacts/scout"))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--replay", action="store_true")
+    parser.add_argument("--formal", action="store_true")
     parser.add_argument(
         "--spatial-root", type=Path, help="Enable Phase 6.1 calibrated matching"
     )
@@ -83,7 +72,7 @@ def main():
     out = args.output
     out.mkdir(parents=True, exist_ok=False)
     graph = load_graph(args.data)
-    segments, crops, hashes = inputs(args.run, graph)
+    segments, crops, hashes = inputs(args.run, graph, formal=args.formal)
     print("Verified", len(segments), "tracks", flush=True)
     pairs = None
     if args.spatial_root:
@@ -104,6 +93,7 @@ def main():
         graph_sha256=digest(args.data / "topology/graph.json"),
         run=str(args.run),
         replay=False,
+        formal=args.formal,
     )
     if args.replay:
         from tempfile import TemporaryDirectory

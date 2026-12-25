@@ -10,8 +10,6 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 
-import networkx as nx
-import yaml
 from app.api.client import Client
 from app.api.contracts import Registration
 from app.core.config import load_settings
@@ -21,24 +19,21 @@ def interpreter(env):
     return str(Path(env) / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
 
 
-def graph_file(request, data):
+def graph_file(request, data, track, run):
     target = data / "topology/graph.json"
     target.parent.mkdir(parents=True)
     if request.mode == "scout":
         shutil.copyfile("artifacts/scout/topology/graph.json", target)
     else:
-        graph = nx.DiGraph()
-        graph.add_nodes_from(s.camera for s in request.sources)
-        provenance = dict(
-            config=yaml.safe_load(Path("configs/topology.yaml").read_text()),
-            cameras=sorted(graph.nodes),
-            version="uncalibrated-video-v1",
+        run(
+            sys.executable,
+            "scripts.processing.camera_graph",
+            "--run",
+            track,
+            "--output",
+            target,
+            *(["--graph-id", request.graph_id] if request.graph_id else []),
         )
-        graph.graph.update(provenance)
-        graph.graph["id"] = hashlib.sha256(
-            json.dumps(provenance, sort_keys=True).encode()
-        ).hexdigest()
-        target.write_text(json.dumps(nx.node_link_data(graph, edges="edges")))
     return target
 
 
@@ -144,6 +139,12 @@ def execute(client, rid, settings, *, queued=False):
                                 raise ValueError("Recording checksum changed")
                             info.update(frames=source.frames, sha256=digest)
                             notify()
+                        else:
+                            with path.open("rb") as video:
+                                info["content_sha256"] = hashlib.file_digest(
+                                    video, "sha256"
+                                ).hexdigest()
+                            notify()
                         videos[source.camera] = info
                     manifest = attempt / "videos.json"
                     manifest.write_text(json.dumps(videos))
@@ -178,7 +179,7 @@ def execute(client, rid, settings, *, queued=False):
                     graph.parent.mkdir(parents=True)
                     shutil.copyfile(original_graph, graph)
                 else:
-                    graph = graph_file(request, data)
+                    graph = graph_file(request, data, track, run)
                 run(
                     sys.executable,
                     "scripts.processing.associate",

@@ -4,6 +4,7 @@ import json
 import os
 from uuid import uuid4
 
+import networkx as nx
 import numpy as np
 import pytest
 from app.api.main import app
@@ -12,8 +13,10 @@ from app.reid.encoder import model_config
 from app.storage import schema_v1 as db
 from app.storage.database import get_db_session, get_engine
 from app.topology.geometry import digest
+from app.topology.versions import UNKNOWN
 from fastapi.testclient import TestClient
 from PIL import Image
+from scripts.processing.camera_graph import configured
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -109,7 +112,9 @@ def fixture_run(tmp, rid, attempt, broken=False):
     np.savez(
         run / "descriptors.npz", keys=keys, vectors=vectors, model=json.dumps(model)
     )
-    graph = {"graph": {"id": "test-fixture"}}
+    graph = nx.node_link_data(
+        configured(dict(version=UNKNOWN, cameras=cameras, edges=[])), edges="edges"
+    )
     write(assoc / "graph.json", graph)
     write(
         assoc / "association.json",
@@ -117,7 +122,7 @@ def fixture_run(tmp, rid, attempt, broken=False):
             inputs=verify(run)["hashes"],
             actions={},
             graph_sha256=digest(assoc / "graph.json"),
-            graph="test-fixture",
+            graph=graph["graph"]["id"],
         ),
     )
     write(assoc / "verification.json", dict(candidates=4 if broken else 3))
@@ -146,7 +151,8 @@ def fixture_run(tmp, rid, attempt, broken=False):
                     dict(
                         a=a,
                         b=b,
-                        graph="test-fixture",
+                        graph=graph["graph"]["id"],
+                        cosine=float(vectors[keys.index(a)] @ vectors[keys.index(b)]),
                         variants=dict(combined=[0, "appearance", "below_floor"]),
                     )
                 )
@@ -236,10 +242,34 @@ def test_api(api, tmp_path, monkeypatch):
     scores = client.get(base + "/ranking", params={"track": keys[0]}).json()
     assert not scores["appearance"] and scores["combined"] == scores["rejected"]
     assert set(scores) == {"appearance", "combined", "rejected"}
+    for order in ("appearance", "combined"):
+        review = client.get(
+            base + "/match-review", params={"track": keys[0], "order": order}
+        ).json()
+        assert review["total"] == 2 and review["confidence"] is None
+        assert [r["track"] for r in review["items"]] == [keys[2], keys[1]]
+        for item in review["items"]:
+            assert item["barrier"] == "unknown_route"
+            assert item["combined"] == item["appearance"]
     assert (
         client.get(base + "/ranking", params={"track": "missing"}).json()["combined"]
         == []
     )
+    layout = dict(
+        positions={str(i): [0.5, 0.5] for i in range(3)},
+        routes=[
+            dict(source=0, target=2, kind="overlap", minimum=0, maximum=10, speed=2)
+        ],
+    )
+    revision = client.post(base + "/maps", json=layout).json()
+    assert client.post(base + "/maps/" + revision["id"] + "/associate").is_success
+    reviewed = client.get(
+        base + "/match-review", params=dict(track=keys[0], revision_id=revision["id"])
+    ).json()
+    assert reviewed["graph"] == revision["scoring"]
+    assert reviewed["items"][0]["review_action"] == "accepted"
+    assert reviewed["items"][0]["same_group"]
+    assert client.get(base + "/people").json() == people
     query = dict(track=keys[0], model_id=job["model_id"])
     result = client.post(base + "/search", json=query).json()
     assert [h["track"] for h in result] == [keys[2], keys[1]]

@@ -1,0 +1,60 @@
+.topology {
+  margin-top: 18px;
+  overflow-wrap: anywhere;
+}
+.graphLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.preview svg.networkView {
+  width: 100%;
+  height: auto;
+  background: #f5f9f9;
+  border-radius: 14px;
+}
+.routeEvidence {
+  padding: 16px;
+  background: #e7faf5;
+  border-radius: 12px;
+  display: grid;
+  gap: 8px;
+}
+.routeChoices {
+  display: grid;
+  gap: 6px;
+  max-height: 320px;
+  overflow: auto;
+}
+.routeChoices button {
+  text-align: left;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.routeChoices button[aria-pressed="true"] {
+  background: #ccfbf1;
+  border-color: #0f766e;
+}
+.nodeNames {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.nodeNames span {
+  background: #edf4f3;
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 13px;
+}
+.topology summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+@media (max-width: 800px) {
+  .graphLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

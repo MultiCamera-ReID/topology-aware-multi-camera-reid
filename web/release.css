@@ -1,0 +1,65 @@
+.releaseDesk {
+  max-width: 950px;
+  margin: 36px auto;
+  padding: 0 18px;
+  color: #143b39;
+  overflow-wrap: anywhere;
+}
+.releaseDesk header,
+.releaseDesk section {
+  padding: 24px;
+  border-radius: 16px;
+  background: white;
+  margin: 16px 0;
+  border: 1px solid #cbdedc;
+  position: static;
+}
+.releaseDesk h1 {
+  font-size: 30px;
+  font-weight: 700;
+}
+.releaseDesk h2 {
+  font-size: 20px;
+  font-weight: 650;
+  margin: 14px 0;
+}
+.releaseDesk nav {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.releaseDesk nav a,
+.releaseDesk button,
+.releaseDesk select {
+  display: inline-block;
+  background: #0f665e;
+  color: white;
+  padding: 11px 15px;
+  border-radius: 9px;
+  max-width: 100%;
+}
+.releaseDesk p,
+.releaseDesk li {
+  margin: 10px 0;
+  line-height: 1.55;
+}
+.releaseDesk ol {
+  list-style: decimal;
+  padding-left: 20px;
+}
+.releaseDesk .metricScroll {
+  overflow: auto;
+}
+.releaseDesk table {
+  width: 100%;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.releaseDesk th,
+.releaseDesk td {
+  padding: 10px;
+  border-bottom: 1px solid #d7e5e2;
+}
+.releaseDesk section a {
+  text-decoration: underline;
+}

@@ -8,4 +8,5 @@
 !configs/**
 !requirements.txt
 !requirements-media.txt
+!requirements-plans.txt
 **/__pycache__/

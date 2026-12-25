@@ -1,6 +1,6 @@
 # Camera review and person search — incremental implementation plan
 
-**Status** ? Steps 01 through 03 are implemented on main. See the [design review](../design/step_01_review.md) and the [camera grid guide](../guides/camera_grid.md). The [independent training work](10_parallel_ui_and_clipreid.md) can continue throughout.
+**Status** Steps 01 through 14 are implemented. Step 15 automated rehearsal and rollback passed. Independent walkthroughs and promotion remain pending. See the [release record and product review](../guides/milestone_e.md). See the [design review](../design/step_01_review.md), [camera grid guide](../guides/camera_grid.md), [semantic search validation](../guides/semantic_search.md), [person story guide](../guides/person_story.md), [camera graph guide](../guides/camera_graph.md), [manual calibration guide](../guides/map_revisions.md), [match review and calibration results](../guides/match_review.md) and [Person Map guide](../guides/person_map.md). The [independent training work](10_parallel_ui_and_clipreid.md) can continue throughout.
 
 ## Target user experience
 
@@ -85,24 +85,28 @@ Treat each numbered increment as a separate reviewable change. Split API and UI 
 
 #### 07. Build a person-level gallery and image search
 
-- [ ] Aggregate candidate tracks by run and predicted identity. Pick a query-relevant, clear, sufficiently large, minimally occluded representative crop. Show camera count, sighting count, best score and first/last times. Implement person-number lookup and camera/time filters.
-- [ ] Support Ctrl+V, drag-and-drop and file selection. Read clipboard images only on user paste. Detect people, allow choosing among boxes or adjusting a crop, and handle zero detections. Discard temporary queries after use by default.
-- [ ] Encode with the run's matching encoder and preprocessing in the worker. Search the compatible index. Handle unavailable checkpoints and avoid mixing model versions. Permit same-camera results for external images where appropriate.
+- [x] Aggregate candidate tracks by run and predicted identity. Pick a query-relevant, clear, sufficiently large, minimally occluded representative crop. Show camera count, sighting count, best score and first/last times. Implement person-number lookup and camera/time filters.
+- [x] Support Ctrl+V, drag-and-drop and file selection. Read clipboard images only on user paste. Detect people, allow choosing among boxes or adjusting a crop, and handle zero detections. Discard temporary queries after use by default.
+- [x] Encode with the run's matching encoder and preprocessing in the worker. Search the compatible index. Handle unavailable checkpoints and avoid mixing model versions. Permit same-camera results for external images where appropriate.
 - **Pass when** a multi-person screenshot lets the user select one subject, repeated detections yield one card per group, and a weak or absent match produces a clear no-match state with optional lower-ranked results.
+
+[Image search guide](../guides/image_search.md). Synthetic acceptance passed with mocked browser responses and separate local detector and encoder checks. A live Chrome check on SCOUT validation footage ranked the expected recorded group first and grouped two camera sightings. A blank image returned no confident match but scored just below the cutoff. Broader validation and cutoff calibration remain open.
 
 #### 08. Add natural-language search
 
-- [ ] Add a separate frozen CLIP text and image retrieval index with matching preprocessing, projection and normalization. Keep it versioned independently of the 1,280-dimensional Re-ID index. Stage 1 identity prompts do not implement free-text search.
-- [ ] Support descriptions such as “person wearing a red shirt” and “person carrying a black backpack”. Aggregate image scores into ranked person cards. Support text plus a selected image using separately validated score fusion. Preserve filters and query context.
-- [ ] Search broadly for an unanchored prompt. Apply topology when a time and camera anchor or selected sighting exists. Keep an appearance fallback for sparse routes.
+- [x] Add a separate frozen CLIP text and image retrieval index with matching preprocessing, projection and normalization. Keep it versioned independently of the 1,280-dimensional Re-ID index. Stage 1 identity prompts do not implement free-text search.
+- [x] Support descriptions such as “person wearing a red shirt” and “person carrying a black backpack”. Aggregate image scores into ranked person cards. Support text plus a selected image using separately validated score fusion. Preserve filters and query context.
+- [x] Search broadly for an unanchored prompt. Apply topology when a time and camera anchor or selected sighting exists. Keep an appearance fallback for sparse routes.
 - **Pass when** a held-out validation query list covers colours, accessories, similar outfits and absent attributes. Record top-k relevance and false matches separately for text, image and combined queries. Document unsupported descriptions.
 
 #### 09. Build the complete story and lock interaction
 
-- [ ] Show a representative image, first and last appearance, unique camera count and ordered visits. Default to one card per continuous sighting. Add paginated **All detections** from recorded observations, with on-demand frames beyond the saved representative crops.
-- [ ] Hover, focus or tap to show the highlighted original frame and a short clip. Click to seek the corresponding camera. Provide timestamps, detector score, appearance similarity, association evidence and uncertain alternatives. Mark missing media.
-- [ ] Keep a locked person's highlight across cameras, timeline and map. Provide Unlock. Clear or explicitly remap the lock on run or session change. Locking never changes an assignment.
+- [x] Show a representative image, first and last appearance, unique camera count and ordered visits. Default to one card per continuous sighting. Add paginated **All detections** from recorded observations, with on-demand frames beyond the saved representative crops.
+- [x] Hover, focus or tap to show the highlighted original frame and a short clip. Click to seek the corresponding camera. Provide timestamps, detector score, appearance similarity, association evidence and uncertain alternatives. Mark missing media.
+- [x] Keep a locked person's highlight across cameras, timeline and map. Provide Unlock. Clear or explicitly remap the lock on run or session change. Locking never changes an assignment.
 - **Pass when** repeated visits to one camera remain distinct, multiple simultaneous views work, Back preserves the search and a locked identity cannot leak into another session.
+
+[Story and lock validation](../guides/person_story.md) passed on saved SCOUT samples and synthetic continuous video. The full original SCOUT recording was unavailable for this check.
 
 **Demo C** — Paste a screenshot or enter a description, choose a representative card, lock the person and inspect every available recorded appearance.
 
@@ -110,29 +114,29 @@ Treat each numbered increment as a separate reviewable change. Split API and UI 
 
 #### 10. Generate an evidence-based camera graph
 
-- [ ] After initial tracking and appearance indexing, estimate directed links from reliable, independent cross-camera observations. Compute transition counts, time distributions, entry/exit evidence, overlapping visibility and uncertainty. Version the graph alongside the source run. Preserve the calibrated SCOUT path.
-- [ ] Explicitly support estimated, manual, calibrated and unknown graph versions in the worker, association verifier and ingestion checks. Keep a valid one-camera or insufficient-evidence state. Learn priors from separate development data for formal evaluation to avoid scoring on evidence used to build the graph.
-- [ ] Use speed constraints only when distance and calibration support them. Label estimated connectivity separately from physical floor positions. Display counts, travel-time ranges and evidence on hover.
+- [x] After initial tracking and appearance indexing, estimate directed links from reliable, independent cross-camera observations. Compute transition counts, time distributions, entry/exit evidence, overlapping visibility and uncertainty. Version the graph alongside the source run. Preserve the calibrated SCOUT path.
+- [x] Explicitly support estimated, manual, calibrated and unknown graph versions in the worker, association verifier and ingestion checks. Keep a valid one-camera or insufficient-evidence state. Learn priors from separate development data for formal evaluation to avoid scoring on evidence used to build the graph.
+- [x] Use speed constraints only when distance and calibration support them. Label estimated connectivity separately from physical floor positions. Display counts, travel-time ranges and evidence on hover.
 - **Pass when** processing creates a graph or an explained insufficient-evidence result. A synthetic known route, overlapping pair and disconnected camera produce the expected outcomes.
 
 #### 11. Add manual calibration and floor plans
 
-- [ ] Support drag-to-position camera nodes, directional links, overlap, blocked paths, distances, scale, speed assumptions and minimum/maximum travel times. Separate visual node movement from changes to scoring.
-- [ ] Start with PNG/JPEG floor plans. Add PDF and SVG through bounded, isolated rasterization before accepting them. Let users position cameras, calibrate scale, preview differences, save an immutable revision and revert.
-- [ ] Offer explicit reassociation using saved tracks and descriptors. Preserve the previous graph and results. Use a separate graph-change operation because encoder comparison currently requires an unchanged graph.
+- [x] Support drag-to-position camera nodes, directional links, overlap, blocked paths, distances, scale, speed assumptions and minimum/maximum travel times. Separate visual node movement from changes to scoring.
+- [x] Start with PNG/JPEG floor plans. Add PDF and SVG through bounded, isolated rasterization before accepting them. Let users position cameras, calibrate scale, preview differences, save an immutable revision and revert.
+- [x] Offer explicit reassociation using saved tracks and descriptors. Preserve the previous graph and results. Use a separate graph-change operation because encoder comparison currently requires an unchanged graph.
 - **Pass when** a layout-only edit leaves scores unchanged, a route edit creates a new reviewable result and rollback reproduces the original view.
 
 #### 12. Calibrate identity decisions and map-aware search
 
-- [ ] Compare appearance-only and topology-aware rankings on identical candidates. Show timing, score contributions, rejection reasons and unknown-route fallbacks. Measure search latency and lost positives before using graph-based pruning.
-- [ ] Use disjoint development examples to calibrate association probabilities and evaluate the proposed 85% review and 90% automatic-link thresholds. Measure false merges, missed links, precision, recall and calibration error. Keep raw similarity and qualitative bands until percentages are supported. Never treat cosine 0.90 as 90% accuracy.
-- [ ] Enforce time, overlap and group conflict checks before assigning a common Person number. Keep uncertain links separate. If manual merge/split is enabled, record reversible reviewer edits in a separate layer excluded from research scoring.
+- [x] Compare appearance-only and topology-aware rankings on identical candidates. Show timing, score contributions, rejection reasons and unknown-route fallbacks. Measure search latency and lost positives before using graph-based pruning.
+- [x] Use disjoint development examples to calibrate association probabilities and evaluate the proposed 85% review and 90% automatic-link thresholds. Measure false merges, missed links, precision, recall and calibration error. Keep raw similarity and qualitative bands until percentages are supported. Never treat cosine 0.90 as 90% accuracy.
+- [x] Enforce time, overlap and group conflict checks before assigning a common Person number. Keep uncertain links separate. If manual merge/split is enabled, record reversible reviewer edits in a separate layer excluded from research scoring.
 - **Pass when** two similar outfits on incompatible routes remain distinct, unsupported confidence displays as unavailable, and all decisions can be traced to their evidence. Record threshold choices and limitations.
 
 #### 13. Build Person Map and journey playback
 
-- [ ] Highlight the locked person's ordered visits on the general graph or floor plan. Distinguish observed sightings, inferred connections, uncertainties, missing coverage and repeat visits. Do not draw a precise unseen walking path.
-- [ ] Hover or focus a node for all visits to that camera, crops, times and video. Inspect edges for observed gaps, expected timing and association confidence. Clicking a visit seeks its source. Journey playback advances clips and graph highlights together.
+- [x] Highlight the locked person's ordered visits on the general graph or floor plan. Distinguish observed sightings, inferred connections, uncertainties, missing coverage and repeat visits. Do not draw a precise unseen walking path.
+- [x] Hover or focus a node for all visits to that camera, crops, times and video. Inspect edges for observed gaps, expected timing and association confidence. Clicking a visit seeks its source. Journey playback advances clips and graph highlights together.
 - **Pass when** the map, timeline and sightings grid agree on a route including a return visit, a gap and an uncertain transition.
 
 **Demo D** — Generate a camera map, review or correct its configuration, then follow a locked person's predicted route with evidence.
@@ -141,14 +145,14 @@ Treat each numbered increment as a separate reviewable change. Split API and UI 
 
 #### 14. Export investigation results
 
-- [ ] Deliver a printable PDF and PNG path map plus CSV and JSON sighting data. Include person alias, camera names, ordered visits, timestamps, time basis, transition evidence, score meanings, uncertainty, graph and model versions. Offer an optional MP4 journey montage where media permissions allow.
-- [ ] Default to a metadata-only report. Preview image inclusion, mark inferred routes, limit access and expire generated files. Keep SCOUT media within approved academic and closed demonstration use.
+- [x] Deliver a printable PDF and PNG path map plus CSV and JSON sighting data. Include person alias, camera names, ordered visits, timestamps, time basis, transition evidence, score meanings, uncertainty, graph and model versions. Offer an optional MP4 journey montage where media permissions allow.
+- [x] Default to a metadata-only report. Preview image inclusion, mark inferred routes, limit access and expire generated files. Keep SCOUT media within approved academic and closed demonstration use.
 - **Pass when** exported paths and scores agree with the UI, including uncertain links and missing times. Verify image-free export, canceled export and a one-camera journey.
 
 #### 15. Release rehearsal and fallback
 
-- [ ] Retain score comparisons, model version, performance, original predictions, faculty reference reveal and offline fallback. Rehearse both the frozen and registered candidate model when available. Delivery of the redesigned UI does not depend on training.
-- [ ] Run API and migration tests, browser flows, keyboard and touch checks, failure recovery and a clean Docker startup. Measure startup, search and playback on the presentation machine. Record the tested revision, session, run, reviewers and outstanding issues.
+- [x] Retain score comparisons, model version, performance, original predictions, faculty reference reveal and offline fallback. Rehearse both the frozen and registered candidate model when available. Delivery of the redesigned UI does not depend on training.
+- [x] Run API and migration tests, browser flows, keyboard and touch checks, failure recovery and a clean Docker startup. Measure startup, search and playback on the presentation machine. Record the tested revision, session, run, reviewers and outstanding issues.
 - [ ] Have both members independently complete upload, playback, text and paste search, lock, map inspection and export. Validate rollback to the original frontend with the existing data intact. Promote the new frontend only after sign-off.
 - **Pass when** a reviewer completes the walkthrough without editing code, correcting predictions or accessing sealed examples.
 

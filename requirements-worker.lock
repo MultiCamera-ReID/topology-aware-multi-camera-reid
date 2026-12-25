@@ -131,3 +131,6 @@ ultralytics-thop==2.2.6
     # via ultralytics
 urllib3==2.8.1
     # via requests
+ftfy==6.3.1
+regex==2026.12.19
+wcwidth==0.9.6

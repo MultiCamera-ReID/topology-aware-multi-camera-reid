@@ -47,10 +47,13 @@ class Registration(Body):
     start: int = Field(ge=0)
     end: int = Field(gt=0)
     encoder_id: str | None = Field(None, pattern="^[a-f0-9]{64}$")
+    graph_id: str | None = Field(None, pattern="^[a-f0-9]{64}$")
     parent_id: str | None = None
 
     @model_validator(mode="after")
     def valid(self) -> Self:
+        if self.graph_id and self.mode != "video":
+            raise ValueError("Only video recordings accept custom graphs")
         if self.parent_id is not None:
             if str(UUID(self.parent_id)) != self.parent_id or not self.encoder_id:
                 raise ValueError("Re-encoding requires a parent UUID and encoder ID")

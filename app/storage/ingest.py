@@ -15,6 +15,7 @@ from app.pipeline.verify import lines, verify
 from app.reid.registry import fingerprint, resolve
 from app.storage import schema_v1 as db
 from app.topology.geometry import digest
+from app.topology.versions import CALIBRATED, MANUAL, check_run, decode, version
 
 
 def read(path):
@@ -96,6 +97,15 @@ def ingest(session, job):
             raise ValueError("Comparison inputs changed")
     audit = read(folder / "verification.json")
     graph = read(graph_path)
+    topology = decode(graph)
+    check_run(topology, manifest, checked["hashes"], formal=stats.get("formal", False))
+    if not req.get("graph_id") and (
+        version(topology) in (CALIBRATED, MANUAL)
+        or topology.graph.get("purpose") == "development"
+    ):
+        raise ValueError("External graph must be pinned at registration")
+    if req.get("graph_id") and req["graph_id"] != stats["graph"]:
+        raise ValueError("Pinned graph mismatch")
     if (
         checked["hashes"] != stats["inputs"]
         or stats["graph_sha256"] != digest(graph_path)

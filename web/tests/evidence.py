@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 def check(page):
@@ -43,6 +43,19 @@ def check(page):
     panel = page.get_by_role("dialog", name="Person evidence")
     panel.get_by_text("Person 237", exact=True).first.wait_for()
     page.wait_for_function("document.querySelectorAll('.ranks li').length===20")
+    review = panel.locator(".pairReview")
+    expect(review.locator(".pairRow")).to_have_count(10)
+    expect(review).to_contain_text("Identity confidence unavailable")
+    first = review.locator(".pairRow").first
+    expect(first).to_contain_text("Topology #1 ")
+    first.locator("summary").click()
+    expect(first).to_contain_text("Raw cosine")
+    expect(first).to_contain_text("Adjacency")
+    expect(first).to_contain_text("Original decision")
+    review.get_by_label("Sort candidates").select_option("appearance")
+    expect(first).to_contain_text("Appearance #1 ")
+    review.get_by_text("Next candidates").click()
+    expect(first).to_contain_text("Appearance #11 ")
     page.wait_for_function(
         """Array.from(document.querySelectorAll('.crops img'))
         .filter(i=>i.naturalWidth).length===12"""
@@ -53,6 +66,7 @@ def check(page):
         text = visits.nth(i).inner_text()
         assert f"Camera {visit['camera']:02d}" in text
         assert f"{visit['start']:.3f}" in text
+    panel.get_by_text("Original top ten rankings").click()
     for i, mode in enumerate(("appearance", "combined")):
         for j, item in enumerate(baseline["ranking"][mode]):
             result = panel.locator(".ranks section").nth(i).locator("li").nth(j)

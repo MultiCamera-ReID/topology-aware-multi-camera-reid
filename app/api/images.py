@@ -1,0 +1,141 @@
+"""Ephemeral handoff to the trusted loopback worker. One API process."""
+
+import asyncio
+from base64 import b64encode
+from collections import defaultdict
+from typing import Literal
+from uuid import UUID, uuid4
+
+import numpy as np
+from fastapi import APIRouter, HTTPException, Request
+from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
+
+from app.api.contracts import Search
+from app.api.runs import SessionDep, fetch, history
+from app.storage import schema_v1 as db
+
+router = APIRouter(prefix="/v1")
+pending = {}
+
+
+@router.post("/image-worker/poll")
+async def poll():
+    return claim(False)
+
+
+@router.post("/semantic-worker/poll")
+async def semantic_poll():
+    return claim(True)
+
+
+def claim(semantic):
+    for token, (job, future) in pending.items():
+        if job and (job["action"] == "text") == semantic and not future.done():
+            pending[token] = (None, future)
+            return dict(token=token, **job)
+
+
+@router.post("/image-worker/{token}")
+async def finish(token: UUID, result: dict):
+    job, future = pending.get(token, (None, None))
+    if future and not job and not future.done():
+        future.set_result(result)
+
+
+async def infer(image, model_id, action):
+    worker = "Text" if action == "text" else "Image"
+    if len(pending) >= 3:
+        raise HTTPException(429, f"{worker} worker busy. Try again shortly.")
+    token = uuid4()
+    future = asyncio.get_running_loop().create_future()
+    pending[token] = (
+        dict(image=b64encode(image).decode(), model_id=model_id, action=action),
+        future,
+    )
+    try:
+        result = await asyncio.wait_for(future, 120)
+    except TimeoutError as exc:
+        raise HTTPException(
+            503, f"{worker} worker timed out. Check Start Cameras."
+        ) from exc
+    finally:
+        pending.pop(token, None)
+    if result.get("error"):
+        raise HTTPException(503, result["error"])
+    if result.get("model_id") != model_id:
+        raise HTTPException(409, "Incompatible model")
+    return result
+
+
+def scores(session, rid, model_id, vector):
+    query = Search(model_id=model_id, vector=vector)
+    v = db.vectors.c
+    distance = v.embedding.cosine_distance(vector / np.linalg.norm(query.vector))
+    rows = session.execute(
+        select(v.track, 1 - distance).where(
+            v.run_id == str(rid), v.model_id == model_id
+        )
+    )
+    return dict(rows.all())
+
+
+@router.post("/runs/{rid}/image/{action}")
+async def image_query(
+    rid: UUID,
+    action: Literal["detect", "search"],
+    request: Request,
+    session: SessionDep,
+):
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > 8 * 1024**2:
+            raise HTTPException(413, "Choose an image under 8 MiB.")
+        data.extend(chunk)
+    if not data:
+        raise HTTPException(422, "Empty image")
+    row = await run_in_threadpool(fetch, session, rid, completed=True)
+    await run_in_threadpool(session.close)
+    if not row.model_id:
+        raise HTTPException(409, "Recording has no encoder")
+    result = await infer(data, row.model_id, action)
+    if action == "detect":
+        return result["boxes"]
+    return await run_in_threadpool(scores, session, rid, row.model_id, result["vector"])
+
+
+def unobstructed(box, others):
+    """Conservative visibility estimate from overlapping person detections."""
+    x, y, right, bottom = box
+    area = (right - x) * (bottom - y)
+    overlap = sum(
+        max(0, min(right, r) - max(x, lft)) * max(0, min(bottom, b) - max(y, top))
+        for lft, top, r, b in others
+    )
+    return max(0, 1 - overlap / area) if area > 0 else 0
+
+
+@router.get("/runs/{rid}/gallery/{identity}")
+def gallery(rid: UUID, identity: str, session: SessionDep):
+    crops = history(rid, identity, session).crops
+    if not crops:
+        return {"crops": []}
+    t, o = db.tracks.c, db.observations.c
+    query = (
+        select(t.camera, o.frame, o.track, o.payload["detection"]["box"])
+        .select_from(db.observations.join(db.tracks))
+        .where(o.run_id == str(rid), o.frame.in_({c["frame"] for c in crops}))
+    )
+    cameras = {}
+    frames = defaultdict(dict)
+    for camera, frame, track, box in session.execute(query):
+        cameras[track] = camera
+        frames[camera, frame][track] = box
+    for crop in crops:
+        key = crop["key"]
+        boxes = frames[cameras.get(key), crop["frame"]]
+        if "box" in crop:
+            crop["visibility"] = unobstructed(
+                crop["box"], (box for k, box in boxes.items() if k != key)
+            )
+    return {"crops": crops}

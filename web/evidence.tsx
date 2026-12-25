@@ -1,3 +1,4 @@
+import { MatchReview } from "./match-review";
 import { useState, useEffect, useRef } from "react";
 import {
   ArrowLeft,
@@ -8,6 +9,8 @@ import {
   ChevronRight,
 } from "lucide-react";
 import "./evidence.css";
+import { LockAction, useLock } from "./person-lock";
+import { Story } from "./story";
 
 export type Observation = {
   track: string;
@@ -21,15 +24,31 @@ export type Observation = {
   detection: { box: number[]; confidence: number };
 };
 export type Directory = Record<string, { number: number; camera: number }>;
-type Visit = {
+export type Visit = {
+  alternatives?: {
+    other: string;
+    score: number | null;
+    action: string;
+    reason: string;
+  }[];
   key: string;
   camera: number;
   start: number | null;
   end: number | null;
   status: string;
 };
-type Crop = { key: string; frame: number; timestamp_us: number };
-type Journey = { identity: string; timeline: Visit[]; crops: Crop[] };
+type Crop = {
+  key: string;
+  frame: number;
+  timestamp_us: number;
+  quality?: number;
+};
+export type Journey = {
+  identity: string;
+  timeline: Visit[];
+  crops: Crop[];
+  links?: (Decision & { cosine?: number })[];
+};
 type Decision = {
   a: string;
   b: string;
@@ -85,6 +104,7 @@ export function usePeople(
   live?: { data: Observation[]; failed: boolean; retry: () => void },
 ) {
   const directory = useData<Directory>(run + "/people");
+  const locked = useLock(run);
   const sampled = useData<Observation[]>(
     live || frame === undefined ? "" : run + "/frame/" + frame,
   );
@@ -125,6 +145,7 @@ export function usePeople(
     return () => window.removeEventListener("popstate", pop);
   }, [run, frame]);
   return {
+    locked,
     enabled,
     toggle,
     people,
@@ -163,14 +184,16 @@ export function Boxes({ model, cam }: { model: Model; cam: number }) {
     .map((r) => {
       const [x, y, right, bottom] = r.detection.box;
       const n = model.people[r.track].number;
-      const current =
-        model.selected !== undefined &&
-        model.people[model.selected]?.number === n;
+      const pinned = model.locked?.identity === r.identity;
+      const current = model.locked
+        ? pinned
+        : model.selected !== undefined &&
+          model.people[model.selected]?.number === n;
       return (
         <button
           key={r.track}
           type="button"
-          className="box"
+          className={pinned ? "box pinned" : "box"}
           tabIndex={-1}
           aria-label={"Inspect Person " + n + " in " + camera(cam)}
           aria-pressed={current}
@@ -328,12 +351,14 @@ export function Evidence({
   row,
   people,
   close,
+  anchor,
 }: {
   run: string;
   row: Pick<Observation, "track" | "identity" | "camera" | "exclusion"> &
     Partial<Pick<Observation, "frame" | "detection">>;
   people: Directory;
   close: () => void;
+  anchor?: (camera: number, seconds: number) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const track = encodeURIComponent(row.track);
@@ -341,6 +366,7 @@ export function Evidence({
     run + "/identities/" + encodeURIComponent(row.identity),
   );
   const ranks = useData<Ranking>(run + "/ranking?track=" + track);
+
   const [page, go] = useState(0);
   const decisions = useData<Decision[]>(
     run + "/decisions?track=" + track + "&limit=11&offset=" + page * 10,
@@ -366,7 +392,11 @@ export function Evidence({
           <ArrowLeft />
           {row.detection ? "Back to cameras" : "Back to results"}
         </button>
-        <small>Recorded predictions</small>
+        <LockAction
+          run={run}
+          identity={row.identity}
+          number={people[row.track].number}
+        />
       </div>
       <div className="ebody">
         <h2>Person {people[row.track].number}</h2>
@@ -383,62 +413,75 @@ export function Evidence({
         ) : !journey ? (
           <p>Loading sightings…</p>
         ) : (
-          <div className="visits">
-            {journey.timeline.map((v) => {
-              const crops = journey.crops.filter((c) => c.key === v.key);
-              return (
-                <section
-                  key={v.key}
-                  className={v.key === row.track ? "origin" : ""}
-                >
-                  <b>
-                    <Camera />
-                    {camera(v.camera)}
-                    {v.key === row.track ? " · Selected" : ""}
-                  </b>
-                  <small>
-                    {stamp(v.start)} – {stamp(v.end)}
-                  </small>
-                  <div className="crops">
-                    {crops.length ? (
-                      crops.map((c) => (
-                        <Photo key={c.frame} run={run} crop={c} />
-                      ))
-                    ) : (
-                      <small>No saved crops</small>
-                    )}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
+          <Story run={run} journey={journey} initial={row} people={people}>
+            {(select, target) => (
+              <div className="visits">
+                {journey.timeline.map((v) => {
+                  const crops = journey.crops.filter((c) => c.key === v.key);
+                  const preview = () =>
+                    select({ track: v.key, frame: crops[0]?.frame });
+                  return (
+                    <section
+                      key={v.key}
+                      className={v.key === target.track ? "origin" : ""}
+                      onMouseEnter={preview}
+                      onFocus={(e) => {
+                        if (e.target === e.currentTarget) preview();
+                      }}
+                      tabIndex={0}
+                    >
+                      <b>
+                        <Camera />
+                        {camera(v.camera)}
+                        {v.key === target.track ? " · Selected" : ""}
+                      </b>
+                      <small>
+                        {stamp(v.start)} – {stamp(v.end)}
+                      </small>
+                      <button onClick={preview}>Preview sighting</button>
+                      {anchor && v.start != null && (
+                        <button
+                          className="pv-secondary"
+                          onClick={() => anchor(v.camera, v.start!)}
+                        >
+                          Use as search anchor
+                        </button>
+                      )}
+                      <div className="crops">
+                        {crops.length ? (
+                          crops.map((c) => (
+                            <button
+                              key={c.frame}
+                              onMouseEnter={() =>
+                                select({ track: v.key, frame: c.frame })
+                              }
+                              onFocus={() =>
+                                select({ track: v.key, frame: c.frame })
+                              }
+                              onClick={() =>
+                                select({ track: v.key, frame: c.frame })
+                              }
+                            >
+                              <Photo run={run} crop={c} />
+                            </button>
+                          ))
+                        ) : (
+                          <small>No saved crops</small>
+                        )}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+          </Story>
         )}
-        <h3>Match evidence</h3>
-        <p>
-          Scores describe similarity and association strength. They are not
-          probabilities.
-        </p>
-        {ranks.failed ? (
-          <button onClick={ranks.retry}>Rankings unavailable · Retry</button>
-        ) : ranks.data ? (
-          <div className="ranks">
-            {(["appearance", "combined"] as const).map((mode) => (
-              <section key={mode}>
-                <h4>
-                  {mode === "appearance" ? "Appearance only" : "Topology aware"}
-                </h4>
-                <Results
-                  items={ranks.data![mode]}
-                  mode={mode}
-                  people={people}
-                  track={row.track}
-                />
-              </section>
-            ))}
-          </div>
-        ) : (
-          <p>Loading rankings…</p>
-        )}
+        <MatchReview
+          key={row.track}
+          run={run}
+          track={row.track}
+          people={people}
+        />
         <details>
           <summary>All recorded decisions</summary>
           {decisions.failed ? (
@@ -467,6 +510,32 @@ export function Evidence({
             </>
           ) : (
             <p>Loading decisions…</p>
+          )}
+        </details>
+        <details>
+          <summary>Original top ten rankings</summary>
+          {ranks.failed ? (
+            <button onClick={ranks.retry}>Retry archived rankings</button>
+          ) : (
+            ranks.data && (
+              <div className="ranks">
+                {(["appearance", "combined"] as const).map((mode) => (
+                  <section key={mode}>
+                    <h4>
+                      {mode === "appearance"
+                        ? "Appearance only"
+                        : "Topology aware"}
+                    </h4>
+                    <Results
+                      items={ranks.data![mode]}
+                      mode={mode}
+                      people={people}
+                      track={row.track}
+                    />
+                  </section>
+                ))}
+              </div>
+            )
           )}
         </details>
         <details>

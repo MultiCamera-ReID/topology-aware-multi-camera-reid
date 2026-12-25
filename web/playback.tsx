@@ -19,6 +19,7 @@ import {
 } from "./evidence";
 import type { Run } from "./src";
 import "./playback.css";
+import { LockedBar } from "./person-lock";
 
 type Point = [number, number];
 type Camera = {
@@ -123,14 +124,26 @@ function Player({
   first: number;
   end: number;
 }) {
-  const [time, seek] = useState(first);
+  const params = new URLSearchParams(location.search);
+  const requested =
+    params.get("run") === run.id && params.has("camera")
+      ? cameras.find((c) => c.camera === Number(params.get("camera")))
+      : undefined;
+  const [time, seek] = useState(() => {
+    if (!requested) return first;
+    const frame = params.has("frame")
+      ? requested.timeline?.find((p) => p[0] === Number(params.get("frame")))
+      : undefined;
+    const at = frame?.[1] ?? Number(params.get("at"));
+    return Number.isFinite(at) ? Math.max(first, Math.min(at, end)) : first;
+  });
   const [playing, play] = useState(false);
   const [rate, speed] = useState(1);
   const [size, resize] = useState(
     [1, 2, 4, 8].find((n) => n >= cameras.length)!,
   );
   const [page, turn] = useState(0);
-  const [focus, expand] = useState<Camera>();
+  const [focus, expand] = useState<Camera | undefined>(requested);
   const [windows, cache] = useState<Record<number, Slice>>({});
   const [attempt, retry] = useState(0);
   const root = useRef<HTMLElement>(null);
@@ -204,6 +217,14 @@ function Player({
   const layouts = [1, 2, 4, 8].filter((x) => x / 2 < cameras.length);
   return (
     <section className="playback" ref={root}>
+      <LockedBar
+        run={run.id}
+        now={time / 1e6}
+        select={(v) => {
+          expand(cameras.find((c) => c.camera === v.camera));
+          if (v.start != null) jump(v.start * 1e6);
+        }}
+      />
       <div className="playtools">
         {focus ? (
           <button onClick={() => expand(undefined)}>Back to grid</button>

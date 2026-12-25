@@ -91,9 +91,18 @@ def register_job(request, session, key, recording=None):
     for source in payload["sources"]:
         if source["frames"] is None:
             del source["frames"], source["sha256"]
-    for field in ("encoder_id", "parent_id"):
+    for field in ("encoder_id", "parent_id", "graph_id"):
         if payload[field] is None:
             del payload[field]
+    if request.graph_id:
+        from app.topology.versions import registered
+
+        try:
+            pinned = registered(request.graph_id)
+            if set(pinned) != {s.camera for s in request.sources}:
+                raise ValueError("Wrong cameras")
+        except (ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
+            raise HTTPException(422, "Unknown or incompatible video graph") from exc
     if request.encoder_id:
         try:
             registry.resolve(request.encoder_id)
@@ -103,6 +112,7 @@ def register_job(request, session, key, recording=None):
         parent = fetch(session, request.parent_id, completed=True)
         if (
             parent.payload.get("parent_id")
+            or request.graph_id != parent.payload.get("graph_id")
             or any(payload[k] != parent.payload[k] for k in ("sources", "start", "end"))
             or request.mode
             != ("video" if parent.payload["mode"] == "video" else "scout")
@@ -333,6 +343,58 @@ def history(rid: UUID, identity: str, session: SessionDep) -> History:
     if item is None:
         raise HTTPException(404, "Identity not found")
     return History(**item)
+
+
+def person_observations(run, identity):
+    t, o = db.tracks.c, db.observations.c
+    return (
+        select(t.key, t.camera, t.exclusion, o.payload)
+        .select_from(db.observations.join(db.tracks))
+        .where(o.run_id == run, t.identity == identity)
+    )
+
+
+def observation_rows(rows, identity):
+    return [
+        dict(track=k, camera=c, identity=identity, exclusion=e, **obs)
+        for k, c, e, obs in rows
+    ]
+
+
+@router.get("/runs/{rid}/identities/{identity}/detections")
+def detections(
+    rid: UUID, identity: str, session: SessionDep, offset: Offset = 0, limit: Limit = 24
+):
+    run = fetch(session, rid, completed=True)
+    o = db.observations.c
+    query = person_observations(run.id, identity).order_by(
+        o.timestamp_us.nulls_last(), o.frame, o.track
+    )
+    rows = session.execute(query.offset(offset).limit(limit + 1)).all()
+    return dict(items=observation_rows(rows[:limit], identity), more=len(rows) > limit)
+
+
+@router.get("/runs/{rid}/identities/{identity}/window")
+def sighting_window(
+    rid: UUID, identity: str, track: str, session: SessionDep, frame: int | None = None
+):
+    run = fetch(session, rid, completed=True)
+    o = db.observations.c
+    query = person_observations(run.id, identity).where(o.track == track)
+    target = query.order_by(o.frame)
+    if frame is not None:
+        target = target.where(o.frame == frame)
+    selected = session.execute(target.limit(1)).first()
+    if not selected:
+        raise HTTPException(404, "Detection unavailable")
+    frame = selected.payload["frame"]
+    before = session.execute(
+        query.where(o.frame < frame).order_by(o.frame.desc()).limit(60)
+    ).all()
+    after = session.execute(
+        query.where(o.frame >= frame).order_by(o.frame).limit(121)
+    ).all()
+    return dict(frame=frame, items=observation_rows(before[::-1] + after, identity))
 
 
 @router.get("/runs/{rid}/topology")

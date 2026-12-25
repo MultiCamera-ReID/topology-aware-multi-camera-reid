@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import "./preview.css";
 import { Detections } from "./detections";
+import { CameraGraph } from "./camera-graph";
+import { useRecording } from "./person-lock";
 
 const showResearchTools = false;
 const pages = showResearchTools
@@ -32,6 +34,13 @@ export const previewPage = pages.includes(location.pathname.slice(1))
 const run = new URLSearchParams(location.search).get("run");
 const query = run ? "?run=" + encodeURIComponent(run) : "";
 export function Navigation({ review }: { review: string }) {
+  const previewPage = location.pathname.slice(1);
+  const current = new URLSearchParams(location.search).get("run");
+  const target = review.slice(review.indexOf("?"));
+  const suffix =
+    target === "?run=" && current
+      ? "?run=" + encodeURIComponent(current)
+      : target;
   return (
     <header>
       <div className="wrap flex items-center justify-between gap-4 flex-wrap">
@@ -44,7 +53,7 @@ export function Navigation({ review }: { review: string }) {
         <nav className="flex gap-1">
           <a
             aria-current={!previewPage ? "page" : undefined}
-            href={previewPage ? "/" + query : location.search || "/"}
+            href={previewPage ? "/" + suffix : location.search || "/"}
           >
             <Cctv />
             Cameras
@@ -58,7 +67,13 @@ export function Navigation({ review }: { review: string }) {
           </a>
           <a
             aria-current={previewPage === "map" ? "page" : undefined}
-            href={"/map" + review.slice(review.indexOf("?"))}
+            href={
+              "/map" +
+              suffix +
+              (new URLSearchParams(location.search).get("demo") === "1"
+                ? "&demo=1"
+                : "")
+            }
           >
             <Network />
             Camera Map
@@ -870,6 +885,7 @@ export function Preview({ review }: { review: string }) {
   const live =
     search && new URLSearchParams(location.search).get("demo") !== "1";
   const map = previewPage === "map";
+  useRecording(run ?? undefined);
   const alias = "Person " + aliases[person];
   function go(next: Screen, target = person) {
     history.replaceState({ screen, person, locked }, "");
@@ -894,7 +910,12 @@ export function Preview({ review }: { review: string }) {
       lock(history.state?.locked ?? false);
     }
     function paste(e: ClipboardEvent) {
-      if (search && screen === "gallery" && e.clipboardData?.files.length) {
+      if (
+        !live &&
+        search &&
+        screen === "gallery" &&
+        e.clipboardData?.files.length
+      ) {
         e.preventDefault();
         notify("Image paste");
       }
@@ -928,7 +949,7 @@ export function Preview({ review }: { review: string }) {
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
-          notify("File upload");
+          if (!live) notify("File upload");
         }}
         onClick={(e) => {
           const button = (e.target as Element).closest<HTMLButtonElement>(
@@ -1001,7 +1022,9 @@ export function Preview({ review }: { review: string }) {
             )
           )}
         </div>
-        {live ? (
+        {map && new URLSearchParams(location.search).get("demo") !== "1" ? (
+          <CameraGraph requested={run} />
+        ) : live ? (
           <div className="pv-stack" style={{ marginTop: 24 }}>
             <Detections requested={run} />
           </div>

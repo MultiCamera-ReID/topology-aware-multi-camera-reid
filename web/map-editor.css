@@ -1,0 +1,113 @@
+.mapEdit fieldset {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.mapEdit .pv-panel,
+.mapEdit fieldset,
+.mapEdit label {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
+}
+.mapEdit label {
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.editBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+.editBar label {
+  flex: 1 1 110px;
+}
+.mapEdit :is(input:not([type="checkbox"]), select, button) {
+  font: inherit;
+  font-size: 14px;
+  padding: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  min-width: 0;
+  max-width: 100%;
+  color: #17324d;
+  background: white;
+}
+.mapEdit input:not([type="checkbox"]),
+.mapEdit select {
+  width: 100%;
+  box-sizing: border-box;
+}
+.mapEdit button:hover:enabled {
+  border-color: #0f766e;
+}
+.mapEdit button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.mapEdit button.mapPrimary {
+  background: #0f766e;
+  color: white;
+  font-weight: 600;
+}
+.planBoard {
+  position: relative;
+  margin: 18px;
+  background-color: #edf5f5;
+  background-image: radial-gradient(#bed6d6 1px, transparent 1px);
+  background-size: 16px 16px;
+  border: 1px solid #bcd3d5;
+}
+.planBoard img,
+.preview .planBoard svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.mapEdit button.mapPin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  background: #134e4a;
+  color: white;
+  font-weight: 700;
+  border: 2px solid white;
+  box-shadow: 0 2px 6px #17324d45;
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+.mapEdit .mapPin:active {
+  cursor: grabbing;
+}
+.mapEdit [role="alert"],
+.mapEdit [role="status"] {
+  color: #a64224;
+}
+.memberReview {
+  max-height: 360px;
+  overflow: auto;
+}
+.memberReview td,
+.memberReview th {
+  padding: 8px;
+  text-align: left;
+  font-size: 13px;
+  border-bottom: 1px solid #dde6eb;
+}
+.mapEdit .pv-panel {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mapEdit fieldset {
+  grid-template-columns: minmax(0, 1fr);
+}
