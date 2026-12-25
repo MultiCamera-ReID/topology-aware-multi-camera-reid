@@ -1,0 +1,40 @@
+# Project V2 milestone guide
+
+This index follows the delivery gates in the [V2 blueprint](V2_PROJECT_BLUEPRINT.md).
+Each milestone has an owner document and a practical completion check.
+
+| Milestone | Focus | Current state | Owner document |
+|---|---|---|---|
+| M0 | Audit V1 code, data, hardware, tests and research baseline | Complete | [M0 audit](M0_AUDIT.md) |
+| M1 | Add archive schema, coverage, retry safety and migration rehearsal | Complete. Fresh upgrade/downgrade, restored-data replay, idempotency, leases and V1 route parity verified. Real source mappings still require operator evidence during M3 onboarding. | [M1 plan](M1_IMPLEMENTATION_PLAN.md), [M1 rehearsal](M1_REHEARSAL.md) |
+| M2 | Register sites, locations, cameras, recorder channels and recordings | Complete. API, lifecycle validation, local registry UI and Nginx proxy verified against isolated integration fixtures. | [M2 registry guide](M2_REGISTRY.md) |
+| M3 | Discover recordings from folders and supported sources | Not started | [Blueprint, installation and connectors](V2_PROJECT_BLUEPRINT.md#2-installation-and-first-investigation) |
+| M4 | Configure, revise and verify camera topology | Not started | [Blueprint, topology-aware association](V2_PROJECT_BLUEPRINT.md#6-topology-aware-association) |
+| M5 | Schedule on-demand segments, share work and resume attempts | Partial primitives in M1. Search integration not started. | [Blueprint, indexing and recovery](V2_PROJECT_BLUEPRINT.md#5-indexing-and-recovery-contract) |
+| M6 | Parse prompts into a validated search request | Not started | [Blueprint, prompt contract](V2_PROJECT_BLUEPRINT.md#7-prompt-contract-and-capability-roadmap) |
+| M7 | Search indexed text, image, time and location scopes | V1 run-scoped search only | [Blueprint, proposed API and screens](V2_PROJECT_BLUEPRINT.md#8-proposed-api-and-screens) |
+| M8 | Measure topology-aware association against appearance baseline | V1 evaluation exists. V2 controlled evaluation not started. | [Blueprint, evaluation](V2_PROJECT_BLUEPRINT.md#11-evaluation-and-release-evidence) |
+| M9 | Add validated object, activity, event and statistics capabilities | Not started | [Blueprint, prompt contract](V2_PROJECT_BLUEPRINT.md#7-prompt-contract-and-capability-roadmap) |
+| M10 | Add conversational refinement and multilingual prompts | Not started | [Blueprint, prompt contract](V2_PROJECT_BLUEPRINT.md#7-prompt-contract-and-capability-roadmap) |
+| M11 | Measure CPU/GPU profiles, latency, memory and index scale | M0 has a short CPU smoke baseline | [M0 audit](M0_AUDIT.md#evidence-and-boundaries) |
+| M12 | Add optional continuous indexing | Not started | [Blueprint, processing manager](V2_PROJECT_BLUEPRINT.md#3-service-boundaries) |
+| M13 | Add cache limits, expiry, cleanup and capacity forecasts | Not started | [Blueprint, storage and operations](V2_PROJECT_BLUEPRINT.md#9-storage-retrieval-and-operations) |
+| M14 | Simulate recording sources and faults | Not started | [Blueprint, migration and delivery gates](V2_PROJECT_BLUEPRINT.md#10-migration-and-delivery-gates) |
+| M15 | Complete archive search, coverage, playback and administration UI | Registry UI in progress | [M2 registry guide](M2_REGISTRY.md) |
+| M16 | Package installation, permissions, offline operation and recovery | Not started | [Blueprint, installation](V2_PROJECT_BLUEPRINT.md#2-installation-and-first-investigation) |
+| M17 | Reproducible accuracy, reliability and resource evaluation | V1 evidence recorded. V2 evaluation not started. | [Blueprint, evaluation](V2_PROJECT_BLUEPRINT.md#11-evaluation-and-release-evidence) |
+
+## Recommended implementation order
+
+Complete and commit each milestone's acceptance evidence before depending on it
+from the next milestone. M3 can validate catalogue behaviour against manually
+registered M2 recordings. M4 stores topology revisions for registered cameras.
+M5 consumes the M3 catalogue and M4 scope. M6 and M7 then plan and execute a
+user's request against M5 coverage.
+
+## Current entry points
+
+- Read [the blueprint](V2_PROJECT_BLUEPRINT.md) for system decisions and data contracts.
+- Read [M0](M0_AUDIT.md) for measured V1 limitations and local evidence.
+- Read [M1](M1_IMPLEMENTATION_PLAN.md) and [its rehearsal](M1_REHEARSAL.md) for schema and migration constraints.
+- Read [M2](M2_REGISTRY.md) for registry use and testing against a disposable database.

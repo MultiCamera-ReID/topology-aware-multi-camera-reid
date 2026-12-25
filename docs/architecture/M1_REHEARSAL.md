@@ -1,4 +1,22 @@
-# M1 archive rehearsal, first pass
+# M1 archive rehearsal and completion evidence
+
+## Completion check
+
+M1 is complete. The isolated V1 restore and fresh database each reached Alembic
+head `0007_archive_features`; V1 read-only route responses and playback fixture
+bytes matched before and after the restore migration. The registry, coverage,
+lease-fencing and recording replay integration tests passed against
+`m1_fresh7914`; the synthetic eight-channel import replay passed against
+`m1_copy7914`. Those suites are deliberately split because the replay fixture
+asserts the restored database identity. The test transaction rolls synthetic
+rows back. No test wrote into the live V1 database.
+
+M1 completion covers the archive schema, five-minute segment catalogue,
+idempotent registration/import, partial coverage and stale-worker rejection.
+It does not claim all restored V1 crops are playable or safe to index. The
+legacy rows lacking confirmed per-building camera mapping, absolute clock and
+verified media remain legacy-only until an operator supplies that evidence in
+M3. The rehearsed DB clones and source backup are retained for repeatable work.
 
 Baseline 7914d3d on projectV2. The host had 9.72 GiB free on D at the start.
 The running scout7 database was at 0005_maps. A custom-format dump was restored

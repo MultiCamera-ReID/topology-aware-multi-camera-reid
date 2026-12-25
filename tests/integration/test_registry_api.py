@@ -44,10 +44,41 @@ def exercise(client, conn):
     site = create(root, name="Building", timezone="Asia/Kolkata")["id"]
     other = create(root, name="Annex", timezone="UTC")["id"]
     base = f"{root}/{site}"
+    assert (
+        client.put(base, json={"name": "Building Two", "timezone": "UTC"}).status_code
+        == 200
+    )
+    assert client.put(base, json={"timezone": "Bogus/Zone"}).status_code == 422
     floor = create(base + "/locations", name="Ground")
     room = create(base + "/locations", name="Hall", parent_id=floor["id"])
+    assert client.put(
+        base + "/locations/" + floor["id"],
+        json={"name": "Ground", "parent_id": room["id"]},
+    ).status_code == 422
     foreign = create(f"{root}/{other}/locations", name="Other")
-    source = create(base + "/sources")
+    source = create(
+        base + "/sources",
+        adapter="local-folder",
+        settings={"root": "/archive", "api_token": "redact"},
+    )
+    snapshot = client.get(base).json()
+    assert "secret_ref" not in source and "secret_ref" not in snapshot["sources"][0]
+    assert "api_token" not in str(client.get(base).json()["sources"])
+    changed = client.put(
+        base + "/sources/" + source["id"],
+        json={
+            "adapter": "recorder-api",
+            "secret_ref": "vault://pilot/key",
+            "settings": {"host": "nvr.local"},
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["secret_configured"] is True
+    assert "vault://" not in changed.text
+    source = changed.json()
+    assert client.put(
+        base + "/sources/" + source["id"], json={"secret_ref": None}
+    ).json()["secret_configured"] is False
     assert (
         client.post(
             base + "/cameras", json=dict(name="X", location_id=foreign["id"])

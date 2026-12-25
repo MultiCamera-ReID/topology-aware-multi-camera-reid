@@ -1,12 +1,13 @@
 """Site and camera administration for the local V2 archive."""
 
+import json
 from datetime import UTC
 from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException
-from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -29,6 +30,12 @@ class Name(BaseModel):
 
 class Site(Name):
     timezone: Label
+
+
+class SiteEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Label | None = None
+    timezone: Label | None = None
 
 
 class Location(Name):
@@ -60,6 +67,51 @@ class Recording(BaseModel):
 class EndAssignment(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ends_at: AwareDatetime
+
+
+class SourceEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    adapter: Label | None = None
+    secret_ref: Label | None = None
+    settings: dict | None = None
+
+
+class Source(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    adapter: Label = "manual"
+    secret_ref: Label | None = None
+    settings: dict = Field(default_factory=dict)
+
+
+def clean_settings(value):
+    if isinstance(value, dict):
+        return {
+            key: clean_settings(item)
+            for key, item in value.items()
+            if not any(word in key.lower() for word in ("password", "secret", "token"))
+        }
+    if isinstance(value, list):
+        return [clean_settings(item) for item in value]
+    return value
+
+
+@router.put("/{site}")
+def edit_site(site: UUID, body: SiteEdit, db: SessionDep):
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(422, "Provide a site field")
+    if "timezone" in changes:
+        try:
+            ZoneInfo(changes["timezone"])
+        except (ValueError, ZoneInfoNotFoundError) as error:
+            raise HTTPException(422, "Choose an IANA time zone") from error
+    require_site(db, site, lock=True)
+    return save(
+        db,
+        """UPDATE archive_sites SET name=coalesce(:name,name),
+        timezone=coalesce(:timezone,timezone) WHERE id=:site RETURNING *""",
+        dict(site=site, name=changes.get("name"), timezone=changes.get("timezone")),
+    )
 
 
 def require_site(db, site, *, lock=False):
@@ -115,14 +167,27 @@ def registry(site: UUID, db: SessionDep):
         "locations": """SELECT * FROM archive_locations
                         WHERE site_id=:site ORDER BY name,id""",
         "cameras": "SELECT * FROM archive_cameras WHERE site_id=:site ORDER BY name,id",
-        "sources": """SELECT id,adapter FROM archive_sources
+        "sources": """SELECT id,adapter,secret_ref,settings FROM archive_sources
                       WHERE site_id=:site ORDER BY id""",
         "bindings": """SELECT id,source_id,camera_id,channel,lower(active) AS starts_at,
                         upper(active) AS ends_at FROM archive_channel_bindings
                         WHERE site_id=:site ORDER BY channel,lower(active)""",
     }
     return {
-        key: db.execute(text(sql), dict(site=site)).mappings().all()
+        key: [
+            {
+                **{key: value for key, value in row.items() if key != "secret_ref"},
+                **(
+                    {
+                        "settings": clean_settings(row["settings"]),
+                        "secret_configured": row["secret_ref"] is not None,
+                    }
+                    if key == "sources"
+                    else {}
+                ),
+            }
+            for row in db.execute(text(sql), dict(site=site)).mappings().all()
+        ]
         for key, sql in queries.items()
     }
 
@@ -160,15 +225,57 @@ def edit_camera(site: UUID, camera: UUID, body: Camera, db: SessionDep):
     )
 
 
-@router.post("/{site}/sources", status_code=201)
-def manual_source(site: UUID, db: SessionDep):
+@router.put("/{site}/sources/{source}")
+def edit_source(site: UUID, source: UUID, body: SourceEdit, db: SessionDep):
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(422, "Provide a source field")
     require_site(db, site, lock=True)
-    return save(
+    result = save(
         db,
-        """INSERT INTO archive_sources(site_id,adapter) VALUES (:site,'manual')
-        RETURNING id,adapter""",
-        dict(site=site),
+        """UPDATE archive_sources SET adapter=coalesce(:adapter,adapter),
+        secret_ref=CASE WHEN :secret_set THEN :secret_ref ELSE secret_ref END,
+        settings=coalesce(CAST(:settings AS jsonb),settings)
+        WHERE site_id=:site AND id=:source RETURNING id,adapter,secret_ref,settings""",
+        dict(
+            site=site,
+            source=source,
+            adapter=changes.get("adapter"),
+            secret_ref=changes.get("secret_ref"),
+            secret_set="secret_ref" in changes,
+            settings=json.dumps(changes["settings"]) if "settings" in changes else None,
+        ),
     )
+    return {
+        "id": result["id"],
+        "adapter": result["adapter"],
+        "settings": clean_settings(result["settings"]),
+        "secret_configured": result["secret_ref"] is not None,
+    }
+
+
+@router.post("/{site}/sources", status_code=201)
+def manual_source(site: UUID, db: SessionDep, body: Source | None = None):
+    body = body or Source()
+    require_site(db, site, lock=True)
+    result = save(
+        db,
+        """INSERT INTO archive_sources(site_id,adapter,secret_ref,settings)
+        VALUES (:site,:adapter,:secret_ref,CAST(:settings AS jsonb))
+        RETURNING id,adapter,secret_ref,settings""",
+        dict(
+            site=site,
+            adapter=body.adapter,
+            secret_ref=body.secret_ref,
+            settings=json.dumps(body.settings),
+        ),
+    )
+    return {
+        "id": result["id"],
+        "adapter": result["adapter"],
+        "settings": clean_settings(result["settings"]),
+        "secret_configured": result["secret_ref"] is not None,
+    }
 
 
 @router.post("/{site}/cameras/{camera}/bindings", status_code=201)
@@ -188,13 +295,44 @@ def assign(site: UUID, camera: UUID, body: Binding, db: SessionDep):
 
 
 @router.put("/{site}/locations/{location}")
-def rename_location(site: UUID, location: UUID, body: Name, db: SessionDep):
+def rename_location(site: UUID, location: UUID, body: Location, db: SessionDep):
     require_site(db, site, lock=True)
+    row = db.execute(
+        text(
+            "SELECT parent_id FROM archive_locations "
+            "WHERE site_id=:site AND id=:location"
+        ),
+        dict(site=site, location=location),
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Unknown registry entry")
+    if body.parent_id == location:
+        raise HTTPException(422, "Location cannot parent itself")
+    if body.parent_id is not None:
+        valid_parent = db.scalar(
+            text(
+                """
+                WITH RECURSIVE descendants(id) AS (
+                    SELECT id FROM archive_locations
+                    WHERE site_id=:site AND id=:location
+                    UNION ALL
+                    SELECT child.id FROM archive_locations child
+                    JOIN descendants parent ON child.parent_id=parent.id
+                    WHERE child.site_id=:site
+                )
+                SELECT true FROM archive_locations WHERE site_id=:site
+                AND id=:parent AND id NOT IN (SELECT id FROM descendants)
+            """
+            ),
+            dict(site=site, location=location, parent=body.parent_id),
+        )
+        if not valid_parent:
+            raise HTTPException(422, "Choose a location outside this subtree")
     return save(
         db,
-        """UPDATE archive_locations SET name=:name
+        """UPDATE archive_locations SET name=:name,parent_id=:parent
         WHERE site_id=:site AND id=:location RETURNING *""",
-        dict(site=site, location=location, name=body.name),
+        dict(site=site, location=location, name=body.name, parent=body.parent_id),
     )
 
 

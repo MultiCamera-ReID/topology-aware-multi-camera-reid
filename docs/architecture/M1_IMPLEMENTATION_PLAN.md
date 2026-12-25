@@ -1,5 +1,12 @@
 # M1 | Persistent archive schema and migration rehearsal
 
+**Status: complete.** The schema, coverage and lease primitives, review ledger,
+dry-run importer, idempotent transfer path, restored-data rehearsal and V1 API
+parity checks are implemented. Detailed measured evidence is in
+[M1_REHEARSAL.md](M1_REHEARSAL.md). Production data is intentionally not promoted:
+operators must confirm per-building camera, clock and media provenance during
+M3 onboarding. This is a source evidence requirement, not an unfinished M1 task.
+
 [M0 evidence](M0_AUDIT.md) · [V2 requirements](V2_PROJECT_BLUEPRINT.md)
 
 **Exit condition:** a disposable copy of V1 upgrades safely, imports the same records twice with identical results, and represents 32 cameras, missing intervals and independently reusable feature stages. Keep the default UI and processing routes on V1. M2 owns camera administration, M3 discovery, M4 graph editing and M5 actual scheduling.
