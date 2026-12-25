@@ -1,0 +1,297 @@
+"""Site and camera administration for the local V2 archive."""
+
+from datetime import UTC
+from typing import Annotated
+from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from fastapi import APIRouter, HTTPException
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from app.api.runs import SessionDep
+from app.storage.archive import activate_revision, register_segments
+
+router = APIRouter(prefix="/v2/sites", tags=["Camera registry"])
+Label = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00-\x1f]+$"
+    ),
+]
+
+
+class Name(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Label
+
+
+class Site(Name):
+    timezone: Label
+
+
+class Location(Name):
+    parent_id: UUID | None = None
+
+
+class Camera(Name):
+    location_id: UUID | None = None
+
+
+class Binding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_id: UUID
+    channel: Label
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime | None = None
+
+
+class Recording(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    binding_id: UUID
+    external_key: Label
+    fingerprint: Annotated[str, StringConstraints(pattern="^[a-f0-9]{64}$")]
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+    clock_revision: Label
+
+
+class EndAssignment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ends_at: AwareDatetime
+
+
+def require_site(db, site, *, lock=False):
+    sql = "SELECT id FROM archive_sites WHERE id=:site"
+    if lock:
+        sql += " FOR UPDATE"
+    if db.scalar(text(sql), {"site": site}) is None:
+        raise HTTPException(404, "Unknown site")
+
+
+def save(db, statement, params):
+    try:
+        row = db.execute(text(statement), params).mappings().one_or_none()
+        if row is None:
+            raise HTTPException(404, "Unknown registry entry")
+        db.commit()
+        return dict(row)
+    except IntegrityError as error:
+        db.rollback()
+        if error.orig.sqlstate == "23P01":
+            raise HTTPException(
+                409, "Channel already assigned during this interval"
+            ) from error
+        raise HTTPException(422, "Invalid site or registry reference") from error
+
+
+@router.get("")
+def sites(db: SessionDep):
+    return (
+        db.execute(text("SELECT * FROM archive_sites ORDER BY name,id"))
+        .mappings()
+        .all()
+    )
+
+
+@router.post("", status_code=201)
+def create_site(body: Site, db: SessionDep):
+    try:
+        ZoneInfo(body.timezone)
+    except (ValueError, ZoneInfoNotFoundError) as error:
+        raise HTTPException(422, "Choose an IANA time zone") from error
+    return save(
+        db,
+        "INSERT INTO archive_sites(name,timezone) VALUES (:name,:timezone) RETURNING *",
+        body.model_dump(),
+    )
+
+
+@router.get("/{site}")
+def registry(site: UUID, db: SessionDep):
+    require_site(db, site)
+    queries = {
+        "locations": """SELECT * FROM archive_locations
+                        WHERE site_id=:site ORDER BY name,id""",
+        "cameras": "SELECT * FROM archive_cameras WHERE site_id=:site ORDER BY name,id",
+        "sources": """SELECT id,adapter FROM archive_sources
+                      WHERE site_id=:site ORDER BY id""",
+        "bindings": """SELECT id,source_id,camera_id,channel,lower(active) AS starts_at,
+                        upper(active) AS ends_at FROM archive_channel_bindings
+                        WHERE site_id=:site ORDER BY channel,lower(active)""",
+    }
+    return {
+        key: db.execute(text(sql), dict(site=site)).mappings().all()
+        for key, sql in queries.items()
+    }
+
+
+@router.post("/{site}/locations", status_code=201)
+def add_location(site: UUID, body: Location, db: SessionDep):
+    require_site(db, site, lock=True)
+    return save(
+        db,
+        """INSERT INTO archive_locations(site_id,name,parent_id)
+        VALUES (:site,:name,:parent_id) RETURNING *""",
+        dict(site=site, **body.model_dump()),
+    )
+
+
+@router.post("/{site}/cameras", status_code=201)
+def add_camera(site: UUID, body: Camera, db: SessionDep):
+    require_site(db, site, lock=True)
+    return save(
+        db,
+        """INSERT INTO archive_cameras(site_id,name,location_id)
+        VALUES (:site,:name,:location_id) RETURNING *""",
+        dict(site=site, **body.model_dump()),
+    )
+
+
+@router.put("/{site}/cameras/{camera}")
+def edit_camera(site: UUID, camera: UUID, body: Camera, db: SessionDep):
+    require_site(db, site, lock=True)
+    return save(
+        db,
+        """UPDATE archive_cameras SET name=:name,location_id=:location_id
+        WHERE site_id=:site AND id=:camera RETURNING *""",
+        dict(site=site, camera=camera, **body.model_dump()),
+    )
+
+
+@router.post("/{site}/sources", status_code=201)
+def manual_source(site: UUID, db: SessionDep):
+    require_site(db, site, lock=True)
+    return save(
+        db,
+        """INSERT INTO archive_sources(site_id,adapter) VALUES (:site,'manual')
+        RETURNING id,adapter""",
+        dict(site=site),
+    )
+
+
+@router.post("/{site}/cameras/{camera}/bindings", status_code=201)
+def assign(site: UUID, camera: UUID, body: Binding, db: SessionDep):
+    require_site(db, site, lock=True)
+    if body.ends_at and body.ends_at.astimezone(UTC) <= body.starts_at.astimezone(UTC):
+        raise HTTPException(422, "End must follow start")
+    return save(
+        db,
+        """INSERT INTO archive_channel_bindings
+        (site_id,source_id,channel,camera_id,active)
+        VALUES (:site,:source_id,:channel,:camera,tstzrange(:starts_at,:ends_at,'[)'))
+        RETURNING id,camera_id,channel,source_id,lower(active) AS starts_at,
+                  upper(active) AS ends_at""",
+        dict(site=site, camera=camera, **body.model_dump()),
+    )
+
+
+@router.put("/{site}/locations/{location}")
+def rename_location(site: UUID, location: UUID, body: Name, db: SessionDep):
+    require_site(db, site, lock=True)
+    return save(
+        db,
+        """UPDATE archive_locations SET name=:name
+        WHERE site_id=:site AND id=:location RETURNING *""",
+        dict(site=site, location=location, name=body.name),
+    )
+
+
+@router.put("/{site}/bindings/{binding}/end")
+def end_assignment(site: UUID, binding: UUID, body: EndAssignment, db: SessionDep):
+    require_site(db, site, lock=True)
+    params = dict(site=site, binding=binding, end=body.ends_at)
+    if not db.scalar(
+        text(
+            """
+        SELECT true FROM archive_channel_bindings b
+        WHERE b.site_id=:site AND b.id=:binding AND lower(active)<:end
+          AND (upper_inf(active) OR upper(active)=:end)
+          AND NOT EXISTS (
+              SELECT 1 FROM archive_recording_revisions r
+              WHERE r.binding_id=b.id AND (r.ends_at IS NULL OR r.ends_at>:end))
+    """
+        ),
+        params,
+    ):
+        raise HTTPException(409, "Check assignment dates and existing recordings")
+    return save(
+        db,
+        """UPDATE archive_channel_bindings
+        SET active=tstzrange(lower(active),:end,'[)')
+        WHERE site_id=:site AND id=:binding RETURNING id,upper(active) AS ends_at""",
+        params,
+    )
+
+
+@router.post("/{site}/recordings")
+def register_recording(site: UUID, body: Recording, db: SessionDep):
+    """Register a confirmed external reference without uploading or indexing video."""
+    require_site(db, site, lock=True)
+    params = dict(site=site, **body.model_dump())
+    if body.starts_at.astimezone(UTC) >= body.ends_at.astimezone(UTC):
+        raise HTTPException(422, "Invalid recording interval")
+    source = db.scalar(
+        text(
+            """
+        SELECT source_id FROM archive_channel_bindings
+        WHERE id=:binding_id AND site_id=:site
+        AND active @> tstzrange(:starts_at,:ends_at,'[)')
+    """
+        ),
+        params,
+    )
+    if source is None:
+        raise HTTPException(422, "Recording outside assignment")
+    params["source"] = source
+    db.execute(
+        text(
+            """
+        INSERT INTO archive_recordings(site_id,source_id,external_key)
+        VALUES (:site,:source,:external_key) ON CONFLICT DO NOTHING
+    """
+        ),
+        params,
+    )
+    params["recording"] = db.scalar(
+        text(
+            """
+        SELECT id FROM archive_recordings WHERE site_id=:site
+        AND source_id=:source AND external_key=:external_key
+    """
+        ),
+        params,
+    )
+    revision = db.scalar(
+        text(
+            """
+        INSERT INTO archive_recording_revisions(site_id,recording_id,source_id,
+            binding_id,fingerprint,time_base_num,time_base_den,clock_revision,
+            starts_at,ends_at)
+        VALUES (:site,:recording,:source,:binding_id,:fingerprint,1,1000000,
+            :clock_revision,:starts_at,:ends_at) ON CONFLICT DO NOTHING RETURNING id
+    """
+        ),
+        params,
+    )
+    if revision is None:
+        revision = db.scalar(
+            text(
+                """
+            SELECT r.id FROM archive_recording_revisions r
+            JOIN archive_revision_status s ON s.revision_id=r.id
+            WHERE r.recording_id=:recording AND r.binding_id=:binding_id
+            AND r.fingerprint=:fingerprint AND r.clock_revision=:clock_revision
+            AND r.starts_at=:starts_at AND r.ends_at=:ends_at AND s.current_revision
+        """
+            ),
+            params,
+        )
+        if revision is None:
+            raise HTTPException(409, "Stale revision or inconsistent clock")
+    else:
+        activate_revision(db, site, revision)
+        register_segments(db, site, revision)
+    db.commit()
+    return {"recording_id": params["recording"], "revision_id": revision}

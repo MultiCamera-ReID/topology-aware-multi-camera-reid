@@ -7,6 +7,7 @@ from app.api.maps import router as maps
 from app.api.match_review import router as match_review
 from app.api.playback import router as playback
 from app.api.processing import router as processing
+from app.api.registry import router as registry
 from app.api.runs import router
 from app.api.semantic import router as semantic
 from app.api.sessions import router as sessions
@@ -24,6 +25,7 @@ def health() -> dict[str, str]:
 
 
 app.include_router(router)
+app.include_router(registry)
 app.include_router(maps)
 app.include_router(match_review)
 app.include_router(sessions)

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Navigation, Preview, previewPage } from "./preview";
 import { Sessions } from "./sessions";
+import { Registry } from "./registry";
 import {
   ChevronLeft,
   ChevronRight,
@@ -500,6 +501,7 @@ function App() {
                 Upload videos
               </a>
               <RecordingPicker list={list ?? []} run={run} choose={select} />
+              <a href="/registry">Camera registry</a>
             </div>
           )}
         </div>
@@ -520,6 +522,7 @@ function App() {
               <UploadCloud />
               Upload videos
             </a>
+            <a href="/registry">Camera registry</a>
             <button onClick={() => retry(attempt + 1)}>
               <RefreshCw />
               Check for recordings
@@ -613,7 +616,9 @@ function ReviewRoute() {
   );
 }
 createRoot(document.getElementById("root")!).render(
-  location.pathname === "/release" ? (
+  location.pathname === "/registry" ? (
+    <Registry />
+  ) : location.pathname === "/release" ? (
     <Release />
   ) : location.pathname === "/sessions" ? (
     <Sessions leave={() => location.assign("/")} />
