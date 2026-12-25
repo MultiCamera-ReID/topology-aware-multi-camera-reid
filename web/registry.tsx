@@ -6,9 +6,18 @@ type Entry={id:string; name:string};
 type Snapshot={
   locations:(Entry & {parent_id:string|null})[];
   cameras:(Entry & {location_id:string|null})[];
-  sources:{id:string;adapter:string;secret_configured:boolean}[];
+  sources:{id:string;adapter:string;secret_configured:boolean;settings:Record<string,unknown>}[];
   bindings:{id:string;camera_id:string;source_id:string;channel:string;starts_at:string;ends_at:string|null}[];
 };
+type DiscoveryResult={
+  candidate_count:number;truncated:boolean;
+  candidates:{channel:string;relative_path:string;bytes:number;starts_at:string|null;
+    modified_ns:string;time_issue:string|null;channel_mapped:boolean;registered:boolean;
+    changed_since_registration:boolean;needs_review:boolean}[];
+  issues:{channel:string;file:string;reason:string}[];
+  missing_registered:{relative_path:string;revision_id:string}[];
+};
+type Preview={codec:string;width:number;height:number;duration_us:number|null;jpeg_base64:string};
 const root="/v2/sites";
 
 async function request<T>(path:string,method="GET",body?:object):Promise<T>{
@@ -26,6 +35,10 @@ export function Registry(){
   const [data,setData]=useState<Snapshot>();
   const [edit,setEdit]=useState("");
   const [sourceEdit,setSourceEdit]=useState("");
+  const [discovery,setDiscovery]=useState<DiscoveryResult>();
+  const [manualTimes,setManualTimes]=useState<Record<string,string>>({});
+  const [reviewedCandidates,setReviewedCandidates]=useState<Record<string,boolean>>({});
+  const [previews,setPreviews]=useState<Record<string,Preview>>({});
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const current=sites.find(row=>row.id===site);
@@ -36,6 +49,10 @@ export function Registry(){
     setData(undefined);
     setEdit(selectedCamera);
     setSourceEdit("");
+    setDiscovery(undefined);
+    setManualTimes({});
+    setReviewedCandidates({});
+    setPreviews({});
     setSite(id);
     setError("");
     try{if(id)setData(await request<Snapshot>("/"+id))}
@@ -66,10 +83,38 @@ export function Registry(){
         const updated=await request<Entry & {timezone:string}>("/"+site,"PUT",fields);
         setSites(old=>old.map(row=>row.id===site?updated:row));
       }else if(kind==="source-edit"){
-        await request("/"+site+"/sources/"+sourceEdit,"PUT",{
-          adapter:fields.adapter,secret_ref:fields.secret_ref||null
-        });
+        const channel_paths=Object.fromEntries(String(fields.channel_paths||"").split("\n")
+          .map(line=>line.trim()).filter(Boolean).map(line=>{
+            const split=line.indexOf("=");return [line.slice(0,split).trim(),line.slice(split+1).trim()];
+          }).filter(([channel,path])=>channel&&path));
+        const changes:Record<string,unknown>={
+          adapter:fields.adapter,
+          settings:{root:fields.root,channel_paths,filename_time_format:fields.filename_time_format,
+            clock_revision:fields.clock_revision}
+        };
+        if(fields.secret_ref)changes.secret_ref=fields.secret_ref;
+        await request("/"+site+"/sources/"+sourceEdit,"PUT",changes);
         setSourceEdit("");
+      }else if(kind==="source-create"){
+        const channel_paths=Object.fromEntries(String(fields.channel_paths||"").split("\n")
+          .map(line=>line.trim()).filter(Boolean).map(line=>{
+            const split=line.indexOf("=");return [line.slice(0,split).trim(),line.slice(split+1).trim()];
+          }).filter(([channel,path])=>channel&&path));
+        await request("/"+site+"/sources","POST",{
+          adapter:fields.adapter,settings:fields.adapter==="local-folder"?{
+            root:fields.root,channel_paths,filename_time_format:fields.filename_time_format,
+            clock_revision:fields.clock_revision
+          }:{}
+        });
+      }else if(kind==="discovery-import"){
+        const path=form.dataset.path||"";
+        const starts_at=manualTimes[path]||undefined;
+        await request("/"+site+"/sources/"+sourceEdit+"/discovery/import","POST",{
+          channel:form.dataset.channel,relative_path:path,starts_at,
+          observed_bytes:Number(form.dataset.bytes),observed_modified_ns:form.dataset.modifiedNs
+        });
+        setDiscovery(await request<DiscoveryResult>("/"+site+"/sources/"+sourceEdit+"/discovery","POST",{limit:1000}));
+        return;
       }else if(kind==="end"){
         await request("/"+site+"/bindings/"+form.dataset.binding+"/end","PUT",fields);
       }else if(kind==="bindings"){
@@ -80,8 +125,6 @@ export function Registry(){
         await request("/"+site+"/recordings","POST",{
           ...fields,binding_id:form.dataset.binding
         });
-      }else if(kind==="sources"){
-        await request("/"+site+"/sources","POST",{adapter:fields.adapter,settings:{}});
       }else if(kind==="locations"){
         await request("/"+site+"/locations","POST",{...fields,parent_id:fields.parent_id||null});
       }else{
@@ -97,6 +140,10 @@ export function Registry(){
   const options=data?.locations.map(place=><option key={place.id} value={place.id}>
     {data.locations.find(p=>p.id===place.parent_id)?.name} {place.name}
   </option>);
+  const configuredSource=data?.sources.find(source=>source.id===sourceEdit);
+  const sourceSettings=configuredSource?.settings||{};
+  const channelPaths=sourceSettings.channel_paths&&typeof sourceSettings.channel_paths==="object"
+    ?Object.entries(sourceSettings.channel_paths as Record<string,string>).map(([channel,path])=>`${channel}=${path}`).join("\n"):"";
   return <main className="registryPage">
     <a href="/"><ArrowLeft size={16}/> Cameras</a>
     <h1>Camera registry</h1>
@@ -171,15 +218,90 @@ export function Registry(){
               aria-pressed={sourceEdit===s.id} onClick={()=>setSourceEdit(sourceEdit===s.id?"":s.id)}>
               {s.adapter} · {s.id.slice(0,8)}{s.secret_configured?" · credential reference set":""}
             </button>)}
-            {sourceEdit&&<form data-kind="source-edit" key={sourceEdit} onSubmit={submit}>
+            {sourceEdit&&configuredSource&&<div>
+              <form data-kind="source-edit" key={sourceEdit} onSubmit={submit}>
               <label>Adapter name<input name="adapter" required maxLength={100}
-                defaultValue={data.sources.find(s=>s.id===sourceEdit)?.adapter}/></label>
+                defaultValue={configuredSource.adapter}/></label>
+              {configuredSource.adapter==="local-folder"&&<>
+                <label>Mounted archive root<input name="root" required maxLength={500}
+                  defaultValue={String(sourceSettings.root||"/archive")}/></label>
+                <label>Channel folder mapping<textarea name="channel_paths" required rows={3}
+                  defaultValue={channelPaths} placeholder={"1=Camera 1\n2=Camera 2"}/></label>
+                <label>Filename time format<input name="filename_time_format"
+                  defaultValue={String(sourceSettings.filename_time_format||"%Y%m%d_%H%M%S")}/></label>
+                <label>Clock revision<input name="clock_revision"
+                  defaultValue={String(sourceSettings.clock_revision||"filename-time-v1")}/></label>
+              </>}
               <label>Credential reference (optional)<input name="secret_ref" type="password"
                 autoComplete="new-password" placeholder="Leave blank to clear"/></label>
               <button>Save source</button>
-            </form>}
-            <form data-kind="sources" onSubmit={submit}>
-              <label>Adapter name<input name="adapter" required maxLength={100} defaultValue="manual"/></label>
+              </form>
+              {configuredSource.adapter==="local-folder"&&<>
+                <button type="button" onClick={async()=>{
+                  setBusy(true);setError("");
+                  try{setDiscovery(await request<DiscoveryResult>("/"+site+"/sources/"+sourceEdit+"/discovery","POST",{limit:1000}))}
+                  catch(e){setError(String(e))}finally{setBusy(false)}
+                }}>Scan archive folder</button>
+                {discovery&&<div className="discoveryResults">
+                  <p>{discovery.candidate_count} video candidates{discovery.truncated?" (scan limit reached)":""}</p>
+                  {discovery.missing_registered.length>0&&<div role="alert">
+                    <p>{discovery.missing_registered.length} registered files are missing from this scan.
+                      They remain in the catalogue; check whether the share is complete or disconnected.</p>
+                    {discovery.missing_registered.map(item=><p key={item.relative_path}>{item.relative_path}</p>)}
+                  </div>}
+                  {discovery.candidates.map(item=>{
+                    const path=item.relative_path;
+                    const start=manualTimes[path]??item.starts_at??"";
+                    return <form key={item.channel+path} data-kind="discovery-import"
+                      data-path={path} data-channel={item.channel} data-bytes={item.bytes}
+                      data-modified-ns={item.modified_ns} onSubmit={submit}>
+                      <strong>{item.channel} · {path}</strong>
+                      <span>{(item.bytes/1048576).toFixed(1)} MiB · {item.time_issue||item.starts_at}</span>
+                      {item.registered&&<span>Already in the archive catalogue</span>}
+                      {item.changed_since_registration&&<span>File changed since its last registration · review before importing</span>}
+                      {item.needs_review&&<span>Archive clock or revision changed · confirm the current time mapping before re-importing</span>}
+                      <button type="button" onClick={async()=>{
+                        setBusy(true);setError("");
+                        try{
+                          const image=await request<Preview>("/"+site+"/sources/"+sourceEdit+"/discovery/preview","POST",{
+                            channel:item.channel,relative_path:path,observed_bytes:item.bytes,
+                            observed_modified_ns:item.modified_ns
+                          });setPreviews(old=>({...old,[path]:image}));
+                        }catch(e){setError(String(e))}finally{setBusy(false)}
+                      }}>Preview first frame</button>
+                      {previews[path]&&<div className="candidatePreview">
+                        <img alt={`First frame from ${path}`} src={`data:image/jpeg;base64,${previews[path].jpeg_base64}`}/>
+                        <span>{previews[path].codec} · {previews[path].width}×{previews[path].height}
+                          {previews[path].duration_us===null?" · duration unavailable":` · ${(previews[path].duration_us/1000000).toFixed(2)} seconds`}</span>
+                      </div>}
+                      {!item.channel_mapped&&<span role="alert">Assign this channel to a camera before importing.</span>}
+                      {item.needs_review&&<label><input type="checkbox"
+                        checked={reviewedCandidates[path]||false}
+                        onChange={event=>setReviewedCandidates(old=>({...old,[path]:event.target.checked}))}/>
+                        I reviewed the current clock and time mapping
+                      </label>}
+                      {(item.time_issue||item.needs_review)&&<label>Recording start with offset<input
+                        value={start} onChange={event=>setManualTimes(old=>({...old,[path]:event.target.value}))}
+                        placeholder="2026-01-02T10:12:00+05:30"/></label>}
+                      <button disabled={item.registered||(item.needs_review&&!reviewedCandidates[path])||!item.channel_mapped||(!item.starts_at&&!start)}>
+                        Inspect, hash and register
+                      </button>
+                    </form>;
+                  })}
+                  {discovery.issues.map((issue,index)=><p key={index}>{issue.channel}: {issue.file} · {issue.reason}</p>)}
+                </div>}
+              </>}
+            </div>}
+            <form data-kind="source-create" onSubmit={submit}>
+              <label>Adapter<select name="adapter" defaultValue="local-folder">
+                <option value="local-folder">Local folder or mounted share</option>
+                <option value="manual">Manual source</option>
+              </select></label>
+              <label>Mounted archive root<input name="root" defaultValue="/archive" maxLength={500}/></label>
+              <label>Channel folder mapping<textarea name="channel_paths" rows={3}
+                placeholder={"1=Camera 1\n2=Camera 2"}/></label>
+              <label>Filename time format<input name="filename_time_format" defaultValue="%Y%m%d_%H%M%S"/></label>
+              <label>Clock revision<input name="clock_revision" defaultValue="filename-time-v1"/></label>
               <button>Create source</button>
             </form>
             {data.sources.length>0&&<form data-kind="bindings" onSubmit={submit}>

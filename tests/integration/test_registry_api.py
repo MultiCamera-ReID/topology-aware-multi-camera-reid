@@ -15,7 +15,8 @@ pytestmark = [
 ]
 
 
-def test_registration_and_replay():
+def test_registration_and_replay(tmp_path, monkeypatch):
+    monkeypatch.setenv("ARCHIVE_ROOT", str(tmp_path))
     with get_engine().connect() as conn:
         assert conn.scalar(text("SELECT current_database()")).startswith("m1_")
 
@@ -26,12 +27,12 @@ def test_registration_and_replay():
         app.dependency_overrides[get_db_session] = session
         try:
             with TestClient(app) as client:
-                exercise(client, conn)
+                    exercise(client, conn, str(tmp_path))
         finally:
             app.dependency_overrides.pop(get_db_session)
 
 
-def exercise(client, conn):
+def exercise(client, conn, archive_root):
     def create(path, **body):
         response = client.post(path, json=body)
         assert response.status_code in (200, 201), response.text
@@ -51,15 +52,22 @@ def exercise(client, conn):
     assert client.put(base, json={"timezone": "Bogus/Zone"}).status_code == 422
     floor = create(base + "/locations", name="Ground")
     room = create(base + "/locations", name="Hall", parent_id=floor["id"])
-    assert client.put(
-        base + "/locations/" + floor["id"],
-        json={"name": "Ground", "parent_id": room["id"]},
-    ).status_code == 422
+    assert (
+        client.put(
+            base + "/locations/" + floor["id"],
+            json={"name": "Ground", "parent_id": room["id"]},
+        ).status_code
+        == 422
+    )
     foreign = create(f"{root}/{other}/locations", name="Other")
     source = create(
         base + "/sources",
         adapter="local-folder",
-        settings={"root": "/archive", "api_token": "redact"},
+        settings={
+            "root": archive_root,
+            "channel_paths": {"1": "CAM01"},
+            "api_token": "redact",
+        },
     )
     snapshot = client.get(base).json()
     assert "secret_ref" not in source and "secret_ref" not in snapshot["sources"][0]
@@ -76,9 +84,12 @@ def exercise(client, conn):
     assert changed.json()["secret_configured"] is True
     assert "vault://" not in changed.text
     source = changed.json()
-    assert client.put(
-        base + "/sources/" + source["id"], json={"secret_ref": None}
-    ).json()["secret_configured"] is False
+    assert (
+        client.put(base + "/sources/" + source["id"], json={"secret_ref": None}).json()[
+            "secret_configured"
+        ]
+        is False
+    )
     assert (
         client.post(
             base + "/cameras", json=dict(name="X", location_id=foreign["id"])

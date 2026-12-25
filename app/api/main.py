@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 
+from app.api.discovery import router as discovery
 from app.api.images import router as images
 from app.api.maps import router as maps
 from app.api.match_review import router as match_review
@@ -26,6 +27,7 @@ def health() -> dict[str, str]:
 
 app.include_router(router)
 app.include_router(registry)
+app.include_router(discovery)
 app.include_router(maps)
 app.include_router(match_review)
 app.include_router(sessions)

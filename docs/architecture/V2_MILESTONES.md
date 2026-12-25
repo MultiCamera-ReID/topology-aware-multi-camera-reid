@@ -8,7 +8,7 @@ Each milestone has an owner document and a practical completion check.
 | M0 | Audit V1 code, data, hardware, tests and research baseline | Complete | [M0 audit](M0_AUDIT.md) |
 | M1 | Add archive schema, coverage, retry safety and migration rehearsal | Complete. Fresh upgrade/downgrade, restored-data replay, idempotency, leases and V1 route parity verified. Real source mappings still require operator evidence during M3 onboarding. | [M1 plan](M1_IMPLEMENTATION_PLAN.md), [M1 rehearsal](M1_REHEARSAL.md) |
 | M2 | Register sites, locations, cameras, recorder channels and recordings | Complete. API, lifecycle validation, local registry UI and Nginx proxy verified against isolated integration fixtures. | [M2 registry guide](M2_REGISTRY.md) |
-| M3 | Discover recordings from folders and supported sources | Not started | [Blueprint, installation and connectors](V2_PROJECT_BLUEPRINT.md#2-installation-and-first-investigation) |
+| M3 | Discover recordings from folders and supported sources | In progress. Local-folder scan, guarded root mount, first-frame preview, selected-file probe/hash, replacement detection and idempotent catalogue registration are implemented. Vendor adapters and broader layout fixtures remain. | [M3 discovery](M3_DISCOVERY.md), [Blueprint, installation and connectors](V2_PROJECT_BLUEPRINT.md#2-installation-and-first-investigation) |
 | M4 | Configure, revise and verify camera topology | Not started | [Blueprint, topology-aware association](V2_PROJECT_BLUEPRINT.md#6-topology-aware-association) |
 | M5 | Schedule on-demand segments, share work and resume attempts | Partial primitives in M1. Search integration not started. | [Blueprint, indexing and recovery](V2_PROJECT_BLUEPRINT.md#5-indexing-and-recovery-contract) |
 | M6 | Parse prompts into a validated search request | Not started | [Blueprint, prompt contract](V2_PROJECT_BLUEPRINT.md#7-prompt-contract-and-capability-roadmap) |
@@ -38,3 +38,4 @@ user's request against M5 coverage.
 - Read [M0](M0_AUDIT.md) for measured V1 limitations and local evidence.
 - Read [M1](M1_IMPLEMENTATION_PLAN.md) and [its rehearsal](M1_REHEARSAL.md) for schema and migration constraints.
 - Read [M2](M2_REGISTRY.md) for registry use and testing against a disposable database.
+- Read [M3](M3_DISCOVERY.md) for mounted-root setup and local-folder discovery.

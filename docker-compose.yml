@@ -28,6 +28,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       API_BASE_URL: http://backend:8000
       DATA_ROOT: /app/data
+      ARCHIVE_ROOT: /archive
       VIDEO_MAX_BYTES: ${VIDEO_MAX_BYTES:-2147483648}
       VIDEO_RESERVE_BYTES: ${VIDEO_RESERVE_BYTES:-1073741824}
       MODEL_ROOT: /app/models
@@ -37,6 +38,7 @@ services:
     volumes:
       - ./artifacts:/app/artifacts:ro
       - ./data/videos:/app/data/videos
+      - ${ARCHIVE_HOST_ROOT:-./archive}:/archive:ro
     command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.api.main:app --host 0.0.0.0 --port 8000"]
     depends_on:
       postgres:

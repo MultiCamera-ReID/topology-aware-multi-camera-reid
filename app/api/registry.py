@@ -1,7 +1,9 @@
 """Site and camera administration for the local V2 archive."""
 
 import json
+import os
 from datetime import UTC
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -93,6 +95,36 @@ def clean_settings(value):
     if isinstance(value, list):
         return [clean_settings(item) for item in value]
     return value
+
+
+def validate_source_settings(adapter, settings):
+    if adapter != "local-folder":
+        return
+    if not isinstance(settings, dict):
+        raise HTTPException(422, "Local-folder settings must be an object")
+    root = settings.get("root")
+    paths = settings.get("channel_paths")
+    if not isinstance(root, str) or not Path(root).is_absolute():
+        raise HTTPException(422, "Local-folder root must be an absolute server path")
+    if not isinstance(paths, dict) or not paths:
+        raise HTTPException(422, "Configure at least one channel folder")
+    allowed = Path(os.getenv("ARCHIVE_ROOT", "/archive")).resolve(strict=False)
+    try:
+        Path(root).resolve(strict=False).relative_to(allowed)
+    except ValueError as error:
+        raise HTTPException(
+            422, "Local-folder root must be inside the archive mount"
+        ) from error
+    for channel, relative in paths.items():
+        if (
+            not isinstance(channel, str)
+            or not channel.strip()
+            or not isinstance(relative, str)
+            or not relative.strip()
+            or Path(relative).is_absolute()
+            or ".." in Path(relative).parts
+        ):
+            raise HTTPException(422, "Use channel names and relative channel folders")
 
 
 @router.put("/{site}")
@@ -231,6 +263,25 @@ def edit_source(site: UUID, source: UUID, body: SourceEdit, db: SessionDep):
     if not changes:
         raise HTTPException(422, "Provide a source field")
     require_site(db, site, lock=True)
+    current = (
+        db.execute(
+            text(
+                "SELECT adapter,settings FROM archive_sources "
+                "WHERE site_id=:site AND id=:source"
+            ),
+            {"site": site, "source": source},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if current is None:
+        raise HTTPException(404, "Unknown registry entry")
+    validate_source_settings(
+        changes.get("adapter") or current["adapter"],
+        changes.get("settings")
+        if changes.get("settings") is not None
+        else current["settings"],
+    )
     result = save(
         db,
         """UPDATE archive_sources SET adapter=coalesce(:adapter,adapter),
@@ -257,6 +308,7 @@ def edit_source(site: UUID, source: UUID, body: SourceEdit, db: SessionDep):
 @router.post("/{site}/sources", status_code=201)
 def manual_source(site: UUID, db: SessionDep, body: Source | None = None):
     body = body or Source()
+    validate_source_settings(body.adapter, body.settings)
     require_site(db, site, lock=True)
     result = save(
         db,

@@ -11,7 +11,7 @@
 .registryPage h2 { font-size: 19px; font-weight: 650; margin: 20px 0 12px }
 .registryPage label, .registryPage form { display: grid; gap: 8px; font-size: 14px }
 .registryPage form { gap: 14px; margin-bottom: 16px }
-.registryPage input, .registryPage select, .registryPage section {
+.registryPage input, .registryPage select, .registryPage textarea, .registryPage section {
   border: 1px solid #cbd6d8;
   border-radius: 8px;
   background: white;
@@ -19,6 +19,11 @@
   min-width: 0;
   width: 100%;
 }
+.registryPage textarea { font: inherit; min-height: 72px; resize: vertical }
+.discoveryResults { display: grid; gap: 10px; margin-top: 14px }
+.discoveryResults form { border: 1px solid #dde5e6; border-radius: 8px; padding: 12px }
+.candidatePreview { display: grid; gap: 6px; justify-items: start }
+.candidatePreview img { max-width: min(480px, 100%); height: auto; border-radius: 6px; background: #172d34 }
 .registryPage section { padding: 0 20px 20px }
 .registryPage a, .registryPage button, .registryBar {
   display: flex;
