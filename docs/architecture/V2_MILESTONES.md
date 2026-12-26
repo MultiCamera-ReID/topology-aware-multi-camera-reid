@@ -19,7 +19,7 @@ Each milestone has an owner document and a practical completion check.
 | M11 | Measure CPU/GPU profiles, latency, memory and index scale | Complete for the CPU installation. Includes device selection, review estimates, configurable ReID, a two-minute independent clip and ranking through 74,800 replicated candidates. CUDA timing is deferred until hardware is available. | [M11 measurements](M11_PERFORMANCE.md) |
 | M12 | Add optional continuous indexing | Complete for registered local archives. Fresh indexing, foreground priority, pause, restart, resume, late arrival and cache reuse verified. | [M12 indexing](M12_INDEXING.md) |
 | M13 | Add cache limits, expiry, cleanup and capacity forecasts | Complete for the local archive cache: per-site limits, five-minute cleanup, vector-first budget eviction, evidence retention, abandoned-crop cleanup and observed-growth forecasts are implemented. Verified on the M5 preview and an isolated migration cycle. | [M13 cache lifecycle](M13_CACHE_LIFECYCLE.md), [Blueprint, storage and operations](V2_PROJECT_BLUEPRINT.md#9-storage-retrieval-and-operations) |
-| M14 | Simulate recording sources and faults | Not started | [Blueprint, migration and delivery gates](V2_PROJECT_BLUEPRINT.md#10-migration-and-delivery-gates) |
+| M14 | Simulate recording sources and faults | Complete for local-folder catalogue behavior: 32 mapped folders, paged growth, exact duplicates, replacement, missing files, source disconnect/reconnect and corrupt exports were exercised in an isolated sandbox using the local SCOUT frames. This is not a 32-camera processing benchmark. | [M14 source simulator](M14_SOURCE_SIMULATOR.md), [Blueprint, migration and delivery gates](V2_PROJECT_BLUEPRINT.md#10-migration-and-delivery-gates) |
 | M15 | Complete archive search, coverage, playback and administration UI | Registry UI in progress | [M2 registry guide](M2_REGISTRY.md) |
 | M16 | Package installation, permissions, offline operation and recovery | Not started | [Blueprint, installation](V2_PROJECT_BLUEPRINT.md#2-installation-and-first-investigation) |
 | M17 | Reproducible accuracy, reliability and resource evaluation | V1 evidence recorded. V2 evaluation not started. | [Blueprint, evaluation](V2_PROJECT_BLUEPRINT.md#11-evaluation-and-release-evidence) |
@@ -46,3 +46,5 @@ user's request against M5 coverage.
 - Read [M8](M8_TOPOLOGY_ASSOCIATION.md) for the appearance baseline, topology comparison and identity evaluation.
 - Read [M13](M13_CACHE_LIFECYCLE.md) for cache budgets, evidence retention,
   automatic cleanup and capacity forecasting.
+- Read [M14](M14_SOURCE_SIMULATOR.md) for the disposable 32-folder source
+  simulator and its fault scenarios.
