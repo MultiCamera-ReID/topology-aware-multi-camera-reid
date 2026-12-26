@@ -154,3 +154,38 @@ def test_missing_time_and_overlong_window_are_safe_clarifications():
         datetime(2026, 12, 26, tzinfo=UTC),
     )
     assert appearance["status"] == "ready"
+
+
+def test_m9_capability_examples_keep_claims_inside_validated_scope():
+    _, _, _, locations, cameras, edges = _context()
+    now = datetime(2026, 12, 26, tzinfo=UTC)
+    examples = {
+        "How many person tracklets were observed yesterday?": (
+            "ready",
+            "tracklet_statistics",
+        ),
+        "Find a person carrying a bag yesterday": ("unsupported", "person_search"),
+        "Find someone running yesterday": ("unsupported", "person_search"),
+        "Find an abandoned package yesterday": ("unsupported", "person_search"),
+    }
+    for prompt, (status, intent) in examples.items():
+        result = interpret(prompt, "UTC", locations, cameras, edges, now)
+        assert result["status"] == status
+        assert result["intent"] == intent
+        if status == "unsupported":
+            assert result["limitations"]
+            assert result["time_range"] is not None
+
+    ambiguous_people = interpret(
+        "How many people were there yesterday?",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        now,
+    )
+    assert ambiguous_people["status"] == "unsupported"
+    assert ambiguous_people["intent"] == "person_search"
+    assert any(
+        "Unique person counts" in item for item in ambiguous_people["limitations"]
+    )

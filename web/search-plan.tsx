@@ -18,6 +18,16 @@ type Interpretation = {
   limitations?: string[];
   warnings?: string[];
   topology_revision?: number;
+  statistic?: string | null;
+};
+type Statistic = {
+  name: string;
+  unit: string;
+  total_tracklets: number;
+  completed_tracking_segments: number;
+  by_camera: { camera_id: string; camera: string; tracklets: number; completed_tracking_segments: number }[];
+  coverage: { camera_id: string; covered_seconds: number; missing_seconds: number }[];
+  limitations: string[];
 };
 type Result = {
   status: string;
@@ -27,6 +37,7 @@ type Result = {
   unavailable_recordings?: unknown[];
   execution_available?: boolean;
   message?: string;
+  statistic?: Statistic;
 };
 type Match = {
   track_id: string;
@@ -207,6 +218,7 @@ export function SearchPlan() {
       {result.interpretation.clarifications?.map((item) => <p className="plan-note" key={item}>{item}</p>)}
       {result.interpretation.limitations?.map((item) => <p className="plan-note limitation" key={item}>{item}</p>)}
       {result.interpretation.warnings?.map((item) => <p className="plan-note warning" key={item}>{item}</p>)}
+      {result.statistic && <div className="coverage-summary"><h3>Observed person tracklets</h3><p><strong>{result.statistic.total_tracklets}</strong><span>{result.statistic.unit} across {result.statistic.completed_tracking_segments} completed tracking segment(s)</span></p>{result.status === "insufficient_index" && <p className="plan-note warning">No completed tracking data covers this scope yet, so this is not a zero-person result. Run a person search for this period first.</p>}{result.statistic.by_camera.map((item) => <p key={item.camera_id}><strong>{item.camera}</strong><span>{item.tracklets} tracklets · {item.completed_tracking_segments} processed segment(s)</span></p>)}{result.statistic.coverage.map((item) => <p key={`coverage-${item.camera_id}`}><strong>{cameraNames.get(item.camera_id) ?? item.camera_id} coverage</strong><span>{Math.round(item.covered_seconds / 60)} min covered · {Math.round(item.missing_seconds / 60)} min missing</span></p>)}{result.statistic.limitations.map((item) => <p className="plan-note warning" key={item}>{item}</p>)}</div>}
       {result.interpretation.status === "ready" && <>
         <div className="interpretation-grid">
           <article><span>Person attributes</span><strong>{[...(result.interpretation.attributes?.colors ?? []), ...(result.interpretation.attributes?.clothing ?? [])].join(", ") || "No appearance details specified"}</strong></article>

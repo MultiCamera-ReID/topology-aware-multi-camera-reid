@@ -1,0 +1,51 @@
+# M9 extended prompts and archive statistics
+
+M9 introduces a strict capability contract for extended prompt families. The
+planner continues to parse deterministically and never schedules inference for
+a capability that is not installed and validated.
+
+## Supported statistic
+
+The first statistics operation is **observed person tracklets by camera**. A
+request such as `How many person tracklets were observed yesterday?` reads
+completed tracking output for the reviewed time and camera scope and returns
+per-camera and total counts, processed tracking-segment counts, and archive
+coverage. It runs no model work. If the period has no completed tracking
+segments, it returns `insufficient_index`; it does not present missing data as
+zero people.
+
+These values count camera-local tracklets, not unique people, entries,
+occupancy, or activity. The same person can produce multiple tracklets or be
+counted by several cameras. Coverage gaps and unindexed intervals are included
+so operators can see why the observed count may be incomplete.
+
+## Explicit capability boundaries
+
+- Object prompts (for example, a person carrying a bag) are rejected because
+  this installation has no validated object detector or object tracking stage.
+- Activity prompts (for example, someone running or falling) are rejected
+  because person appearance embeddings do not establish temporal actions.
+- Event prompts (for example, an abandoned package or busiest entrance) are
+  rejected because no validated persistence, occupancy, or entry-line model is
+  configured.
+- Generic unique-person counts are rejected because current camera-local
+  tracklets cannot be safely deduplicated into people.
+- Vague requests continue to ask for observable criteria rather than inventing
+  intent.
+
+This is the supported M9 development scope. Enabling object, activity, or event
+search requires a separately selected model, labelled SCOUT examples, measured
+precision/recall, and supporting clips in results. M9 must not claim those
+capabilities based only on prompt parsing or a text-image score.
+
+## Verification
+
+`tests/unit/test_prompt_planning.py` labels representative tracklet-statistic,
+object, activity, event, and generic people-count prompts. The first live
+SCOUT sequence 1 request returned 352 observed tracklets across eight completed
+camera tracking segments for the one-minute indexed window. The requested
+calendar day had 86,340 missing seconds per camera; this is a sparse archive
+sample, not a daily people count.
+
+The live API route is `POST /v2/sites/{site}/search-plans`. No migration is
+needed: M9 reads existing track, work, recording, and coverage tables.

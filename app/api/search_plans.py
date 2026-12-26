@@ -187,6 +187,88 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
             "processing": None,
         }
 
+    if parsed["intent"] == "tracklet_statistics":
+        try:
+            inspection = inspect_scope(
+                db,
+                site,
+                {
+                    **scope,
+                    "camera_ids": [UUID(value) for value in scope["camera_ids"]],
+                    "features": {"tracking": "coverage-only"},
+                },
+            )
+        except (ValueError, OverflowError) as error:
+            raise HTTPException(422, str(error)) from error
+        rows = (
+            db.execute(
+                text(
+                    """SELECT cam.id::text AS camera_id, cam.name AS camera,
+                    count(DISTINCT t.id)::integer AS tracklets,
+                    count(DISTINCT fw.id)::integer AS completed_tracking_segments
+                FROM archive_cameras cam
+                LEFT JOIN archive_channel_bindings binding
+                    ON binding.site_id=cam.site_id AND binding.camera_id=cam.id
+                    AND binding.active && tstzrange(
+                        CAST(:starts_at AS timestamptz),
+                        CAST(:ends_at AS timestamptz), '[)')
+                LEFT JOIN archive_recording_revisions recording
+                    ON recording.site_id=binding.site_id
+                    AND recording.binding_id=binding.id
+                LEFT JOIN archive_revision_status revision_status
+                    ON revision_status.site_id=recording.site_id
+                    AND revision_status.revision_id=recording.id
+                    AND revision_status.current_revision
+                    AND revision_status.available
+                LEFT JOIN archive_segments seg
+                    ON seg.site_id=revision_status.site_id
+                    AND seg.revision_id=revision_status.revision_id
+                    AND seg.starts_at < CAST(:ends_at AS timestamptz)
+                    AND seg.ends_at > CAST(:starts_at AS timestamptz)
+                LEFT JOIN archive_feature_work fw
+                    ON fw.site_id=seg.site_id AND fw.segment_id=seg.id
+                    AND fw.stage='tracking' AND fw.state='complete'
+                LEFT JOIN archive_tracks t
+                    ON t.site_id=fw.site_id AND t.work_id=fw.id
+                    AND seg.starts_at + t.start_us * interval '1 microsecond'
+                        < CAST(:ends_at AS timestamptz)
+                    AND seg.starts_at + t.end_us * interval '1 microsecond'
+                        >= CAST(:starts_at AS timestamptz)
+                WHERE cam.site_id=:site
+                  AND cam.id::text=ANY(CAST(:camera_ids AS text[]))
+                GROUP BY cam.id,cam.name ORDER BY cam.name,cam.id"""
+                ),
+                {
+                    "site": site,
+                    "camera_ids": scope["camera_ids"],
+                    "starts_at": start,
+                    "ends_at": end,
+                },
+            )
+            .mappings()
+            .all()
+        )
+        measured = sum(row["completed_tracking_segments"] for row in rows)
+        return {
+            "status": "tracklet_statistics" if measured else "insufficient_index",
+            "interpretation": parsed,
+            "statistic": {
+                "name": "observed_person_tracklets_by_camera",
+                "unit": "camera-local tracklets",
+                "total_tracklets": sum(row["tracklets"] for row in rows),
+                "by_camera": [dict(row) for row in rows],
+                "completed_tracking_segments": measured,
+                "coverage": inspection["coverage"],
+                "limitations": [
+                    "A tracklet is a local tracked sequence, not a unique person.",
+                    "Counts may include the same person on multiple cameras.",
+                    "Missing coverage and unindexed segments can lower the "
+                    "observed count.",
+                ],
+            },
+            "processing": None,
+        }
+
     features = _features()
     request = PlanRequest(
         camera_ids=parsed["camera_scope"]["included_camera_ids"],
