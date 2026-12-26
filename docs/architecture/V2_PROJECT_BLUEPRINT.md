@@ -13,7 +13,7 @@ The primary research question is whether physical connectivity and travel time i
 | Decision | V2 default |
 |---|---|
 | Deployment | Local browser, FastAPI, PostgreSQL with pgvector and a native worker on one computer. CPU support is required, GPU acceleration optional. |
-| Indexing | On demand. Continuous mode uses the same queue later. Scheduled processing is a future policy. |
+| Indexing | On demand by default. [M12](M12_INDEXING.md) adds optional continuous and hybrid processing of registered recordings per camera. |
 | Storage | Keep original recordings at their source where possible. Cache derived media locally and vectors in PostgreSQL. |
 | Processing unit | Five-minute logical intervals, configurable and aligned to UTC. Preserve exact requested playback boundaries. |
 | Access | Local-only by default. Apply site, camera and operation permissions before returning metadata, media or results. |

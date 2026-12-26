@@ -336,7 +336,11 @@ def lease_one(conn, *, worker_id, lease_seconds=300):
                      AND prerequisite.id=d.prerequisite_work_id
                     WHERE d.site_id=w.site_id AND d.work_id=w.id
                       AND prerequisite.state<>'complete')
-                ORDER BY w.priority DESC,w.queued_at,w.id
+                ORDER BY EXISTS (
+                    SELECT 1 FROM archive_request_work rw
+                    JOIN archive_processing_requests q ON q.id=rw.request_id
+                    WHERE rw.work_id=w.id AND rw.active AND q.schedule_id IS NULL
+                ) DESC,w.priority DESC,w.queued_at,w.id
                 LIMIT 1 FOR UPDATE OF w SKIP LOCKED
             ), claimed AS (
                 UPDATE archive_feature_work w

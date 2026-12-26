@@ -40,6 +40,83 @@ async function request<T>(path:string,method="GET",body?:object):Promise<T>{
   return response.json();
 }
 
+type Schedule = {
+  id:string; camera:string; camera_id:string; mode:string; state:string;
+  start_after:string; end_before:string; jobs:number; done:number;
+  backlog:number; oldest_pending:string|null; last_error:string|null;
+};
+
+function Indexing({site,data}:{site:string; data:Snapshot}){
+  const path="/"+site+"/indexing-schedules";
+  const [rows,setRows]=useState<Schedule[]>([]);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [version,setVersion]=useState(0);
+  useEffect(()=>{
+    let live=true;
+    let timer:number;
+    async function refresh(){
+      try {
+        const items=await request<Schedule[]>(path);
+        if(live) setRows(items);
+      } catch(e){ if(live) setError(String(e)); }
+      if(live) timer=window.setTimeout(refresh,10000);
+    }
+    void refresh();
+    return ()=>{live=false;window.clearTimeout(timer)};
+  },[path,version]);
+  async function change(suffix:string,body?:object){
+    setBusy(true); setError("");
+    try {
+      await request(path+suffix,"POST",body);
+      setVersion(v=>v+1);
+    } catch(e){setError(String(e))}
+    finally {setBusy(false)}
+  }
+  function create(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    const form=new FormData(event.currentTarget);
+    const iso=(name:string)=>new Date(String(form.get(name))).toISOString();
+    void change("",{camera_id:form.get("camera"),mode:form.get("mode"),
+      start_after:iso("start"),end_before:form.get("end")?iso("end"):null});
+  }
+  const cameras=data.cameras.filter(c=>data.bindings.some(b=>b.camera_id===c.id &&
+    data.sources.some(src=>src.id===b.source_id && src.adapter==="local-folder")));
+  return <section id="indexing">
+    <h2>Background indexing</h2>
+    <p>By default, Scout processes recordings when you search. Add a schedule to prepare registered recordings in advance. User searches have priority.</p>
+    {error&&<p role="alert">{error}</p>}
+    <fieldset disabled={busy}>
+      {rows.map(row=><article key={row.id} className="topologyEdge">
+        <strong>{row.camera} · {row.mode} · {row.state}</strong>
+        <span>{new Date(row.start_after).toLocaleString()} – {row.end_before.startsWith("9999")?"Ongoing":new Date(row.end_before).toLocaleString()}</span>
+        <span>{row.done} of {row.jobs} jobs complete · {row.backlog} segments outstanding</span>
+        {row.oldest_pending&&<small>Oldest pending footage from {new Date(row.oldest_pending).toLocaleString()}. Check recorder retention before it expires.</small>}
+        {row.last_error&&<span role="alert">{row.last_error}</span>}
+        <div className="registryBar">
+          {row.state==="active"&&<button onClick={()=>void change("/"+row.id+"/pause")}>Pause</button>}
+          {["failed","paused"].includes(row.state)&&<button onClick={()=>void change("/"+row.id+"/resume")}>Resume</button>}
+          <button onClick={()=>void change("/"+row.id+"/stop")}>Remove schedule</button>
+        </div>
+      </article>)}
+      {cameras.length?<details><summary>Add a camera schedule</summary>
+        <form onSubmit={create}>
+          <label>Camera<select name="camera">{cameras.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label>Processing<select name="mode">
+            <option value="continuous">Continuous — queue each available segment</option>
+            <option value="hybrid">Hybrid — queue when user searches are idle</option>
+          </select></label>
+          <small>Times use {Intl.DateTimeFormat().resolvedOptions().timeZone}. Choose an earlier start to include archived recordings.</small>
+          <label>Start<input required name="start" type="datetime-local"/></label>
+          <label>End (leave blank to keep indexing)<input name="end" type="datetime-local"/></label>
+          <button>Start background indexing</button>
+        </form>
+      </details>:<p>Map a camera to a local archive folder to enable indexing.</p>}
+      <small>Pausing or removing a schedule lets running jobs finish. Cached results remain available.</small>
+    </fieldset>
+  </section>;
+}
+
 export function Registry(){
   const [sites,setSites]=useState<(Entry & {timezone:string})[]>([]);
   const [site,setSite]=useState("");
@@ -230,6 +307,7 @@ export function Registry(){
         <label>Time zone<input name="timezone" required defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone}/></label>
         <button>Create site</button>
       </form>}
+      {data&&current&&<Indexing key={site} site={site} data={data}/>}
       {data&&current&&<div className="registryGrid">
         <section>
           <h2>{current.name} · {data.cameras.length} cameras</h2>

@@ -144,6 +144,69 @@ def _inspect(db, site, scope):
         raise HTTPException(422, str(error)) from error
 
 
+def attach_work(db, site, request_id, segments, features, queue_class):
+    ordered_features = [
+        stage for stage in ("tracking", "appearance", "semantic") if stage in features
+    ]
+    for segment in segments:
+        work_by_stage = {}
+        for stage in ordered_features:
+            fingerprint = features[stage]
+            work_id = db.scalar(
+                text(
+                    """INSERT INTO archive_feature_work(
+                        site_id,segment_id,stage,fingerprint,state,queue_class)
+                    VALUES (:site,:segment,:stage,:fingerprint,'pending',:queue)
+                    ON CONFLICT (segment_id,stage,fingerprint) DO NOTHING
+                    RETURNING id"""
+                ),
+                {
+                    "site": site,
+                    "segment": segment["segment_id"],
+                    "queue": queue_class,
+                    "stage": stage,
+                    "fingerprint": fingerprint,
+                },
+            )
+            if work_id is None:
+                work_id = db.scalar(
+                    text(
+                        """SELECT id FROM archive_feature_work
+                        WHERE segment_id=:segment AND stage=:stage
+                          AND fingerprint=:fingerprint"""
+                    ),
+                    {
+                        "segment": segment["segment_id"],
+                        "stage": stage,
+                        "fingerprint": fingerprint,
+                    },
+                )
+            work_by_stage[stage] = work_id
+            if stage != "tracking" and "tracking" in work_by_stage:
+                db.execute(
+                    text(
+                        """INSERT INTO archive_work_dependencies(
+                            site_id,work_id,prerequisite_work_id)
+                        VALUES (:site,:work,:prerequisite)
+                        ON CONFLICT DO NOTHING"""
+                    ),
+                    {
+                        "site": site,
+                        "work": work_id,
+                        "prerequisite": work_by_stage["tracking"],
+                    },
+                )
+            db.execute(
+                text(
+                    """INSERT INTO archive_request_work(site_id,request_id,work_id)
+                    VALUES (:site,:request,:work)
+                    ON CONFLICT (request_id,work_id) DO UPDATE
+                    SET active=true,attached_at=clock_timestamp()"""
+                ),
+                {"site": site, "request": request_id, "work": work_id},
+            )
+
+
 def _existing_request(db, site, key):
     return (
         db.execute(
@@ -342,66 +405,7 @@ def submit_plan(
             raise HTTPException(409, "Idempotency key was used by another plan")
         return _request_status(db, site, existing["id"])
 
-    features = scope.features
-    ordered_features = [
-        stage for stage in ("tracking", "appearance", "semantic") if stage in features
-    ]
-    for segment in inspection["segments"]:
-        work_by_stage = {}
-        for stage in ordered_features:
-            fingerprint = features[stage]
-            work_id = db.scalar(
-                text(
-                    """INSERT INTO archive_feature_work(
-                        site_id,segment_id,stage,fingerprint,state)
-                    VALUES (:site,:segment,:stage,:fingerprint,'pending')
-                    ON CONFLICT (segment_id,stage,fingerprint) DO NOTHING
-                    RETURNING id"""
-                ),
-                {
-                    "site": site,
-                    "segment": segment["segment_id"],
-                    "stage": stage,
-                    "fingerprint": fingerprint,
-                },
-            )
-            if work_id is None:
-                work_id = db.scalar(
-                    text(
-                        """SELECT id FROM archive_feature_work
-                        WHERE segment_id=:segment AND stage=:stage
-                          AND fingerprint=:fingerprint"""
-                    ),
-                    {
-                        "segment": segment["segment_id"],
-                        "stage": stage,
-                        "fingerprint": fingerprint,
-                    },
-                )
-            work_by_stage[stage] = work_id
-            if stage != "tracking" and "tracking" in work_by_stage:
-                db.execute(
-                    text(
-                        """INSERT INTO archive_work_dependencies(
-                            site_id,work_id,prerequisite_work_id)
-                        VALUES (:site,:work,:prerequisite)
-                        ON CONFLICT DO NOTHING"""
-                    ),
-                    {
-                        "site": site,
-                        "work": work_id,
-                        "prerequisite": work_by_stage["tracking"],
-                    },
-                )
-            db.execute(
-                text(
-                    """INSERT INTO archive_request_work(site_id,request_id,work_id)
-                    VALUES (:site,:request,:work)
-                    ON CONFLICT (request_id,work_id) DO UPDATE
-                    SET active=true,attached_at=clock_timestamp()"""
-                ),
-                {"site": site, "request": request_id, "work": work_id},
-            )
+    attach_work(db, site, request_id, inspection["segments"], scope.features, 0)
     if not inspection["segments"]:
         has_gap = any(item["missing_seconds"] for item in inspection["coverage"])
         db.execute(
@@ -435,13 +439,15 @@ def _set_subscriber_state(site, request, db, state):
         raise HTTPException(409, f"Cannot {state} a {current['status']} request")
     row = db.execute(
         text(
-            "SELECT state FROM archive_processing_requests "
+            "SELECT state,schedule_id FROM archive_processing_requests "
             "WHERE site_id=:site AND id=:request FOR UPDATE"
         ),
         {"site": site, "request": request},
     ).one_or_none()
     if row is None:
         raise HTTPException(404, "Unknown processing request")
+    if row.schedule_id is not None:
+        raise HTTPException(409, "Use the indexing schedule controls")
     if row.state == "cancelled" or (
         state != "cancelled" and row.state in {"completed", "partial", "failed"}
     ):

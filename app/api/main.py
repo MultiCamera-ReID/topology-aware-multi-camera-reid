@@ -1,11 +1,15 @@
 """FastAPI application entry point."""
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.api.archive_processing import router as archive_processing
 from app.api.archive_search import router as archive_search
 from app.api.discovery import router as discovery
 from app.api.images import router as images
+from app.api.indexing import router as indexing
+from app.api.indexing import scheduler_loop as indexing_scheduler_loop
 from app.api.maps import router as maps
 from app.api.match_review import router as match_review
 from app.api.on_demand import router as on_demand
@@ -18,9 +22,30 @@ from app.api.semantic import router as semantic
 from app.api.sessions import router as sessions
 from app.api.topology_config import router as topology_config
 
+
+@asynccontextmanager
+async def lifespan(_app):
+    import threading
+
+    stop = threading.Event()
+    thread = threading.Thread(
+        target=indexing_scheduler_loop,
+        args=(stop,),
+        name="archive-index-scheduler",
+        daemon=True,
+    )
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=5)
+
+
 app = FastAPI(
     title="Topology-Aware Multi-Camera Re-ID API",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 
@@ -46,3 +71,4 @@ app.include_router(on_demand)
 app.include_router(search_plans)
 app.include_router(archive_processing)
 app.include_router(archive_search)
+app.include_router(indexing)
