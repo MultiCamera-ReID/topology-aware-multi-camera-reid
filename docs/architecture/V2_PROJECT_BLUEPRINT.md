@@ -105,12 +105,12 @@ Parse intent, subject, attributes, reference media, action, relation, location, 
 | Coverage and system | “Which cameras were unavailable?” | Read catalogue and health data without inference |
 | Follow-ups, exclusions, sorting | “Exclude the lobby and show the earliest ten” | Revise prior plan and show changed scope |
 | Ambiguous or broad | “Find something suspicious” | Ask for observable criteria, date and scope before costly work |
-| Multilingual | English, Malayalam, Manglish, Hindi | Test equivalent requests against identical structured fields |
+| Conversational refinement | “Also include the east wing and show the earliest five” | Preserve turn history, carry unchanged scope, and require review of a new plan |
 | Objects and interactions | “A bag left behind” | Require object tracking and persistence evidence |
 | Activities and events | “Someone fell on the stairs” | Require validated temporal models and supporting clips |
 | Counting and comparisons | “Which entrance was busiest?” | Define entries versus occupancy, remove overlap duplicates and expose gaps |
 
-Deliver appearance, reference, time, spatial, combined, coverage and clarification flows first. Add conversational and multilingual parsing, then validated object, event, activity and counting modules. A still-image match alone cannot confirm a temporal event.
+Deliver appearance, reference, time, spatial, combined, coverage and clarification flows first. Add English conversational refinement, then validated object, event, activity and counting modules. Multilingual parsing is outside the current project scope. A still-image match alone cannot confirm a temporal event.
 
 ## 8. Proposed API and screens
 

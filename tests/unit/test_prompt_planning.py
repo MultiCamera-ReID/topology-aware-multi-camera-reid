@@ -1,6 +1,6 @@
 """Deterministic first-pass prompt parsing for V2."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from app.search.prompts import interpret
@@ -215,55 +215,6 @@ def test_m9_capability_examples_keep_claims_inside_validated_scope():
     )
 
 
-def test_m10_supported_languages_normalize_to_same_structured_plan():
-    _, _, _, locations, cameras, edges = _context()
-    now = datetime(2026, 12, 26, tzinfo=UTC)
-    prompts = [
-        "Find a person in a red jacket near East Entrance in the past 24 hours",
-        "കഴിഞ്ഞ 24 മണിക്കൂറിൽ East Entrance സമീപം ചുവന്ന ജാക്കറ്റ് ധരിച്ച വ്യക്തിയെ കണ്ടെത്തുക",
-        "पिछले 24 घंटे East Entrance के पास लाल जैकेट पहने व्यक्ति खोजें",
-        "kazhinja 24 hours East Entrance aduthu chuvanna jacket itta "
-        "personine kandupidikkuka",
-    ]
-    results = [
-        interpret(prompt, "UTC", locations, cameras, edges, now) for prompt in prompts
-    ]
-    assert [result["language"] for result in results] == [
-        "english",
-        "malayalam",
-        "hindi",
-        "manglish",
-    ]
-    fields = (
-        "status",
-        "intent",
-        "attributes",
-        "location",
-        "camera_scope",
-        "time_range",
-    )
-    baseline = {field: results[0][field] for field in fields}
-    for result in results[1:]:
-        assert {field: result[field] for field in fields} == baseline
-
-
-def test_m10_ambiguous_hindi_relative_day_is_not_guessed():
-    _, _, _, locations, cameras, edges = _context()
-    result = interpret(
-        "व्यक्ति कल खोजें",
-        "UTC",
-        locations,
-        cameras,
-        edges,
-        datetime(2026, 12, 26, tzinfo=UTC),
-    )
-    assert result["language"] == "hindi"
-    assert result["status"] == "clarification"
-    assert any(
-        "can mean yesterday or tomorrow" in item for item in result["clarifications"]
-    )
-
-
 def test_m10_followup_inherits_scope_and_changes_order_and_quantity():
     lobby, hall, _, locations, cameras, edges = _context()
     now = datetime(2026, 12, 26, tzinfo=UTC)
@@ -283,6 +234,11 @@ def test_m10_followup_inherits_scope_and_changes_order_and_quantity():
     assert result["sort"] == "earliest"
     assert result["limit"] == 5
     assert result["attributes"] == {"colors": ["red"], "clothing": ["jacket"]}
+
+    more = interpret("show 5 more", "UTC", locations, cameras, edges, now)
+    expanded_results = merge_followup(previous, more, "show 5 more")
+    assert expanded_results["limit"] == 25
+
     changed = interpret(
         "change to a blue shirt instead", "UTC", locations, cameras, edges, now
     )
@@ -293,6 +249,12 @@ def test_m10_followup_inherits_scope_and_changes_order_and_quantity():
         "colors": ["blue"],
         "clothing": ["shirt"],
     }
+    negated = interpret("not red but blue", "UTC", locations, cameras, edges, now)
+    negated_attributes = merge_followup(previous, negated, "not red but blue")
+    assert negated_attributes["attributes"] == {
+        "colors": ["blue"],
+        "clothing": ["jacket"],
+    }
 
     added = interpret("also include East Wing", "UTC", locations, cameras, edges, now)
     expanded = merge_followup(previous, added, "also include East Wing")
@@ -300,35 +262,7 @@ def test_m10_followup_inherits_scope_and_changes_order_and_quantity():
     assert expanded["camera_scope"]["included_camera_ids"] == sorted([lobby, hall])
 
 
-def test_m10_unavailable_capabilities_keep_the_same_intent_multilingually():
-    _, _, _, locations, cameras, edges = _context()
-    now = datetime(2026, 12, 26, tzinfo=UTC)
-    object_prompts = [
-        "Find a person carrying a backpack in the past 24 hours",
-        "पिछले 24 घंटे व्यक्ति बैग",
-        "കഴിഞ്ഞ 24 മണിക്കൂറിൽ വ്യക്തിയെ ബാഗ്",
-        "kazhinja 24 hours personine backpack",
-    ]
-    activity_prompts = [
-        "Find someone running in the past 24 hours",
-        "पिछले 24 घंटे व्यक्ति दौड़ते",
-        "കഴിഞ്ഞ 24 മണിക്കൂറിൽ വ്യക്തി ഓടുന്ന",
-        "kazhinja 24 hours vyakthi odunna",
-    ]
-    for prompts, intent in (
-        (object_prompts, "object_search"),
-        (activity_prompts, "activity_search"),
-    ):
-        results = [
-            interpret(prompt, "UTC", locations, cameras, edges, now)
-            for prompt in prompts
-        ]
-        assert {result["intent"] for result in results} == {intent}
-        assert {result["status"] for result in results} == {"unsupported"}
-        assert all(result["limitations"] for result in results)
-
-
-def test_m10_malayalam_followup_addition_expands_the_camera_scope():
+def test_m10_time_replacement_and_vague_time_shift_are_explicit():
     lobby, hall, _, locations, cameras, edges = _context()
     now = datetime(2026, 12, 26, tzinfo=UTC)
     previous = interpret(
@@ -339,13 +273,25 @@ def test_m10_malayalam_followup_addition_expands_the_camera_scope():
         edges,
         now,
     )
-    updated = interpret(
-        "കൂടി ഉൾപ്പെടുത്തുക East Wing", "UTC", locations, cameras, edges, now
+    replacement = interpret(
+        "Find a person in the past 3 hours", "UTC", locations, cameras, edges, now
     )
-    result = merge_followup(previous, updated, "കൂടി ഉൾപ്പെടുത്തുക East Wing")
-    assert result["language"] == "malayalam"
-    assert result["status"] == "ready"
-    assert result["camera_scope"]["included_camera_ids"] == sorted([lobby, hall])
+    revised = merge_followup(previous, replacement, "Find a person in the past 3 hours")
+    assert revised["status"] == "ready"
+    assert revised["time_range"]["source"] == "prompt"
+    assert revised["time_range"]["ends_at"] - revised["time_range"][
+        "starts_at"
+    ] == timedelta(hours=3)
+    assert revised["camera_scope"]["included_camera_ids"] == sorted([lobby, hall])
+
+    vague = interpret("move it earlier", "UTC", locations, cameras, edges, now)
+    clarified = merge_followup(previous, vague, "move it earlier")
+    assert clarified["status"] == "clarification"
+    assert clarified["time_range"]["starts_at"] == previous["time_range"]["starts_at"]
+    assert any(
+        "Give the new start and end time" in item
+        for item in clarified["clarifications"]
+    )
 
 
 def test_m10_followup_replaces_and_excludes_registered_locations():

@@ -1,66 +1,43 @@
-# M10 conversational and multilingual prompts
+# M10 English conversational search refinement
 
-M10 adds an offline phrase-mapping subset for English, Malayalam, Manglish,
-and Hindi, plus plan-scoped conversational refinement. It is deliberately not
-a general translator or an unconstrained language model. Every normalized
-prompt still goes through the M6 deterministic validator and the same site
-registry and time-zone checks.
+M10 focuses on English prompts and conversation context. Multilingual prompt
+translation is outside the requested project scope. Every follow-up still
+passes the deterministic M6 validator and uses the site's configured registry,
+time zone, topology and on-demand planner.
 
-## Multilingual subset
+## Follow-up behavior
 
-The supported lexicon covers common people, colors, clothing, selected object
-and activity words, nearby registered places, today/yesterday, and the `past
-24 hours` range. Object and activity phrases still receive M9's explicit
-unavailable capability result; normalization only makes their intent
-classification consistent across languages. Site location names should be
-entered exactly as they appear in Camera registry. English postpositions such
-as `near` can appear before or after the registered name in a mapped prompt.
-Unknown phrases remain visible in `normalized_prompt` and produce ordinary
-clarification or unsupported results. Hindi `कल` is ambiguous between
-yesterday and tomorrow, so the planner asks the operator to specify a date or
-clear range instead of choosing one.
+`POST /v2/sites/{site}/search-plans/{plan}/follow-up` refines a saved prompt
+plan and creates a new expiring review plan. It never starts processing by
+itself. Time and camera scope carry forward when the follow-up leaves them
+unchanged. Explicit time expressions replace the old range. Registered
+locations replace the current camera set; `also`, `add`, or `include` adds
+location cameras to it, and exclusions remove matching cameras. Appearance
+terms can be added, removed with `not` or `without`, or replaced with phrases
+such as `change to a blue shirt instead`. Sort order and result quantity can be
+changed; `show five more` increases the previous limit, capped at 100.
 
-`interpretation.language` reports the detected language and
-`interpretation.normalized_prompt` shows the locally mapped text. No prompt is
-sent to an external translation service. Unit examples assert identical
-structured status, intent, attributes, location, topology camera scope, and
-time range for equivalent supported English, Malayalam, Manglish, and Hindi
-prompts. Equivalent object and activity prompts also keep the same typed
-unsupported intent across the four tested languages.
+Vague time changes such as `move it earlier` ask for a concrete range instead
+of silently leaving the old time unchanged. Unknown locations, empty camera
+sets and unsupported capabilities return a clarification or limitation.
 
-## Conversational refinement
+## Conversation history
 
-`POST /v2/sites/{site}/search-plans/{plan}/follow-up` accepts a new prompt
-against a saved prompt plan. A follow-up with no date inherits the prior time
-range; one with no place inherits the previous camera scope. Explicit new
-locations replace the old scope; `also`, `add`, or `include` unions the new
-location cameras with the old scope. Location exclusions remove matching
-cameras. Unspecified appearance terms, ordering, and result quantity carry
-forward; `change to ... instead` replaces prior appearance terms. A new plan is
-created for review and never starts processing
-automatically. The old plan, results, and topology revision are retained.
+Migration `0012_conversation_turns` adds an append-only JSON turn list to each
+prompt plan and backfills existing prompt plans. A successful refinement
+creates a new plan carrying the full history. A clarification is recorded on
+the current context plan so the user can correct it and continue. Scope edits
+copy the history to their replacement plan. The `/investigate` screen shows
+the turns and leaves the follow-up field available after a clarification.
 
-The `/investigate` screen provides a refinement field after a ready plan and
-shows the new proposed scope. An operator can edit it and start the new plan
-using the existing on-demand flow.
+Old plans and search requests remain intact. The new plan is what the operator
+reviews and submits, so scope changes do not silently restart or broaden a
+search.
 
-Follow-up scope edits were checked for inheriting context, replacing a place,
-adding a place in English and Malayalam, excluding a place, changing result
-order/quantity, and replacing appearance attributes. An unknown place remains
-a clarification instead of falling back silently to all cameras.
+## Verification and limits
 
-## Limits and verification
-
-Supported vocabulary and refinement rules are finite. The feature does not
-translate arbitrary prose, infer a location alias, or resolve Hindi relative
-date ambiguity without clarification. Unsupported languages return a
-clarification. These boundaries keep translated prompts from silently
-changing scope.
-
-Unit coverage compares equivalent structured plans in four language forms,
-checks object/activity intent parity and ambiguous Hindi `कल`, and checks
-inherited time/camera scope plus quantity/order changes, attribute replacement,
-and location add/replace/exclude. Live verification on the SCOUT demo confirms
-that a follow-up creates a new plan, inherits time, and replaces red jacket
-with blue shirt; a Manglish activity request receives the same explicit M9
-limitation. The production UI build and API health check pass.
+Unit coverage checks time and camera inheritance, explicit time replacement,
+location add/replace/exclude, appearance add/remove/replace, sorting, quantity
+increase and vague-time clarification. Database-backed live checks verify
+turn persistence, clarification correction and a newly created plan. The
+project supports English prompt parsing only; it does not translate prompts.

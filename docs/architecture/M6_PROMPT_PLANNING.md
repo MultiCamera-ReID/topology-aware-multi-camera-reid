@@ -52,7 +52,8 @@ registered names, or time scope is missing. It reports object, activity,
 reference-image and vague event requests as unsupported or needing clarification
 rather than claiming these capabilities. Searchable location aliases, freeform
 semantic descriptions, multilingual prompts, reference images, object/event
-models, conversational follow-up, and actual result ranking are future work.
+models, and actual result ranking are future work. English conversational
+follow-up is delivered in M10.
 
 ## Topology meaning in M6
 

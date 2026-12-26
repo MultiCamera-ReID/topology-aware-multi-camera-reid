@@ -18,7 +18,7 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
     excluded_ids = set(
         (updated.get("camera_scope") or {}).get("excluded_camera_ids", [])
     )
-    lower = (updated.get("normalized_prompt") or prompt).lower()
+    lower = prompt.lower()
 
     if not updated_locations:
         camera_ids = prior_camera_ids
@@ -52,6 +52,13 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
 
     old_attributes = previous.get("attributes") or {}
     new_attributes = updated.get("attributes") or {}
+    removed_attributes = set(
+        re.findall(
+            r"\b(?:not|without|exclude|excluding|except|remove)\s+"
+            r"(?:the\s+|a\s+|an\s+)?([a-z]+)\b",
+            lower,
+        )
+    )
     if previous.get("subject") == "person" and updated.get("intent") == "person_search":
         replaces_attributes = bool(
             re.search(r"\b(instead|replace|change|switch)\b", lower)
@@ -60,7 +67,8 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
             key: sorted(
                 set(new_attributes.get(key, []))
                 if replaces_attributes and new_attributes.get(key)
-                else set(old_attributes.get(key, [])) | set(new_attributes.get(key, []))
+                else set(old_attributes.get(key, [])) - removed_attributes
+                | set(new_attributes.get(key, []))
             )
             for key in {"colors", "clothing"}
         }
@@ -69,7 +77,7 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
     has_order = bool(re.search(r"\b(earliest|latest|first|last|top)\b", lower))
     has_quantity = bool(
         re.search(
-            r"\b(show|top|first|last|earliest|latest)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty)\b",
+            r"\b(show|top|next|first|last|earliest|latest)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty)\b",
             lower,
         )
     )
@@ -84,6 +92,17 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
         if item != MISSING_TIME
         and not (item == PERSON_CLARIFICATION and previous.get("subject") == "person")
     ]
+    moves_time_without_range = bool(
+        re.search(
+            r"\b(move|shift|extend|shorten|make)\b.{0,32}\b(earlier|later|longer|shorter)\b",
+            lower,
+        )
+    ) and not updated.get("time_range")
+    if moves_time_without_range:
+        clarifications.append(
+            "Give the new start and end time; I will not change the saved time "
+            "range based on 'earlier' or 'later' alone."
+        )
     result["clarifications"] = clarifications
     result["warnings"] = list(updated.get("warnings", []))
     result["status"] = (
@@ -99,4 +118,9 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
         )
         if MISSING_TIME not in result["clarifications"]:
             result["clarifications"].append(MISSING_TIME)
+    if re.search(r"\bmore\b", lower) and has_quantity:
+        result["limit"] = min(
+            100,
+            previous.get("limit", 20) + updated.get("limit", 20),
+        )
     return result

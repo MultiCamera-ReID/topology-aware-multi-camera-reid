@@ -6,8 +6,6 @@ import re
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.search.languages import normalize_prompt
-
 COLORS = {
     "black",
     "blue",
@@ -363,15 +361,23 @@ def _locations(prompt, locations, cameras, topology_edges, time_range):
 
 def _attributes(prompt):
     lower = prompt.lower()
-    colors = [color for color in COLORS if re.search(rf"\b{color}\b", lower)]
-    clothing = [item for item in CLOTHING if re.search(rf"\b{item}\b", lower)]
+
+    def included(term):
+        return re.search(rf"\b{term}\b", lower) and not re.search(
+            rf"\b(?:not|without|exclude|excluding|except|remove)\s+"
+            rf"(?:the\s+|a\s+|an\s+)?{term}\b",
+            lower,
+        )
+
+    colors = [color for color in COLORS if included(color)]
+    clothing = [item for item in CLOTHING if included(item)]
     return {"colors": sorted(colors), "clothing": sorted(clothing)}
 
 
 def _quantity(prompt):
     lower = prompt.lower()
     match = re.search(
-        r"\b(?P<order>earliest|latest|first|last|top|show)\s+(?P<amount>\d+|"
+        r"\b(?P<order>earliest|latest|first|last|top|show|next)\s+(?P<amount>\d+|"
         + "|".join(NUMBERS)
         + r")\b",
         lower,
@@ -394,9 +400,9 @@ def interpret(prompt, timezone, locations, cameras, topology_edges, now=None):
     current = now or datetime.now(UTC)
     if current.tzinfo is None or current.utcoffset() is None:
         raise ValueError("Parser clock must be timezone aware")
-    normalized, language, language_clarifications = normalize_prompt(prompt)
+    normalized = " ".join(prompt.split())
     lower = normalized.lower()
-    clarifications = list(language_clarifications)
+    clarifications = []
     limitations = []
     warnings = []
     if not normalized:
@@ -525,8 +531,6 @@ def interpret(prompt, timezone, locations, cameras, topology_edges, now=None):
         status = "unsupported" if limitations else "clarification"
     return {
         "status": status,
-        "language": language,
-        "normalized_prompt": normalized,
         "intent": intent,
         "subject": (
             "person"

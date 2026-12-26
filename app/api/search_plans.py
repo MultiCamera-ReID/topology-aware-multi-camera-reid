@@ -333,12 +333,17 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
         features=features,
     )
     preview = make_plan(site, request, db)
+    conversation = [
+        {"role": "user", "prompt": body.prompt},
+        {"role": "assistant", "prompt": "Review the proposed scope and coverage."},
+    ]
     db.execute(
         text(
             """UPDATE archive_processing_plans
             SET original_prompt=:prompt,
                 interpretation=CAST(:interpretation AS jsonb),
-                topology_revision=:revision
+                topology_revision=:revision,
+                prompt_turns=CAST(:turns AS jsonb)
             WHERE site_id=:site AND id=:plan"""
         ),
         {
@@ -350,6 +355,7 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
                 ),
             ),
             "revision": parsed["topology_revision"],
+            "turns": json.dumps(conversation),
             "site": site,
             "plan": preview["id"],
         },
@@ -363,6 +369,7 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
     return {
         "status": status,
         "interpretation": parsed,
+        "conversation": conversation,
         "processing": {**preview, "plan_id": preview["id"]},
         "execution_available": True,
         "message": (
@@ -377,7 +384,8 @@ def refine_prompt(site: UUID, plan: UUID, body: PromptRequest, db: SessionDep):
     previous_row = (
         db.execute(
             text(
-                "SELECT original_prompt,interpretation FROM archive_processing_plans "
+                "SELECT original_prompt,interpretation,prompt_turns "
+                "FROM archive_processing_plans "
                 "WHERE site_id=:site AND id=:plan AND original_prompt IS NOT NULL"
             ),
             {"site": site, "plan": plan},
@@ -387,6 +395,10 @@ def refine_prompt(site: UUID, plan: UUID, body: PromptRequest, db: SessionDep):
     )
     if previous_row is None:
         raise HTTPException(404, "Unknown prompt search plan")
+    conversation = list(previous_row["prompt_turns"] or [])
+    if not conversation and previous_row["original_prompt"]:
+        conversation.append({"role": "user", "prompt": previous_row["original_prompt"]})
+    conversation.append({"role": "user", "prompt": body.prompt})
     timezone, locations, cameras, topology = _site_context(db, site)
     parsed = interpret(
         body.prompt,
@@ -400,9 +412,29 @@ def refine_prompt(site: UUID, plan: UUID, body: PromptRequest, db: SessionDep):
     )
     interpretation["topology_revision"] = topology["revision"] if topology else 0
     if interpretation["status"] != "ready":
+        details = interpretation.get("clarifications", []) + interpretation.get(
+            "limitations", []
+        )
+        conversation.append(
+            {
+                "role": "assistant",
+                "prompt": " ".join(details) or "Please refine the request.",
+            }
+        )
+        db.execute(
+            text(
+                "UPDATE archive_processing_plans "
+                "SET prompt_turns=CAST(:turns AS jsonb) "
+                "WHERE site_id=:site AND id=:plan"
+            ),
+            {"turns": json.dumps(conversation), "site": site, "plan": plan},
+        )
+        db.commit()
         return {
             "status": interpretation["status"],
             "interpretation": interpretation,
+            "conversation": conversation,
+            "context_plan_id": str(plan),
             "processing": None,
         }
 
@@ -414,9 +446,26 @@ def refine_prompt(site: UUID, plan: UUID, body: PromptRequest, db: SessionDep):
         interpretation["clarifications"].append(
             "The refined camera scope is empty. Add a registered camera or location."
         )
+        conversation.append(
+            {
+                "role": "assistant",
+                "prompt": interpretation["clarifications"][-1],
+            }
+        )
+        db.execute(
+            text(
+                "UPDATE archive_processing_plans "
+                "SET prompt_turns=CAST(:turns AS jsonb) "
+                "WHERE site_id=:site AND id=:plan"
+            ),
+            {"turns": json.dumps(conversation), "site": site, "plan": plan},
+        )
+        db.commit()
         return {
             "status": "clarification",
             "interpretation": interpretation,
+            "conversation": conversation,
+            "context_plan_id": str(plan),
             "processing": None,
         }
     starts_at = datetime.fromisoformat(
@@ -432,15 +481,22 @@ def refine_prompt(site: UUID, plan: UUID, body: PromptRequest, db: SessionDep):
         features=_features(),
     )
     preview = make_plan(site, request, db)
-    prompt_history = f"{previous_row['original_prompt']}\nFollow-up: {body.prompt}"
+    conversation.append(
+        {
+            "role": "assistant",
+            "prompt": "A new review plan is ready. Check the updated scope "
+            "before starting it.",
+        }
+    )
     db.execute(
         text(
             "UPDATE archive_processing_plans SET original_prompt=:prompt, "
-            "interpretation=CAST(:data AS jsonb),topology_revision=:revision "
+            "interpretation=CAST(:data AS jsonb),topology_revision=:revision, "
+            "prompt_turns=CAST(:turns AS jsonb) "
             "WHERE site_id=:site AND id=:plan"
         ),
         {
-            "prompt": prompt_history,
+            "prompt": previous_row["original_prompt"],
             "data": json.dumps(
                 interpretation,
                 default=lambda value: (
@@ -448,6 +504,7 @@ def refine_prompt(site: UUID, plan: UUID, body: PromptRequest, db: SessionDep):
                 ),
             ),
             "revision": interpretation["topology_revision"],
+            "turns": json.dumps(conversation),
             "site": site,
             "plan": preview["id"],
         },
@@ -461,6 +518,7 @@ def refine_prompt(site: UUID, plan: UUID, body: PromptRequest, db: SessionDep):
     return {
         "status": status,
         "interpretation": interpretation,
+        "conversation": conversation,
         "processing": {**preview, "plan_id": preview["id"]},
         "execution_available": True,
         "message": "The follow-up created a new review plan. Confirm its scope "
@@ -474,7 +532,7 @@ def get_plan(site: UUID, plan: UUID, db: SessionDep):
         db.execute(
             text(
                 "SELECT id,scope,expires_at,original_prompt,interpretation,"
-                "topology_revision FROM archive_processing_plans "
+                "topology_revision,prompt_turns FROM archive_processing_plans "
                 "WHERE site_id=:site AND id=:plan"
             ),
             {"site": site, "plan": plan},
@@ -492,7 +550,8 @@ def revise_scope(site: UUID, plan: UUID, body: ScopeEdit, db: SessionDep):
     original = (
         db.execute(
             text(
-                "SELECT original_prompt,interpretation FROM archive_processing_plans "
+                "SELECT original_prompt,interpretation,prompt_turns "
+                "FROM archive_processing_plans "
                 "WHERE site_id=:site AND id=:plan AND original_prompt IS NOT NULL"
             ),
             {"site": site, "plan": plan},
@@ -529,11 +588,16 @@ def revise_scope(site: UUID, plan: UUID, body: ScopeEdit, db: SessionDep):
     db.execute(
         text(
             "UPDATE archive_processing_plans SET original_prompt=:prompt, "
-            "interpretation=CAST(:data AS jsonb),topology_revision=:revision "
+            "interpretation=CAST(:data AS jsonb),topology_revision=:revision, "
+            "prompt_turns=CAST(:turns AS jsonb) "
             "WHERE site_id=:site AND id=:plan"
         ),
         {
             "prompt": original["original_prompt"],
+            "turns": json.dumps(
+                original["prompt_turns"]
+                or [{"role": "user", "prompt": original["original_prompt"]}]
+            ),
             "data": json.dumps(
                 interpretation,
                 default=lambda value: (
@@ -551,6 +615,8 @@ def revise_scope(site: UUID, plan: UUID, body: ScopeEdit, db: SessionDep):
         if any(row["missing_seconds"] > 0 for row in preview["coverage"])
         else "ready",
         "interpretation": interpretation,
+        "conversation": original["prompt_turns"]
+        or [{"role": "user", "prompt": original["original_prompt"]}],
         "processing": {"plan_id": preview["id"], **preview},
         "execution_available": True,
     }
