@@ -9,6 +9,11 @@ type Snapshot={
   sources:{id:string;adapter:string;secret_configured:boolean;settings:Record<string,unknown>}[];
   bindings:{id:string;camera_id:string;source_id:string;channel:string;starts_at:string;ends_at:string|null}[];
 };
+type TopologyEdge={source_camera_id:string;target_camera_id:string;relationship:"transition"|"overlap";
+  travel_seconds:[number,number,number]|null;distance_m:number|null;uncertainty:"low"|"medium"|"high";
+  provenance:string;effective_from:string|null;effective_to:string|null};
+type Topology={revision:number;created_at:string|null;cameras:Entry[];edges:TopologyEdge[];
+  validation:{valid:boolean;unconnected_camera_ids:string[];warnings:{code:string;message:string}[]}};
 type DiscoveryResult={
   candidate_count:number;truncated:boolean;
   next_cursor:{channel:string;path:string}|null;
@@ -39,6 +44,7 @@ export function Registry(){
   const [sites,setSites]=useState<(Entry & {timezone:string})[]>([]);
   const [site,setSite]=useState("");
   const [data,setData]=useState<Snapshot>();
+  const [topology,setTopology]=useState<Topology>();
   const [edit,setEdit]=useState("");
   const [sourceEdit,setSourceEdit]=useState("");
   const [discovery,setDiscovery]=useState<DiscoveryResult>();
@@ -56,6 +62,7 @@ export function Registry(){
   async function select(id:string,selectedCamera=""){
     setBusy(true);
     setData(undefined);
+    setTopology(undefined);
     setEdit(selectedCamera);
     setSourceEdit("");
     setDiscovery(undefined);
@@ -67,7 +74,12 @@ export function Registry(){
     setPreviews({});
     setSite(id);
     setError("");
-    try{if(id)setData(await request<Snapshot>("/"+id))}
+    try{if(id){
+      const [snapshot,graph]=await Promise.all([
+        request<Snapshot>("/"+id),request<Topology>("/"+id+"/topology")
+      ]);
+      setData(snapshot);setTopology(graph);
+    }}
     catch(e){setError(String(e))}
     finally{setBusy(false)}
   }
@@ -130,12 +142,26 @@ export function Registry(){
         });
       }else if(kind==="locations"){
         await request("/"+site+"/locations","POST",{...fields,parent_id:fields.parent_id||null});
+      }else if(kind==="topology-edge"){
+        if(!topology)throw new Error("Topology has not loaded yet");
+        const relationship=String(fields.relationship) as TopologyEdge["relationship"];
+        const first=String(fields.source_camera_id),second=String(fields.target_camera_id);
+        if(first===second)throw new Error("Choose two different cameras");
+        const edge:TopologyEdge={source_camera_id:relationship==="overlap"&&first>second?second:first,
+          target_camera_id:relationship==="overlap"&&first>second?first:second,relationship,
+          travel_seconds:relationship==="transition"?[Number(fields.low),Number(fields.typical),Number(fields.high)]:null,
+          distance_m:fields.distance_m?Number(fields.distance_m):null,
+          uncertainty:String(fields.uncertainty) as TopologyEdge["uncertainty"],
+          provenance:String(fields.provenance||"manual"),
+          effective_from:fields.effective_from?String(fields.effective_from):null,
+          effective_to:fields.effective_to?String(fields.effective_to):null};
+        setTopology({...topology,edges:[...topology.edges,edge]});
       }else{
         await request("/"+site+"/cameras"+(edit?"/"+edit:""),edit?"PUT":"POST",
           {...fields,location_id:fields.location_id||null});
       }
       form.reset();
-      await select(id,kind==="sites"?"":edit);
+      if(kind!=="topology-edge")await select(id,kind==="sites"?"":edit);
     }catch(e){setError(String(e))}
     finally{setBusy(false)}
   }
@@ -177,6 +203,16 @@ export function Registry(){
     }catch(error){setError(String(error))}
     finally{setBusy(false)}
   }
+  async function saveTopology(){
+    if(!topology)return;
+    setBusy(true);setError("");
+    try{
+      await request<Topology>("/"+site+"/topology","POST",{
+        expected_revision:topology.revision,edges:topology.edges
+      });
+      setTopology(await request<Topology>("/"+site+"/topology"));
+    }catch(e){setError(String(e))}finally{setBusy(false)}
+  }
   return <main className="registryPage">
     <a href="/"><ArrowLeft size={16}/> Cameras</a>
     <h1>Camera registry</h1>
@@ -209,6 +245,42 @@ export function Registry(){
             <Camera size={17}/><strong>{c.name}</strong>
             <span>{data.locations.find(l=>l.id===c.location_id)?.name||"Unassigned"}</span>
           </button>)}
+        </section>
+        <section>
+          <h2>Camera topology</h2>
+          {topology&&<>
+            <p>Revision {topology.revision} · published changes are immutable revisions.</p>
+            <p>Transitions are directional. Overlapping views are a symmetric pair. Travel bounds
+              are fastest, typical and slowest seconds from the first camera to the second.</p>
+            {topology.edges.map((edge,index)=><div className="topologyEdge" key={`${edge.source_camera_id}-${edge.target_camera_id}-${index}`}>
+              <span>{topology.cameras.find(c=>c.id===edge.source_camera_id)?.name||edge.source_camera_id.slice(0,8)}
+                {edge.relationship==="overlap"?" ↔ ":" → "}
+                {topology.cameras.find(c=>c.id===edge.target_camera_id)?.name||edge.target_camera_id.slice(0,8)}</span>
+              <span>{edge.relationship==="overlap"?"Overlapping views":`${edge.travel_seconds?.join(" / ")} sec (fastest / typical / slowest)`}
+                {` · ${edge.uncertainty} uncertainty · ${edge.provenance}`}</span>
+              <button type="button" onClick={()=>setTopology({...topology,edges:topology.edges.filter((_,i)=>i!==index)})}>Remove</button>
+            </div>)}
+            {topology.validation.warnings.map((warning,index)=><p key={index}>{warning.message}</p>)}
+            <form data-kind="topology-edge" onSubmit={submit}>
+              <label>Relationship<select name="relationship"><option value="transition">Directed camera transition</option>
+                <option value="overlap">Overlapping camera views</option></select></label>
+              <label>From / first camera<select name="source_camera_id" required>{topology.cameras.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+              <label>To / second camera<select name="target_camera_id" required>{topology.cameras.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+              <div className="topologyBounds">
+                <label>Fastest seconds<input name="low" type="number" min="0" step="0.1" defaultValue="10"/></label>
+                <label>Typical seconds<input name="typical" type="number" min="0" step="0.1" defaultValue="30"/></label>
+                <label>Slowest seconds<input name="high" type="number" min="0" step="0.1" defaultValue="60"/></label>
+              </div>
+              <label>Distance in metres (optional)<input name="distance_m" type="number" min="0.1" step="0.1"/></label>
+              <label>Uncertainty<select name="uncertainty"><option value="high">High · unverified</option>
+                <option value="medium">Medium</option><option value="low">Low · verified</option></select></label>
+              <label>Evidence / provenance<input name="provenance" defaultValue="manual" maxLength={120}/></label>
+              <label>Effective from (optional, ISO timestamp with offset)<input name="effective_from" placeholder="2026-01-01T00:00:00+05:30"/></label>
+              <label>Effective to (optional, ISO timestamp with offset)<input name="effective_to" placeholder="2027-01-01T00:00:00+05:30"/></label>
+              <button>Add relationship</button>
+            </form>
+            <button type="button" disabled={busy} onClick={()=>void saveTopology()}>Publish topology revision</button>
+          </>}
         </section>
         <section>
           <h2>{camera?"Edit camera":"Register camera"}</h2>

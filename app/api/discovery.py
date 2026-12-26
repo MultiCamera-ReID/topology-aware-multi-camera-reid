@@ -391,7 +391,10 @@ def reconcile_source(site: UUID, source: UUID, body: Reconcile, db: SessionDep):
             FROM archive_source_files f LEFT JOIN archive_revision_status r
                 ON r.site_id=f.site_id AND r.revision_id=f.revision_id
             WHERE f.site_id=:site AND f.source_id=:source
-              AND (CAST(:after_path AS text) IS NULL OR f.external_key>CAST(:after_path AS text))
+              AND (
+                CAST(:after_path AS text) IS NULL
+                OR f.external_key>CAST(:after_path AS text)
+              )
             ORDER BY f.external_key LIMIT :limit_plus_one"""
             ),
             {

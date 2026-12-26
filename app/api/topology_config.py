@@ -1,0 +1,261 @@
+"""Versioned, site-scoped camera topology configuration."""
+
+import json
+from datetime import UTC
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    StringConstraints,
+    model_validator,
+)
+from sqlalchemy import text
+
+from app.api.runs import SessionDep
+
+router = APIRouter(prefix="/v2/sites/{site}/topology", tags=["Site topology"])
+Label = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+]
+TravelBounds = tuple[FiniteFloat, FiniteFloat, FiniteFloat]
+
+
+class Edge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_camera_id: UUID
+    target_camera_id: UUID
+    relationship: Literal["transition", "overlap"]
+    travel_seconds: TravelBounds | None = None
+    distance_m: FiniteFloat | None = Field(default=None, gt=0, le=100_000)
+    uncertainty: Literal["low", "medium", "high"] = "high"
+    provenance: Label = "manual"
+    effective_from: AwareDatetime | None = None
+    effective_to: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def validate_edge(self):
+        if self.source_camera_id == self.target_camera_id:
+            raise ValueError("A camera cannot connect to itself")
+        if self.relationship == "overlap" and str(self.source_camera_id) > str(
+            self.target_camera_id
+        ):
+            raise ValueError("For overlap, list the lexically smaller camera ID first")
+        if self.travel_seconds is not None:
+            low, typical, high = self.travel_seconds
+            if low < 0 or not low <= typical <= high or high > 86_400:
+                raise ValueError("Travel seconds must be ordered within one day")
+        if self.relationship == "overlap" and self.travel_seconds is not None:
+            raise ValueError(
+                "Overlapping views use simultaneous timing, not travel bounds"
+            )
+        if self.relationship == "transition" and self.travel_seconds is None:
+            raise ValueError("Transitions require low, typical and high travel seconds")
+        if (
+            self.effective_from
+            and self.effective_to
+            and self.effective_from.astimezone(UTC) >= self.effective_to.astimezone(UTC)
+        ):
+            raise ValueError("Topology effective end must follow its start")
+        return self
+
+
+class Publish(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision: int = Field(ge=0)
+    edges: list[Edge] = Field(max_length=5000)
+
+
+def current(db, site):
+    return (
+        db.execute(
+            text("""SELECT revision,edges,created_at FROM archive_topology_revisions
+            WHERE site_id=:site ORDER BY revision DESC LIMIT 1"""),
+            {"site": site},
+        )
+        .mappings()
+        .one_or_none()
+    )
+
+
+def validate_site_edges(db, site, edges):
+    cameras = set(
+        db.scalars(
+            text("SELECT id FROM archive_cameras WHERE site_id=:site"), {"site": site}
+        )
+    )
+    unknown = sorted(
+        {
+            str(camera)
+            for edge in edges
+            for camera in (edge.source_camera_id, edge.target_camera_id)
+            if camera not in cameras
+        }
+    )
+    if unknown:
+        raise HTTPException(
+            422, f"Topology references cameras outside this site: {', '.join(unknown)}"
+        )
+    groups = {}
+    for edge in edges:
+        key = (edge.relationship, edge.source_camera_id, edge.target_camera_id)
+        start = edge.effective_from.astimezone(UTC) if edge.effective_from else None
+        end = edge.effective_to.astimezone(UTC) if edge.effective_to else None
+        for old_start, old_end in groups.setdefault(key, []):
+            if (end is None or old_start is None or old_start < end) and (
+                old_end is None or start is None or start < old_end
+            ):
+                raise HTTPException(
+                    422,
+                    "Duplicate or overlapping effective periods for the same camera "
+                    "relationship",
+                )
+        groups[key].append((start, end))
+    return sorted(
+        cameras
+        - {
+            camera
+            for edge in edges
+            for camera in (edge.source_camera_id, edge.target_camera_id)
+        },
+        key=str,
+    )
+
+
+def report(edges, unconnected):
+    warnings = []
+    for camera in unconnected:
+        warnings.append(
+            {
+                "code": "camera_without_links",
+                "camera_id": str(camera),
+                "message": "No topology relationship is configured for this camera.",
+            }
+        )
+    for edge in edges:
+        relationship = (
+            edge.get("relationship") if isinstance(edge, dict) else edge.relationship
+        )
+        uncertainty = (
+            edge.get("uncertainty") if isinstance(edge, dict) else edge.uncertainty
+        )
+        source = (
+            edge.get("source_camera_id")
+            if isinstance(edge, dict)
+            else edge.source_camera_id
+        )
+        target = (
+            edge.get("target_camera_id")
+            if isinstance(edge, dict)
+            else edge.target_camera_id
+        )
+        if relationship == "transition" and uncertainty == "high":
+            warnings.append(
+                {
+                    "code": "high_uncertainty",
+                    "source_camera_id": str(source),
+                    "target_camera_id": str(target),
+                    "message": "This transition is provisional and should be verified.",
+                }
+            )
+    return {
+        "valid": True,
+        "unconnected_camera_ids": [str(camera) for camera in unconnected],
+        "warnings": warnings,
+    }
+
+
+@router.get("")
+def get_topology(site: UUID, db: SessionDep):
+    if (
+        db.scalar(text("SELECT id FROM archive_sites WHERE id=:site"), {"site": site})
+        is None
+    ):
+        raise HTTPException(404, "Unknown site")
+    row = current(db, site)
+    edges = row["edges"] if row else []
+    cameras = (
+        db.execute(
+            text(
+                "SELECT id,name FROM archive_cameras WHERE site_id=:site "
+                "ORDER BY name,id"
+            ),
+            {"site": site},
+        )
+        .mappings()
+        .all()
+    )
+    connected = {edge["source_camera_id"] for edge in edges} | {
+        edge["target_camera_id"] for edge in edges
+    }
+    unconnected = [
+        camera["id"] for camera in cameras if str(camera["id"]) not in connected
+    ]
+    return {
+        "revision": row["revision"] if row else 0,
+        "created_at": row["created_at"] if row else None,
+        "cameras": [dict(camera) for camera in cameras],
+        "edges": edges,
+        "validation": report(edges, unconnected),
+    }
+
+
+@router.get("/history")
+def topology_history(site: UUID, db: SessionDep):
+    if (
+        db.scalar(text("SELECT id FROM archive_sites WHERE id=:site"), {"site": site})
+        is None
+    ):
+        raise HTTPException(404, "Unknown site")
+    return (
+        db.execute(
+            text(
+                """SELECT revision,created_at,jsonb_array_length(edges) AS edge_count
+            FROM archive_topology_revisions WHERE site_id=:site
+            ORDER BY revision DESC LIMIT 100"""
+            ),
+            {"site": site},
+        )
+        .mappings()
+        .all()
+    )
+
+
+@router.post("")
+def publish_topology(site: UUID, body: Publish, db: SessionDep):
+    if (
+        db.scalar(
+            text("SELECT id FROM archive_sites WHERE id=:site FOR UPDATE"),
+            {"site": site},
+        )
+        is None
+    ):
+        raise HTTPException(404, "Unknown site")
+    previous = current(db, site)
+    revision = previous["revision"] if previous else 0
+    if revision != body.expected_revision:
+        raise HTTPException(
+            409, f"Topology changed since it was loaded; current revision is {revision}"
+        )
+    unconnected = validate_site_edges(db, site, body.edges)
+    next_revision = revision + 1
+    db.execute(
+        text("""INSERT INTO archive_topology_revisions(site_id,revision,edges)
+        VALUES (:site,:revision,CAST(:edges AS jsonb))"""),
+        {
+            "site": site,
+            "revision": next_revision,
+            "edges": json.dumps([edge.model_dump(mode="json") for edge in body.edges]),
+        },
+    )
+    db.commit()
+    return {
+        "revision": next_revision,
+        "edges": [edge.model_dump(mode="json") for edge in body.edges],
+        "validation": report(body.edges, unconnected),
+    }

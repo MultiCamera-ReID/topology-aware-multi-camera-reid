@@ -12,6 +12,7 @@ from app.api.registry import router as registry
 from app.api.runs import router
 from app.api.semantic import router as semantic
 from app.api.sessions import router as sessions
+from app.api.topology_config import router as topology_config
 
 app = FastAPI(
     title="Topology-Aware Multi-Camera Re-ID API",
@@ -36,3 +37,4 @@ app.include_router(playback)
 app.include_router(images)
 
 app.include_router(semantic)
+app.include_router(topology_config)
