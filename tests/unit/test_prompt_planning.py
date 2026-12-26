@@ -283,8 +283,91 @@ def test_m10_followup_inherits_scope_and_changes_order_and_quantity():
     assert result["sort"] == "earliest"
     assert result["limit"] == 5
     assert result["attributes"] == {"colors": ["red"], "clothing": ["jacket"]}
+    changed = interpret(
+        "change to a blue shirt instead", "UTC", locations, cameras, edges, now
+    )
+    replaced_attributes = merge_followup(
+        previous, changed, "change to a blue shirt instead"
+    )
+    assert replaced_attributes["attributes"] == {
+        "colors": ["blue"],
+        "clothing": ["shirt"],
+    }
 
     added = interpret("also include East Wing", "UTC", locations, cameras, edges, now)
     expanded = merge_followup(previous, added, "also include East Wing")
     assert expanded["status"] == "ready"
     assert expanded["camera_scope"]["included_camera_ids"] == sorted([lobby, hall])
+
+
+def test_m10_unavailable_capabilities_keep_the_same_intent_multilingually():
+    _, _, _, locations, cameras, edges = _context()
+    now = datetime(2026, 12, 26, tzinfo=UTC)
+    object_prompts = [
+        "Find a person carrying a backpack in the past 24 hours",
+        "पिछले 24 घंटे व्यक्ति बैग",
+        "കഴിഞ്ഞ 24 മണിക്കൂറിൽ വ്യക്തിയെ ബാഗ്",
+        "kazhinja 24 hours personine backpack",
+    ]
+    activity_prompts = [
+        "Find someone running in the past 24 hours",
+        "पिछले 24 घंटे व्यक्ति दौड़ते",
+        "കഴിഞ്ഞ 24 മണിക്കൂറിൽ വ്യക്തി ഓടുന്ന",
+        "kazhinja 24 hours vyakthi odunna",
+    ]
+    for prompts, intent in (
+        (object_prompts, "object_search"),
+        (activity_prompts, "activity_search"),
+    ):
+        results = [
+            interpret(prompt, "UTC", locations, cameras, edges, now)
+            for prompt in prompts
+        ]
+        assert {result["intent"] for result in results} == {intent}
+        assert {result["status"] for result in results} == {"unsupported"}
+        assert all(result["limitations"] for result in results)
+
+
+def test_m10_malayalam_followup_addition_expands_the_camera_scope():
+    lobby, hall, _, locations, cameras, edges = _context()
+    now = datetime(2026, 12, 26, tzinfo=UTC)
+    previous = interpret(
+        "Find a person near East Entrance in the past 24 hours",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        now,
+    )
+    updated = interpret(
+        "കൂടി ഉൾപ്പെടുത്തുക East Wing", "UTC", locations, cameras, edges, now
+    )
+    result = merge_followup(previous, updated, "കൂടി ഉൾപ്പെടുത്തുക East Wing")
+    assert result["language"] == "malayalam"
+    assert result["status"] == "ready"
+    assert result["camera_scope"]["included_camera_ids"] == sorted([lobby, hall])
+
+
+def test_m10_followup_replaces_and_excludes_registered_locations():
+    lobby, hall, _, locations, cameras, edges = _context()
+    now = datetime(2026, 12, 26, tzinfo=UTC)
+    previous = interpret(
+        "Find a person near East Entrance in the past 24 hours",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        now,
+    )
+    replacement = interpret("in East Wing", "UTC", locations, cameras, edges, now)
+    replaced = merge_followup(previous, replacement, "in East Wing")
+    assert replaced["status"] == "ready"
+    assert replaced["camera_scope"]["included_camera_ids"] == [hall]
+
+    exclusion = interpret(
+        "exclude East Entrance", "UTC", locations, cameras, edges, now
+    )
+    excluded = merge_followup(previous, exclusion, "exclude East Entrance")
+    assert excluded["status"] == "ready"
+    assert excluded["camera_scope"]["included_camera_ids"] == [hall]
+    assert excluded["camera_scope"]["excluded_camera_ids"] == [lobby]

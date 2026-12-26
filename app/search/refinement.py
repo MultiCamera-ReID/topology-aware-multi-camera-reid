@@ -18,7 +18,7 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
     excluded_ids = set(
         (updated.get("camera_scope") or {}).get("excluded_camera_ids", [])
     )
-    lower = prompt.lower()
+    lower = (updated.get("normalized_prompt") or prompt).lower()
 
     if not updated_locations:
         camera_ids = prior_camera_ids
@@ -53,9 +53,14 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
     old_attributes = previous.get("attributes") or {}
     new_attributes = updated.get("attributes") or {}
     if previous.get("subject") == "person" and updated.get("intent") == "person_search":
+        replaces_attributes = bool(
+            re.search(r"\b(instead|replace|change|switch)\b", lower)
+        )
         result["attributes"] = {
             key: sorted(
-                set(old_attributes.get(key, [])) | set(new_attributes.get(key, []))
+                set(new_attributes.get(key, []))
+                if replaces_attributes and new_attributes.get(key)
+                else set(old_attributes.get(key, [])) | set(new_attributes.get(key, []))
             )
             for key in {"colors", "clothing"}
         }
