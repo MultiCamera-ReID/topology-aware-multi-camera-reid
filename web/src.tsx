@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { Navigation, Preview, previewPage } from "./preview";
 import { Sessions } from "./sessions";
 import { Registry } from "./registry";
+import { SearchPlan } from "./search-plan";
 import {
   ChevronLeft,
   ChevronRight,
@@ -26,6 +27,7 @@ import {
   Grid3X3,
   Clock3,
   Film,
+  Search,
 } from "lucide-react";
 import "@fontsource-variable/inter";
 import "./style.css";
@@ -496,6 +498,10 @@ function App() {
           </div>
           {run && !error && (
             <div className="flex flex-wrap gap-3">
+              <a className="solid" href="/investigate">
+                <Search />
+                Search archive
+              </a>
               <a className="solid" href="/sessions">
                 <UploadCloud />
                 Upload videos
@@ -517,7 +523,11 @@ function App() {
           />
         ) : !run ? (
           <Notice icon={<UploadCloud />} title="Add your camera footage">
-            <p>Create a recording session and review your camera videos.</p>
+            <p>Search a configured camera archive, or use the legacy upload workflow.</p>
+            <a className="solid" href="/investigate">
+              <Search />
+              Search archive
+            </a>
             <a className="solid" href="/sessions">
               <UploadCloud />
               Upload videos
@@ -618,6 +628,8 @@ function ReviewRoute() {
 createRoot(document.getElementById("root")!).render(
   location.pathname === "/registry" ? (
     <Registry />
+  ) : location.pathname === "/investigate" ? (
+    <SearchPlan />
   ) : location.pathname === "/release" ? (
     <Release />
   ) : location.pathname === "/sessions" ? (

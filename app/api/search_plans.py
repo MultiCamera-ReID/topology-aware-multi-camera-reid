@@ -1,0 +1,300 @@
+"""Interpret and review V2 archive search requests without starting workers."""
+
+import hashlib
+import json
+from datetime import datetime, timedelta
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
+from sqlalchemy import text
+
+from app.api.on_demand import PlanRequest, make_plan
+from app.api.runs import SessionDep
+from app.search.prompts import interpret
+from app.storage.database import get_settings
+from app.storage.scheduler import inspect_scope
+
+router = APIRouter(prefix="/v2/sites/{site}/search-plans", tags=["Prompt planning"])
+Prompt = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+]
+
+
+class PromptRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: Prompt
+
+
+class ScopeEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    camera_ids: list[UUID] = Field(min_length=1, max_length=256)
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def valid_range(self):
+        if self.starts_at >= self.ends_at:
+            raise ValueError("Search end must follow its start")
+        if self.ends_at - self.starts_at > timedelta(days=31):
+            raise ValueError("One search scope can cover at most 31 days")
+        if len(set(self.camera_ids)) != len(self.camera_ids):
+            raise ValueError("Camera IDs must be unique")
+        return self
+
+
+def _site_context(db, site):
+    row = (
+        db.execute(
+            text("SELECT timezone FROM archive_sites WHERE id=:site"), {"site": site}
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise HTTPException(404, "Unknown site")
+    locations = (
+        db.execute(
+            text(
+                "SELECT id,name,parent_id FROM archive_locations "
+                "WHERE site_id=:site ORDER BY name,id"
+            ),
+            {"site": site},
+        )
+        .mappings()
+        .all()
+    )
+    cameras = (
+        db.execute(
+            text(
+                "SELECT id,name,location_id FROM archive_cameras "
+                "WHERE site_id=:site ORDER BY name,id"
+            ),
+            {"site": site},
+        )
+        .mappings()
+        .all()
+    )
+    revision = (
+        db.execute(
+            text(
+                "SELECT revision,edges FROM archive_topology_revisions "
+                "WHERE site_id=:site ORDER BY revision DESC LIMIT 1"
+            ),
+            {"site": site},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    return (
+        row["timezone"],
+        [dict(item) for item in locations],
+        [dict(item) for item in cameras],
+        revision,
+    )
+
+
+def _fingerprint(value):
+    encoded = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), default=str
+    ).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _features():
+    config = get_settings().model_config
+    from app.reid.semantic import MODEL as semantic_model
+
+    tracking = _fingerprint(config.get("tracker", {}))
+    appearance = _fingerprint(config.get("reid", {}))
+    return {
+        "tracking": tracking,
+        "appearance": appearance,
+        "semantic": semantic_model,
+    }
+
+
+@router.post("")
+def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
+    timezone, locations, cameras, topology = _site_context(db, site)
+    parsed = interpret(
+        body.prompt,
+        timezone,
+        locations,
+        cameras,
+        (topology["edges"] if topology else []),
+    )
+    parsed["topology_revision"] = topology["revision"] if topology else 0
+    if parsed["status"] != "ready":
+        return {
+            "status": parsed["status"],
+            "interpretation": parsed,
+            "processing": None,
+        }
+
+    start = parsed["time_range"]["starts_at"]
+    end = parsed["time_range"]["ends_at"]
+    scope = {
+        "camera_ids": parsed["camera_scope"]["included_camera_ids"],
+        "starts_at": start,
+        "ends_at": end,
+    }
+    if parsed["intent"] == "coverage_query":
+        try:
+            inspection = inspect_scope(
+                db,
+                site,
+                {
+                    **scope,
+                    "camera_ids": [UUID(value) for value in scope["camera_ids"]],
+                    "features": {"tracking": "coverage-only"},
+                },
+            )
+        except (ValueError, OverflowError) as error:
+            raise HTTPException(422, str(error)) from error
+        return {
+            "status": "coverage_report",
+            "interpretation": parsed,
+            "coverage": inspection["coverage"],
+            "unavailable_recordings": inspection["unavailable_recordings"],
+            "processing": None,
+        }
+
+    features = _features()
+    request = PlanRequest(
+        camera_ids=parsed["camera_scope"]["included_camera_ids"],
+        starts_at=start,
+        ends_at=end,
+        features=features,
+    )
+    preview = make_plan(site, request, db)
+    db.execute(
+        text(
+            """UPDATE archive_processing_plans
+            SET original_prompt=:prompt,
+                interpretation=CAST(:interpretation AS jsonb),
+                topology_revision=:revision
+            WHERE site_id=:site AND id=:plan"""
+        ),
+        {
+            "prompt": body.prompt,
+            "interpretation": json.dumps(
+                parsed,
+                default=lambda value: (
+                    value.isoformat() if isinstance(value, datetime) else str(value)
+                ),
+            ),
+            "revision": parsed["topology_revision"],
+            "site": site,
+            "plan": preview["id"],
+        },
+    )
+    db.commit()
+    status = (
+        "ready_with_gaps"
+        if any(row["missing_seconds"] > 0 for row in preview["coverage"])
+        else "ready"
+    )
+    return {
+        "status": status,
+        "interpretation": parsed,
+        "processing": {**preview, "plan_id": preview["id"]},
+        "execution_available": False,
+        "message": "Review the proposed scope. Search execution is delivered in M7.",
+    }
+
+
+@router.get("/{plan}")
+def get_plan(site: UUID, plan: UUID, db: SessionDep):
+    row = (
+        db.execute(
+            text(
+                "SELECT id,scope,expires_at,original_prompt,interpretation,"
+                "topology_revision FROM archive_processing_plans "
+                "WHERE site_id=:site AND id=:plan"
+            ),
+            {"site": site, "plan": plan},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise HTTPException(404, "Unknown search plan")
+    return dict(row)
+
+
+@router.post("/{plan}/scope")
+def revise_scope(site: UUID, plan: UUID, body: ScopeEdit, db: SessionDep):
+    original = (
+        db.execute(
+            text(
+                "SELECT original_prompt,interpretation FROM archive_processing_plans "
+                "WHERE site_id=:site AND id=:plan AND original_prompt IS NOT NULL"
+            ),
+            {"site": site, "plan": plan},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if original is None:
+        raise HTTPException(404, "Unknown prompt search plan")
+    _, _, cameras, topology = _site_context(db, site)
+    allowed = {camera["id"] for camera in cameras}
+    if not set(body.camera_ids) <= allowed:
+        raise HTTPException(422, "Choose cameras registered to this site")
+    interpretation = dict(original["interpretation"])
+    interpretation["camera_scope"] = {
+        "included_camera_ids": [str(item) for item in body.camera_ids],
+        "excluded_camera_ids": [],
+        "basis": "user_reviewed",
+    }
+    interpretation["time_range"] = {
+        "starts_at": body.starts_at,
+        "ends_at": body.ends_at,
+        "timezone": _site_context(db, site)[0],
+        "source": "user_reviewed",
+    }
+    interpretation["topology_revision"] = topology["revision"] if topology else 0
+    request = PlanRequest(
+        camera_ids=body.camera_ids,
+        starts_at=body.starts_at,
+        ends_at=body.ends_at,
+        features=_features(),
+    )
+    preview = make_plan(site, request, db)
+    db.execute(
+        text(
+            "UPDATE archive_processing_plans SET original_prompt=:prompt, "
+            "interpretation=CAST(:data AS jsonb),topology_revision=:revision "
+            "WHERE site_id=:site AND id=:plan"
+        ),
+        {
+            "prompt": original["original_prompt"],
+            "data": json.dumps(
+                interpretation,
+                default=lambda value: (
+                    value.isoformat() if isinstance(value, datetime) else str(value)
+                ),
+            ),
+            "revision": interpretation["topology_revision"],
+            "site": site,
+            "plan": preview["id"],
+        },
+    )
+    db.commit()
+    return {
+        "status": "ready_with_gaps"
+        if any(row["missing_seconds"] > 0 for row in preview["coverage"])
+        else "ready",
+        "interpretation": interpretation,
+        "processing": {"plan_id": preview["id"], **preview},
+        "execution_available": False,
+    }

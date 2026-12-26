@@ -1,0 +1,156 @@
+"""Deterministic first-pass prompt parsing for V2."""
+
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from app.search.prompts import interpret
+
+
+def _context():
+    lobby, hall, office = [str(uuid4()) for _ in range(3)]
+    entrance, wing = [str(uuid4()) for _ in range(2)]
+    locations = [
+        {"id": entrance, "name": "East Entrance", "parent_id": None},
+        {"id": wing, "name": "East Wing", "parent_id": None},
+    ]
+    cameras = [
+        {"id": lobby, "name": "Camera 1", "location_id": entrance},
+        {"id": hall, "name": "Camera 2", "location_id": wing},
+        {"id": office, "name": "Camera 3", "location_id": None},
+    ]
+    edges = [
+        {
+            "source_camera_id": lobby,
+            "target_camera_id": hall,
+            "relationship": "transition",
+            "uncertainty": "high",
+            "effective_from": None,
+            "effective_to": None,
+        }
+    ]
+    return lobby, hall, office, locations, cameras, edges
+
+
+def test_person_attributes_local_yesterday_and_topology_neighbor():
+    lobby, hall, office, locations, cameras, edges = _context()
+    result = interpret(
+        "Find a person in a red jacket near East Entrance yesterday",
+        "America/New_York",
+        locations,
+        cameras,
+        edges,
+        datetime(2026, 12, 26, 15, tzinfo=UTC),
+    )
+    assert result["status"] == "ready"
+    assert result["attributes"] == {"colors": ["red"], "clothing": ["jacket"]}
+    assert result["camera_scope"]["included_camera_ids"] == sorted([lobby, hall])
+    assert result["camera_scope"]["excluded_camera_ids"] == []
+    assert result["topology_aware"] is True
+    assert any("high-uncertainty" in warning for warning in result["warnings"])
+    assert result["time_range"]["starts_at"].isoformat() == "2026-12-25T05:00:00+00:00"
+    assert result["time_range"]["ends_at"].isoformat() == "2026-12-26T05:00:00+00:00"
+    assert office not in result["camera_scope"]["included_camera_ids"]
+
+
+def test_ambiguous_clock_and_unknown_location_require_clarification():
+    _, _, _, locations, cameras, edges = _context()
+    ambiguous = interpret(
+        "person near East Entrance yesterday between 9 and 11",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        datetime(2026, 12, 26, tzinfo=UTC),
+    )
+    assert ambiguous["status"] == "clarification"
+    assert any("AM or PM" in item for item in ambiguous["clarifications"])
+    unknown = interpret(
+        "person at West Gate yesterday",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        datetime(2026, 12, 26, tzinfo=UTC),
+    )
+    assert unknown["status"] == "clarification"
+    assert any("could not match" in item for item in unknown["clarifications"])
+    shared_meridiem = interpret(
+        "person yesterday between 9 and 11 PM",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        datetime(2026, 12, 26, tzinfo=UTC),
+    )
+    assert shared_meridiem["status"] == "ready"
+    assert shared_meridiem["time_range"]["starts_at"].hour == 21
+
+
+def test_exclusion_unknown_capability_and_quantity_sort():
+    lobby, hall, office, locations, cameras, edges = _context()
+    result = interpret(
+        "show earliest 10 people yesterday excluding East Entrance",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        datetime(2026, 12, 26, tzinfo=UTC),
+    )
+    assert result["status"] == "ready"
+    assert result["limit"] == 10
+    assert result["sort"] == "earliest"
+    assert result["camera_scope"]["included_camera_ids"] == sorted([hall, office])
+    assert result["camera_scope"]["excluded_camera_ids"] == [lobby]
+    unsupported = interpret(
+        "Find a person carrying a backpack yesterday",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        datetime(2026, 12, 26, tzinfo=UTC),
+    )
+    assert unsupported["status"] == "unsupported"
+    assert unsupported["limitations"]
+
+
+def test_coverage_prompt_is_structured_without_person_assumption():
+    _, _, _, locations, cameras, edges = _context()
+    result = interpret(
+        "Which cameras were offline yesterday?",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        datetime(2026, 12, 26, tzinfo=UTC),
+    )
+    assert result["status"] == "ready"
+    assert result["intent"] == "coverage_query"
+    assert not result["clarifications"]
+
+
+def test_missing_time_and_overlong_window_are_safe_clarifications():
+    _, _, _, locations, cameras, edges = _context()
+    missing = interpret(
+        "Find a person near East Entrance", "UTC", locations, cameras, edges
+    )
+    assert missing["status"] == "clarification"
+    assert any("date or time" in item for item in missing["clarifications"])
+    long = interpret(
+        "Find a person in the past 6 weeks",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        datetime(2026, 12, 26, tzinfo=UTC),
+    )
+    assert long["status"] == "clarification"
+    assert any("31 days" in item for item in long["clarifications"])
+    appearance = interpret(
+        "Find a person in a red jacket yesterday",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        datetime(2026, 12, 26, tzinfo=UTC),
+    )
+    assert appearance["status"] == "ready"

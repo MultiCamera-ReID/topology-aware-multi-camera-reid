@@ -10,6 +10,7 @@ from app.api.on_demand import router as on_demand
 from app.api.playback import router as playback
 from app.api.processing import router as processing
 from app.api.registry import router as registry
+from app.api.search_plans import router as search_plans
 from app.api.runs import router
 from app.api.semantic import router as semantic
 from app.api.sessions import router as sessions
@@ -40,3 +41,4 @@ app.include_router(images)
 app.include_router(semantic)
 app.include_router(topology_config)
 app.include_router(on_demand)
+app.include_router(search_plans)
