@@ -29,6 +29,7 @@ services:
       API_BASE_URL: http://backend:8000
       DATA_ROOT: /app/data
       ARCHIVE_ROOT: /archive
+      ARCHIVE_REID_MODEL: ${ARCHIVE_REID_MODEL:-base}
       VIDEO_MAX_BYTES: ${VIDEO_MAX_BYTES:-2147483648}
       VIDEO_RESERVE_BYTES: ${VIDEO_RESERVE_BYTES:-1073741824}
       MODEL_ROOT: /app/models

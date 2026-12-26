@@ -182,8 +182,79 @@ separate full worker run that overlapped the SQL benchmark, total processing
 took 189.14 and 41.21 seconds. The large variation warrants repeated
 measurements under controlled host load before sizing a deployment.
 
-## Remaining measurements
+## Longer independent footage
 
-Repeat full searches on larger independent recording sets and compare
-the same clips on CUDA hardware when available. Preserve
-the existing preview cache for repeatable warm comparisons.
+The CPU worker processed sequence 2 camera 5 frames 10500 through 11699,
+encoded in order as 1920 × 1080 MPEG-4 video at 10 fps. This is a separate
+two-minute clip from the sequence 1 catalogue. The following command uses
+the locally generated clip and leaves the source images intact.
+
+```powershell
+$env:ARCHIVE_DEVICE='cpu'
+$env:OMP_NUM_THREADS='4'
+$env:MKL_NUM_THREADS='4'
+.venv-worker\Scripts\python.exe -m scripts.processing.benchmark_worker artifacts/m11-sequence2-5-120s.mp4 --seconds 120
+```
+
+Tracking took 25.85 s including 7.36 s in video reads. Appearance took
+35.58 s and semantic encoding took 37.07 s. Total worker time was 98.49 s,
+with 1,732 MiB peak working set and 307.5% average CPU. The worker produced
+68 tracks, 172 observations, 68 appearance vectors and 131 semantic vectors.
+The offline benchmark excludes API and database time. This single scene
+does not establish sustained capacity for 32 cameras.
+
+## Processing estimates
+
+The review screen reports new, shared and cached job counts. The estimate
+uses full durations of segments requiring new work, even for a partial
+overlap. For each stage, divide summed worker time by summed footage time
+for up to 50 recent successful attempts at this site with the same feature
+fingerprint. Multiply by new footage seconds for that stage and sum across
+stages. Missing history uses the camera 1 CPU reference above. The response
+identifies those stages in `estimate.baseline_stages`.
+
+The estimate assumes one worker. It excludes queue delay, pending shared
+work, retrieval and playback. Changes in hardware, scene density and host
+load can affect it. Save edits to refresh the estimate before submission.
+The preview returned zero new seconds for 24 cached jobs and 72.23 seconds
+for an uncached one-minute plan with no matching history.
+
+## Hardware and profiles
+
+The minimum **demonstrated** host for the full local stack is the available
+Core i5-13500H laptop with 16 logical processors, 16 GB RAM, Docker Desktop,
+Python 3.11 and CPU inference. A dedicated GPU is optional. No lower RAM
+limit was measured. For a student deployment start with 16 GB RAM, one
+worker and an SSD with space for the models, database and crop cache in
+addition to the original archive. Prefer 32 GB for a shared development
+machine or concurrent services. This is planning guidance, not a measured
+requirement. Use observed storage growth and available disk space before
+expanding the indexed scope.
+
+Set `ARCHIVE_DEVICE` in the worker environment or root .env, then restart
+the worker. The default `auto` uses CUDA when available and otherwise CPU.
+`cpu` forces all three archive models onto CPU. `cuda` requires a working
+CUDA PyTorch installation and fails at startup if unavailable. Benchmark
+the same footage on a CUDA host before estimating GPU capacity. No CUDA
+hardware was available for M11.
+
+## Switching the appearance encoder
+
+Keep `ARCHIVE_REID_MODEL=base` until a compatible 1280-dimensional Stage 2
+encoder is registered. Follow the [training guide](../guides/clipreid_finetuning.md).
+Use the project importer with the checkpoint and its verified SHA-256.
+
+```powershell
+.venv-worker\Scripts\python.exe -m scripts.processing.import_encoder $checkpoint --sha256 $digest --manifest $manifest
+```
+
+Set `ARCHIVE_REID_MODEL` in .env to the returned encoder ID and recreate
+the backend with the same Compose project, database and ports. The API
+and workers need access to the same artifacts/encoders directory. Keep
+previous registrations to support outstanding work. New plans pin the
+encoder ID and tracking fingerprint in the appearance work key. Existing
+frozen keys remain compatible. Retrieval uses the plan's model identity.
+Changing this setting leaves tracking and semantic keys intact, allowing
+reuse when their inputs remain available. Return to `base` to roll back.
+The semantic text model is independent. A real tuned checkpoint still
+needs reload and accuracy evaluation before M17.

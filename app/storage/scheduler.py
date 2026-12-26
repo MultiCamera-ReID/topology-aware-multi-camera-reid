@@ -247,6 +247,7 @@ def inspect_scope(conn, site, scope):
         (row["segment_id"], row["stage"], row["fingerprint"]): row for row in work_rows
     }
     counts = {"cached": 0, "shared": 0, "to_queue": 0}
+    fresh_seconds = {stage: 0.0 for stage in features}
     for segment in segment_rows:
         for stage, fingerprint in features.items():
             work = work_by_key.get((segment["segment_id"], stage, fingerprint))
@@ -263,6 +264,9 @@ def inspect_scope(conn, site, scope):
                 counts["shared"] += 1
             else:
                 counts["to_queue"] += 1
+                fresh_seconds[stage] += (
+                    segment["ends_at"] - segment["starts_at"]
+                ).total_seconds()
     return {
         "scope": {
             "camera_ids": camera_ids,
@@ -275,6 +279,7 @@ def inspect_scope(conn, site, scope):
         "unavailable_recordings": unavailable[:100],
         "segments": segment_rows,
         "work_counts": counts,
+        "fresh_seconds": fresh_seconds,
     }
 
 

@@ -163,11 +163,12 @@ def _features():
     config = get_settings().model_config
     pipeline_path = Path(__file__).resolve().parents[2] / "configs/pipeline.yaml"
     pipeline = yaml.safe_load(pipeline_path.read_text(encoding="utf-8"))
+    from app.reid.registry import archive_model
     from app.reid.registry import fingerprint as model_fingerprint
-    from app.reid.registry import resolve
     from app.reid.semantic import MODEL as semantic_model
 
-    appearance_model = model_fingerprint(resolve())
+    encoder = archive_model()
+    appearance_model = model_fingerprint(encoder)
 
     tracking = _fingerprint(
         {
@@ -180,9 +181,9 @@ def _features():
     )
     return {
         "tracking": tracking,
-        "appearance": _fingerprint(
-            {"model": appearance_model, "tracking_pipeline": tracking}
-        ),
+        "appearance": f"stage2:{appearance_model}:{tracking}"
+        if "training" in encoder
+        else _fingerprint({"model": appearance_model, "tracking_pipeline": tracking}),
         "semantic": _fingerprint(
             {"model": semantic_model, "tracking_pipeline": tracking}
         ),

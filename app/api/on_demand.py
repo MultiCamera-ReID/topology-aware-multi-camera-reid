@@ -17,6 +17,7 @@ from pydantic import (
 from sqlalchemy import text
 
 from app.api.runs import SessionDep
+from app.reid.registry import archive_identity
 from app.storage import archive
 from app.storage.discovery import DiscoveryError, channel_directories, safe_candidate
 from app.storage.scheduler import MAX_SEGMENTS, inspect_scope, lease_one
@@ -44,6 +45,11 @@ class PlanRequest(BaseModel):
             raise ValueError("One processing request can cover at most 31 days")
         if not set(self.features) <= FEATURES:
             raise ValueError("Choose tracking, appearance or semantic features")
+        appearance = self.features.get("appearance", "")
+        if appearance.startswith("stage2:"):
+            archive_identity(appearance)
+            if appearance.split(":")[-1] != self.features.get("tracking"):
+                raise ValueError("Appearance model requires matching tracking work")
         if (
             {"appearance", "semantic"} & set(self.features)
         ) and "tracking" not in self.features:
@@ -82,6 +88,39 @@ def _scope(model):
         "ends_at": model.ends_at,
         "features": model.features,
     }
+
+
+def _estimate(db, site, inspection):
+    """Estimate incremental one-worker time from matching local attempts."""
+    # Seconds per minute on SCOUT camera 1, including model startup.
+    baseline = {"tracking": 19.131, "appearance": 23.921, "semantic": 29.174}
+    seconds = 0.0
+    fallback = []
+    for stage, duration in inspection["fresh_seconds"].items():
+        if not duration:
+            continue
+        rate = db.scalar(
+            text("""SELECT sum(elapsed)/nullif(sum(duration),0) FROM (
+                SELECT extract(epoch FROM a.finished_at-a.started) AS elapsed,
+                       extract(epoch FROM s.ends_at-s.starts_at) AS duration
+                FROM archive_attempts a
+                JOIN archive_feature_work w ON a.work_id=w.id
+                JOIN archive_segments s ON w.segment_id=s.id
+                WHERE w.site_id=:site AND w.stage=:stage AND w.fingerprint=:key
+                    AND a.outcome='completed' AND a.finished_at>a.started
+                ORDER BY a.finished_at DESC LIMIT 50
+            ) recent"""),
+            {
+                "site": site,
+                "stage": stage,
+                "key": inspection["scope"]["features"][stage],
+            },
+        )
+        if rate is None:
+            fallback.append(stage)
+            rate = baseline[stage] / 60
+        seconds += duration * float(rate)
+    return {"new_work_seconds": round(seconds, 2), "baseline_stages": fallback}
 
 
 def _preview_data(inspection):
@@ -229,6 +268,7 @@ def make_plan(site: UUID, body: PlanRequest, db: SessionDep):
         raise HTTPException(404, "Unknown site")
     scope = _scope(body)
     inspection = _inspect(db, site, scope)
+    estimate = _estimate(db, site, inspection)
     plan_id = db.scalar(
         text(
             """INSERT INTO archive_processing_plans(site_id,scope,expires_at)
@@ -243,6 +283,7 @@ def make_plan(site: UUID, body: PlanRequest, db: SessionDep):
     db.commit()
     return {
         "id": plan_id,
+        "estimate": estimate,
         "expires_at": datetime.now(UTC) + timedelta(minutes=10),
         **_preview_data(inspection),
     }

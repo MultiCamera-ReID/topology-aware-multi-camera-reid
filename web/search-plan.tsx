@@ -35,7 +35,7 @@ type Statistic = {
 type Result = {
   status: string;
   interpretation: Interpretation;
-  processing: null | { plan_id?: string; expires_at?: string; segment_count?: number; coverage?: { camera_id: string; covered_seconds: number; missing_seconds: number }[]; work_counts?: Record<string, number> };
+  processing: null | { plan_id?: string; expires_at?: string; segment_count?: number; coverage?: { camera_id: string; covered_seconds: number; missing_seconds: number }[]; work_counts?: Record<string, number>; estimate?: { new_work_seconds: number; baseline_stages: string[] } };
   coverage?: { camera_id: string; covered_seconds: number; missing_seconds: number }[];
   unavailable_recordings?: unknown[];
   execution_available?: boolean;
@@ -96,6 +96,22 @@ const localInput = (value?: string) => {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
 
+function ProcessingEstimate({ plan }: { plan: NonNullable<Result["processing"]> }) {
+  const counts = plan.work_counts;
+  const estimate = plan.estimate;
+  if (!counts || !estimate) return null;
+  const seconds = estimate.new_work_seconds;
+  const duration = seconds < 60 ? Math.max(1, Math.ceil(seconds)) + " sec"
+    : seconds < 3600 ? Math.ceil(seconds / 60) + " min" : (seconds / 3600).toFixed(1) + " hours";
+  return <div className="plan-scale">
+    <strong>{!plan.segment_count ? "No footage to process" : counts.to_queue
+      ? "About " + duration + " of new processing"
+      : counts.shared ? "Waiting for existing jobs" : "Ready to search cached footage"}</strong>
+    <p>{plan.segment_count} segments · {counts.cached} cached jobs · {counts.shared} shared · {counts.to_queue} new</p>
+    {counts.to_queue > 0 && <small>Based on {estimate.baseline_stages.length ? "SCOUT CPU reference timings where local history is missing" : "recent processing times at this site"} for one worker. Queue delays, shared jobs and result retrieval can add time.</small>}
+  </div>;
+}
+
 export function SearchPlan() {
   const [sites, setSites] = useState<Site[]>([]);
   const [siteId, setSiteId] = useState("");
@@ -113,6 +129,10 @@ export function SearchPlan() {
   const [requestId, setRequestId] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResults>();
   const site = sites.find((item) => item.id === siteId);
+  const plannedIds = result?.interpretation.camera_scope?.included_camera_ids ?? [];
+  const scopeChanged = selected.length !== plannedIds.length || selected.some(id => !plannedIds.includes(id))
+    || start !== localInput(result?.interpretation.time_range?.starts_at)
+    || end !== localInput(result?.interpretation.time_range?.ends_at);
   const cameraNames = useMemo(() => new Map(cameras.map((item) => [item.id, item.name])), [cameras]);
 
   useEffect(() => {
@@ -252,14 +272,14 @@ export function SearchPlan() {
           <article><span>Time · {result.interpretation.time_range?.timezone}</span><strong>{stamp(result.interpretation.time_range?.starts_at)} – {stamp(result.interpretation.time_range?.ends_at)}</strong></article>
         </div>
         {result.interpretation.camera_scope && result.interpretation.intent !== "coverage_query" && <div className="scope-editor"><div className="scope-heading"><h3>Review camera and time scope</h3><span>{selected.length} camera(s)</span></div>
-          {result.processing && <p className="plan-scale">Plan estimate: {result.processing.segment_count ?? 0} archive segment(s). Starting the search processes only these selected archive intervals.</p>}
+          {result.processing && (scopeChanged ? <p className="plan-note">Save the edited scope to refresh coverage and processing time.</p> : <ProcessingEstimate plan={result.processing}/>)}
           <div className="camera-checks">{cameras.map((camera) => <label key={camera.id}><input type="checkbox" checked={selected.includes(camera.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, camera.id] : current.filter((id) => id !== camera.id))}/>{camera.name}<small>{locations.find((item) => item.id === camera.location_id)?.name ?? "No location"}</small></label>)}</div>
           <div className="time-edit"><label>Start<input type="datetime-local" value={start} onChange={(event) => setStart(event.target.value)}/></label><label>End<input type="datetime-local" value={end} onChange={(event) => setEnd(event.target.value)}/></label></div>
           <button className="revise-button" disabled={busy || !selected.length || !result.processing?.plan_id} onClick={revise}><SlidersHorizontal size={16}/>Save reviewed scope</button>
         </div>}
         <div className="coverage-summary"><h3>Archive coverage</h3>{(result.processing?.coverage ?? result.coverage ?? []).length ? (result.processing?.coverage ?? result.coverage ?? []).map((item) => <p key={item.camera_id}><strong>{cameraNames.get(item.camera_id) ?? item.camera_id}</strong><span>{Math.round(item.covered_seconds / 60)} min covered · {Math.round(item.missing_seconds / 60)} min missing</span></p>) : <p>No recording rows cover this proposed period. Confirm archive discovery and camera channel mapping in Camera registry.</p>}</div>
         {result.message && <p className="execution-note">{result.message}</p>}
-        {result.processing?.plan_id && <button className="plan-button start-search" disabled={busy || Boolean(requestId)} onClick={startSearch}><Search size={17}/>{requestId ? "Search submitted" : "Start archive search"}</button>}
+        {result.processing?.plan_id && <button className="plan-button start-search" disabled={busy || scopeChanged || Boolean(requestId)} onClick={startSearch}><Search size={17}/>{requestId ? "Search submitted" : "Start archive search"}</button>}
       </>}
       {(result.processing?.plan_id || result.context_plan_id) && <form className="follow-up-form" onSubmit={refine}><label htmlFor="follow-up">Refine this plan</label><textarea id="follow-up" value={followUp} onChange={(event) => setFollowUp(event.target.value)} maxLength={2000} placeholder="Also include East Wing, or show the earliest 5"/><button className="revise-button" disabled={busy || !followUp.trim()}>Apply follow-up and review new scope</button><small>Follow-ups inherit the prior time and camera scope when you leave them unchanged. Each creates a new plan for review.</small></form>}
       {result.status === "coverage_report" && <div className="coverage-summary"><h3>Registered archive coverage</h3><p>This checks catalogue records. It cannot confirm whether a physical camera was powered on.</p>{(result.coverage ?? []).length ? result.coverage?.map((item) => <p key={item.camera_id}><strong>{cameraNames.get(item.camera_id) ?? item.camera_id}</strong><span>{Math.round(item.covered_seconds / 60)} min covered · {Math.round(item.missing_seconds / 60)} min missing</span></p>) : <p>No camera coverage rows were found for this period.</p>}</div>}

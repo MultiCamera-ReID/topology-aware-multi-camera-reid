@@ -110,7 +110,7 @@ def process_tracking(work, *, capture_factory=None):
         cap.set(cv2.CAP_PROP_POS_FRAMES, first)
         numeric_camera = 0
         tracker = Tracker(numeric_camera, str(work["work_id"]), cfg["tracker"])
-        device = "cuda" if _cuda_available() else "cpu"
+        device = processing_device()
         detector_path = Path("models") / cfg["detector"]["weights"]
         cache_key = (str(detector_path.resolve()), device)
         detector = DETECTORS.get(cache_key)
@@ -240,13 +240,19 @@ def _write_crops(path, crops_by_frame, capture_factory):
         cap.release()
 
 
-def _cuda_available():
-    try:
-        import torch
+def processing_device():
+    import torch
 
-        return torch.cuda.is_available()
-    except ImportError:
-        return False
+    profile = os.getenv("ARCHIVE_DEVICE", "auto").strip().lower()
+    if profile not in {"auto", "cpu", "cuda"}:
+        raise ValueError("ARCHIVE_DEVICE must be auto, cpu or cuda")
+    if profile == "cpu":
+        return "cpu"
+    if torch.cuda.is_available():
+        return "cuda"
+    if profile == "cuda":
+        raise RuntimeError("ARCHIVE_DEVICE=cuda requires a CUDA-enabled worker")
+    return "cpu"
 
 
 def _datetime(value):
@@ -267,17 +273,19 @@ def load_encoder():
     if ENCODER is None:
         from app.reid.semantic_encoder import SemanticEncoder
 
-        ENCODER = SemanticEncoder()
+        ENCODER = SemanticEncoder(device=processing_device())
     return ENCODER
 
 
-def load_reid_encoder():
+def load_reid_encoder(model_id):
     global REID_ENCODER
-    if REID_ENCODER is None:
+    if REID_ENCODER is None or REID_ENCODER[0] != model_id:
         from app.reid.registry import build, resolve
 
-        REID_ENCODER = build(resolve())
-    return REID_ENCODER
+        REID_ENCODER = None
+        encoder = build(resolve(model_id), device=processing_device())
+        REID_ENCODER = (model_id, encoder)
+    return REID_ENCODER[1]
 
 
 def process_appearance(api, work):
@@ -286,7 +294,7 @@ def process_appearance(api, work):
     response = api.request("GET", path)
     from app.reid.registry import fingerprint, resolve
 
-    if response["model"] != fingerprint(resolve()):
+    if response["model"] != fingerprint(resolve(response["model"])):
         raise ValueError("Appearance model fingerprint changed during processing")
     root = Path("artifacts").resolve()
     media_root = (root / "v2_media").resolve()
@@ -297,7 +305,7 @@ def process_appearance(api, work):
         if not crop.is_file():
             raise ValueError("Selected crop disappeared before appearance encoding")
         tracks.setdefault(item["track_id"], []).append(crop)
-    encoder = load_reid_encoder()
+    encoder = load_reid_encoder(response["model"])
     from app.reid.search import descriptor
 
     items = []
@@ -412,6 +420,7 @@ def main():
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
     load_dotenv()
+    LOG.info("Archive processing device: %s", processing_device())
     api = Api(os.getenv("API_BASE_URL", "http://127.0.0.1:8000") + "/")
     worker_id = f"archive-{socket.gethostname()}-{os.getpid()}"
     while True:

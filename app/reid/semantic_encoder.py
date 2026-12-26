@@ -21,7 +21,7 @@ def module(folder, name):
 
 
 class SemanticEncoder:
-    def __init__(self):
+    def __init__(self, *, device=None):
         torch.set_num_threads(min(6, os.cpu_count() or 1))
         ref = Path("artifacts/clip_reference")
         folder = ref / "model/clip"
@@ -36,7 +36,7 @@ class SemanticEncoder:
         ):
             raise ValueError("Unexpected CLIP weights, vocabulary or revision")
         self.tokenizer = module(folder, "simple_tokenizer").SimpleTokenizer()
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         state = torch.jit.load(str(weights), map_location="cpu").state_dict()
         self.model = (
             module(folder, "model")

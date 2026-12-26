@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -47,6 +48,22 @@ def tuned_config(base, training):
     )
 
 
+def archive_model():
+    """Resolve the installation default when creating a new archive plan."""
+    value = os.getenv("ARCHIVE_REID_MODEL", "base").strip()
+    return resolve(None if value == "base" else value)
+
+
+def archive_identity(feature):
+    """Keep legacy frozen work keys valid and pin new tuned work to its encoder."""
+    if feature.startswith("stage2:"):
+        _, model_id, tracking = feature.split(":")
+        if not SHA.fullmatch(model_id) or not SHA.fullmatch(tracking):
+            raise ValueError("Invalid stage2 work fingerprint")
+        return model_id, "clip-reid-stage2-cls-proj-v1"
+    return fingerprint(resolve()), "clip-reid-frozen-cls-proj-v1"
+
+
 def validate_state(module, state):
     expected = module.state_dict()
     if state.keys() != expected.keys():
@@ -62,8 +79,14 @@ def validate_state(module, state):
     module.load_state_dict(state, strict=True)
 
 
-def build(cfg, reference=Path("artifacts/clip_reference"), models=Path("models")):
-    encoder = FrozenEncoder(reference, models / cfg["weights_path"])
+def build(
+    cfg,
+    reference=Path("artifacts/clip_reference"),
+    models=Path("models"),
+    *,
+    device=None,
+):
+    encoder = FrozenEncoder(reference, models / cfg["weights_path"], device=device)
     if "training" in cfg:
         import torch
 

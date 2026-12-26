@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import psutil
-from app.reid.registry import fingerprint, resolve
+from app.reid.registry import archive_model, fingerprint
 from dotenv import load_dotenv
 from scripts.processing import archive_worker as worker
 
@@ -57,7 +57,9 @@ class LocalInputs:
     def request(self, method, path, body=None, timeout=None):
         if method == "GET":
             model = (
-                fingerprint(resolve()) if "appearance-inputs" in path else worker.MODEL
+                fingerprint(archive_model())
+                if "appearance-inputs" in path
+                else worker.MODEL
             )
             return dict(items=self.items, model=model)
         self.outputs[path.split("/")[-1]] = len(body["items"])

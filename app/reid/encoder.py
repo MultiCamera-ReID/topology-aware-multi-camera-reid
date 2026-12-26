@@ -17,7 +17,7 @@ def model_config():
 
 
 class FrozenEncoder:
-    def __init__(self, reference, weights):
+    def __init__(self, reference, weights, *, device=None):
         import torch
         from torchvision import transforms
 
@@ -34,7 +34,7 @@ class FrozenEncoder:
         spec = importlib.util.spec_from_file_location("clip_visual", source)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         state = torch.jit.load(str(weights), map_location="cpu").state_dict()
         self.encoder = (
             module.build_model(state, 16, 8, 16).visual.float().eval().to(self.device)

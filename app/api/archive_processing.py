@@ -12,13 +12,11 @@ from sqlalchemy import text
 
 from app.api.on_demand import _owned_lease
 from app.api.runs import SessionDep
-from app.reid.registry import fingerprint as model_fingerprint
-from app.reid.registry import resolve as resolve_reid
+from app.reid.registry import archive_identity
 from app.reid.semantic import MODEL as SEMANTIC_MODEL
 from app.storage import archive
 
 router = APIRouter(prefix="/v2/processing", tags=["Archive feature workers"])
-APPEARANCE_MODEL = model_fingerprint(resolve_reid())
 Worker = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
 ]
@@ -64,7 +62,10 @@ class AppearanceOutput(Attempt):
 def _stage(db, work, expected):
     row = (
         db.execute(
-            text("SELECT stage,segment_id FROM archive_feature_work WHERE id=:work"),
+            text(
+                "SELECT stage,segment_id,fingerprint FROM archive_feature_work "
+                "WHERE id=:work"
+            ),
             {"work": work},
         )
         .mappings()
@@ -229,13 +230,17 @@ def appearance_inputs(work: UUID, db: SessionDep, worker_id: Worker, attempt: in
         .mappings()
         .all()
     )
-    return {"model": APPEARANCE_MODEL, "items": [dict(row) for row in rows]}
+    return {
+        "model": archive_identity(stage["fingerprint"])[0],
+        "items": [dict(row) for row in rows],
+    }
 
 
 @router.post("/{work}/appearance")
 def save_appearance(work: UUID, body: AppearanceOutput, db: SessionDep):
     lease = _owned_lease(db, work, body)
     stage = _stage(db, work, "appearance")
+    model_id, preprocessing = archive_identity(stage["fingerprint"])
     track_ids = [item[0] for item in body.items]
     if len(track_ids) != len(set(track_ids)):
         raise HTTPException(422, "Appearance track IDs must be unique")
@@ -249,10 +254,14 @@ def save_appearance(work: UUID, body: AppearanceOutput, db: SessionDep):
         model = conn.scalar(
             text("""INSERT INTO archive_model_versions(
                 site_id,fingerprint,dimensions,preprocessing,metric)
-            VALUES (:site,:fingerprint,1280,'clip-reid-frozen-cls-proj-v1','cosine')
+            VALUES (:site,:fingerprint,1280,:preprocessing,'cosine')
             ON CONFLICT(site_id,fingerprint,dimensions,preprocessing,metric)
             DO UPDATE SET metric=excluded.metric RETURNING id"""),
-            {"site": lease["site_id"], "fingerprint": APPEARANCE_MODEL},
+            {
+                "site": lease["site_id"],
+                "fingerprint": model_id,
+                "preprocessing": preprocessing,
+            },
         )
         for track_id, vector in body.items:
             owns_track = conn.scalar(

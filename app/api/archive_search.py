@@ -13,13 +13,11 @@ from app.api.images import infer
 from app.api.on_demand import get_request, submit_plan
 from app.api.runs import SessionDep
 from app.association.archive import associate_results
-from app.reid.registry import fingerprint as model_fingerprint
-from app.reid.registry import resolve as resolve_reid
+from app.reid.registry import archive_identity
 from app.reid.semantic import MODEL
 
 router = APIRouter(prefix="/v2/sites/{site}", tags=["Archive search"])
 MEDIA_ROOT = Path("artifacts/v2_media").resolve()
-APPEARANCE_MODEL = model_fingerprint(resolve_reid())
 
 
 @router.post("/search-plans/{plan}/submit", status_code=202)
@@ -96,7 +94,7 @@ async def search_results(site: UUID, request: UUID, db: SessionDep):
         vector,
         sort,
         limit,
-        APPEARANCE_MODEL,
+        archive_identity(plan["scope"]["features"].get("appearance", "")),
     )
     topology_row = (
         db.execute(
@@ -186,7 +184,7 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
                 ON appearance_model.site_id=t.site_id
                 AND appearance_model.fingerprint=:appearance_model
                 AND appearance_model.dimensions=1280
-                AND appearance_model.preprocessing='clip-reid-frozen-cls-proj-v1'
+                AND appearance_model.preprocessing=:appearance_preprocessing
                 AND appearance_model.metric='cosine'
             LEFT JOIN archive_appearance_vectors av ON av.site_id=t.site_id
                 AND av.owner_id=t.id AND av.model_id=appearance_model.id
@@ -216,7 +214,8 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
                 "vector": str(vector),
                 "sort": sort,
                 "limit": limit,
-                "appearance_model": appearance_model,
+                "appearance_model": appearance_model[0],
+                "appearance_preprocessing": appearance_model[1],
             },
         )
         .mappings()
