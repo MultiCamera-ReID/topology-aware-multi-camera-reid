@@ -343,9 +343,14 @@ def _locations(prompt, locations, cameras, topology_edges, time_range):
         r"(?:the\s+|a\s+|an\s+)?([a-z]+)",
         lower,
     )
-    if not found and any(
+    unknown_postpositions = re.finditer(r"\b([a-z]+)\s+(near|around|by)\b", lower)
+    unknown_named_place = any(
         place.group(2) not in LOCATION_WORDS_TO_IGNORE for place in unknown_places
-    ):
+    ) or any(
+        place.group(1) not in LOCATION_WORDS_TO_IGNORE
+        for place in unknown_postpositions
+    )
+    if not found and unknown_named_place:
         clarifications.append(
             "I could not match that place to a registered location. Choose a location "
             "from this site's camera setup."

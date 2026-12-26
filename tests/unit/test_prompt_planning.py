@@ -75,6 +75,18 @@ def test_ambiguous_clock_and_unknown_location_require_clarification():
     )
     assert unknown["status"] == "clarification"
     assert any("could not match" in item for item in unknown["clarifications"])
+    unknown_postposition = interpret(
+        "person East Gate near yesterday",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        datetime(2026, 12, 26, tzinfo=UTC),
+    )
+    assert unknown_postposition["status"] == "clarification"
+    assert any(
+        "could not match" in item for item in unknown_postposition["clarifications"]
+    )
     shared_meridiem = interpret(
         "person yesterday between 9 and 11 PM",
         "UTC",
