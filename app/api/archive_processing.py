@@ -12,10 +12,13 @@ from sqlalchemy import text
 
 from app.api.on_demand import _owned_lease
 from app.api.runs import SessionDep
+from app.reid.registry import fingerprint as model_fingerprint
+from app.reid.registry import resolve as resolve_reid
 from app.reid.semantic import MODEL as SEMANTIC_MODEL
 from app.storage import archive
 
 router = APIRouter(prefix="/v2/processing", tags=["Archive feature workers"])
+APPEARANCE_MODEL = model_fingerprint(resolve_reid())
 Worker = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
 ]
@@ -51,6 +54,10 @@ class TrackingOutput(Attempt):
 
 
 class SemanticOutput(Attempt):
+    items: list[tuple[UUID, list[FiniteFloat]]] = Field(max_length=100_000)
+
+
+class AppearanceOutput(Attempt):
     items: list[tuple[UUID, list[FiniteFloat]]] = Field(max_length=100_000)
 
 
@@ -192,6 +199,117 @@ def semantic_inputs(work: UUID, db: SessionDep, worker_id: Worker, attempt: int 
         .all()
     )
     return {"model": SEMANTIC_MODEL, "items": [dict(row) for row in rows]}
+
+
+@router.get("/{work}/appearance-inputs")
+def appearance_inputs(work: UUID, db: SessionDep, worker_id: Worker, attempt: int = 1):
+    lease = _owned_lease(db, work, Attempt(worker_id=worker_id, attempt=attempt))
+    stage = _stage(db, work, "appearance")
+    rows = (
+        db.execute(
+            text(
+                """SELECT t.id AS track_id,m.locator
+                FROM archive_work_dependencies dependency
+                JOIN archive_feature_work tracking
+                  ON tracking.site_id=dependency.site_id
+                 AND tracking.id=dependency.prerequisite_work_id
+                JOIN archive_tracks t ON t.site_id=tracking.site_id
+                  AND t.work_id=tracking.id
+                JOIN archive_observations o ON o.site_id=t.site_id
+                  AND o.track_id=t.id
+                JOIN archive_media m ON m.site_id=o.site_id
+                  AND m.observation_id=o.id
+                WHERE dependency.site_id=:site AND dependency.work_id=:work
+                  AND tracking.segment_id=:segment AND tracking.stage='tracking'
+                  AND tracking.state='complete'
+                ORDER BY t.id,m.id"""
+            ),
+            {"site": lease["site_id"], "work": work, "segment": stage["segment_id"]},
+        )
+        .mappings()
+        .all()
+    )
+    return {"model": APPEARANCE_MODEL, "items": [dict(row) for row in rows]}
+
+
+@router.post("/{work}/appearance")
+def save_appearance(work: UUID, body: AppearanceOutput, db: SessionDep):
+    lease = _owned_lease(db, work, body)
+    stage = _stage(db, work, "appearance")
+    track_ids = [item[0] for item in body.items]
+    if len(track_ids) != len(set(track_ids)):
+        raise HTTPException(422, "Appearance track IDs must be unique")
+    for _, vector in body.items:
+        if len(vector) != 1280 or not math.isclose(
+            math.sqrt(sum(v * v for v in vector)), 1, abs_tol=1e-4
+        ):
+            raise HTTPException(422, "Appearance embedding must be a unit 1280-vector")
+
+    def publish(conn):
+        model = conn.scalar(
+            text("""INSERT INTO archive_model_versions(
+                site_id,fingerprint,dimensions,preprocessing,metric)
+            VALUES (:site,:fingerprint,1280,'clip-reid-frozen-cls-proj-v1','cosine')
+            ON CONFLICT(site_id,fingerprint,dimensions,preprocessing,metric)
+            DO UPDATE SET metric=excluded.metric RETURNING id"""),
+            {"site": lease["site_id"], "fingerprint": APPEARANCE_MODEL},
+        )
+        for track_id, vector in body.items:
+            owns_track = conn.scalar(
+                text("""SELECT EXISTS(
+                    SELECT 1 FROM archive_work_dependencies dependency
+                    JOIN archive_tracks track
+                      ON track.site_id=dependency.site_id
+                     AND track.work_id=dependency.prerequisite_work_id
+                    JOIN archive_feature_work tracking
+                      ON tracking.site_id=track.site_id AND tracking.id=track.work_id
+                    WHERE dependency.site_id=:site AND dependency.work_id=:work
+                      AND dependency.prerequisite_work_id=tracking.id
+                      AND tracking.segment_id=:segment AND tracking.stage='tracking'
+                      AND tracking.state='complete' AND track.id=:track)"""),
+                {
+                    "site": lease["site_id"],
+                    "work": work,
+                    "track": track_id,
+                    "segment": stage["segment_id"],
+                },
+            )
+            if not owns_track:
+                raise ValueError(
+                    "Appearance vector references a track outside this dependency"
+                )
+            conn.execute(
+                text("""INSERT INTO archive_appearance_vectors(
+                    site_id,owner_id,model_id,embedding)
+                VALUES (:site,:track,:model,CAST(:vector AS vector))"""),
+                {
+                    "site": lease["site_id"],
+                    "track": track_id,
+                    "model": model,
+                    "vector": str(vector),
+                },
+            )
+        return len(body.items)
+
+    try:
+        archive.complete(db.connection(), lease["site_id"], work, body.attempt, publish)
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(409, str(error)) from error
+    db.execute(
+        text(
+            """UPDATE archive_attempts
+            SET finished_at=clock_timestamp(),outcome='completed'
+            WHERE work_id=:work AND number=:attempt"""
+        ),
+        {"work": work, "attempt": body.attempt},
+    )
+    db.execute(
+        text("UPDATE archive_feature_work SET lease_owner=NULL WHERE id=:work"),
+        {"work": work},
+    )
+    db.commit()
+    return {"work_id": work, "state": "complete", "vector_count": len(body.items)}
 
 
 @router.post("/{work}/semantic")

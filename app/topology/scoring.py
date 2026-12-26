@@ -81,10 +81,13 @@ def score(graph, a, b, cosine, *, generic=False, adjacency=False, timing=False):
         return dict(result, reason="unknown_overlap")
     if estimated and not edge.get("seconds") and gap > tol:
         return dict(result, reason="unknown_travel_time")
+    uncertainty = edge.get("uncertainty", "low")
     weight = (
         0.25
-        if estimated and edge["uncertainty"] == "high"
-        else (0.5 if estimated else 1)
+        if uncertainty == "high"
+        else 0.5
+        if estimated or uncertainty == "medium"
+        else 1
     )
     value = base
     if adjacency:

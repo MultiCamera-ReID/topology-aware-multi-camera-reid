@@ -36,12 +36,35 @@ type Match = {
   observed_at: string;
   similarity: number;
   evidence: { box?: number[]; confidence?: number };
+  appearance_group?: string;
+  topology_group?: string;
+};
+type AssociationPair = {
+  camera_a: string;
+  camera_b: string;
+  appearance_similarity: number;
+  appearance_score: number;
+  topology_score: number | null;
+  score_delta: number | null;
+  reason: string;
+  timing_used: boolean;
+  appearance_linked: boolean;
+  topology_linked: boolean;
+};
+type AssociationSummary = {
+  topology_revision: number;
+  topology_configured: boolean;
+  candidate_pairs: AssociationPair[];
+  appearance_links: number;
+  topology_links: number;
+  changed_pairs: number;
 };
 type SearchResults = {
   status: string;
   progress?: { total: number; complete: number; queued: number; leased: number; failed: number; blocked: number };
   coverage?: { camera_id: string; covered_seconds: number; missing_seconds: number }[];
   results: Match[];
+  association?: AssociationSummary;
   ranking?: string;
 };
 const api = async <T,>(path: string, method = "GET", body?: object): Promise<T> => {
@@ -206,8 +229,9 @@ export function SearchPlan() {
     {requestId && <section className="plan-result live-results" aria-live="polite"><div className="result-title"><div><p className="eyebrow">ARCHIVE SEARCH</p><h2>{searchResults?.status?.replaceAll("_", " ") ?? "queued"}</h2></div><span className="status-pill">On demand</span></div>
       {searchResults?.status === "processing" && <p>Processing {searchResults.progress?.complete ?? 0} of {searchResults.progress?.total ?? 0} feature jobs. This can take a few minutes on CPU. Keep the local worker running.</p>}
       {searchResults?.progress && (searchResults.progress.failed > 0 || searchResults.progress.blocked > 0) && <p className="plan-note warning">Some archive segments could not be indexed. Results may be incomplete; see the processing request status in the API.</p>}
+      {searchResults?.association && <div className="association-summary"><div><strong>Appearance-only vs topology-aware</strong><span>Topology revision {searchResults.association.topology_revision}</span></div><p>{searchResults.association.appearance_links} appearance links · {searchResults.association.topology_links} topology-aware links · {searchResults.association.changed_pairs} changed pair(s)</p>{!searchResults.association.topology_configured && <p className="plan-note warning">No camera relationships are configured for this site. Unknown routes are treated as neutral, so topology does not change these associations. Configure routes in Camera registry to compare them.</p>}{searchResults.association.candidate_pairs.slice(0, 8).map((pair, index) => <article className="association-pair" key={`${pair.camera_a}-${pair.camera_b}-${index}`}><span>{pair.camera_a} → {pair.camera_b}</span><span>Appearance {pair.appearance_similarity.toFixed(3)}</span><span>Topology {pair.topology_score?.toFixed(3) ?? "not scored"}</span><small>{pair.reason}{pair.timing_used ? " · timing prior used" : " · timing neutral"}</small></article>)}</div>}
       {searchResults?.status !== "processing" && searchResults?.results.length === 0 && <p>No matching person observations were returned from the indexed scope. Check coverage gaps and processing status.</p>}
-      {searchResults?.results.map((match) => <article className="match-card" key={match.media_id}><img src={`/v2/sites/${siteId}/search-requests/${requestId}/results/${match.media_id}/image`} alt={`Person crop from ${match.camera}`} loading="lazy"/><div><strong>{match.camera}</strong><span>{stamp(match.observed_at)}</span><span>Cosine similarity {match.similarity.toFixed(3)}</span><span>Detection confidence {(match.evidence.confidence ?? 0).toFixed(2)}</span></div></article>)}
+      {searchResults?.results.map((match) => <article className="match-card" key={match.media_id}><img src={`/v2/sites/${siteId}/search-requests/${requestId}/results/${match.media_id}/image`} alt={`Person crop from ${match.camera}`} loading="lazy"/><div><strong>{match.camera}</strong><span>{stamp(match.observed_at)}</span><span>Cosine similarity {match.similarity.toFixed(3)}</span><span>Detection confidence {(match.evidence.confidence ?? 0).toFixed(2)}</span><span>Appearance group {match.appearance_group?.slice(-6) ?? "unavailable"} · Topology group {match.topology_group?.slice(-6) ?? "unavailable"}</span></div></article>)}
       {searchResults?.ranking && <small>{searchResults.ranking}</small>}
     </section>}
     <footer className="search-plan-footer">Searches process only the reviewed archive scope. <a href="/registry">Open camera registry</a></footer>

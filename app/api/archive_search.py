@@ -12,10 +12,14 @@ from starlette.concurrency import run_in_threadpool
 from app.api.images import infer
 from app.api.on_demand import get_request, submit_plan
 from app.api.runs import SessionDep
+from app.association.archive import associate_results
+from app.reid.registry import fingerprint as model_fingerprint
+from app.reid.registry import resolve as resolve_reid
 from app.reid.semantic import MODEL
 
 router = APIRouter(prefix="/v2/sites/{site}", tags=["Archive search"])
 MEDIA_ROOT = Path("artifacts/v2_media").resolve()
+APPEARANCE_MODEL = model_fingerprint(resolve_reid())
 
 
 @router.post("/search-plans/{plan}/submit", status_code=202)
@@ -59,7 +63,8 @@ async def search_results(site: UUID, request: UUID, db: SessionDep):
         }
     plan = (
         db.execute(
-            text("""SELECT p.original_prompt,p.interpretation,p.scope
+            text("""SELECT p.original_prompt,p.interpretation,p.scope,
+          p.topology_revision
         FROM archive_processing_requests q
         JOIN archive_processing_plans p ON p.site_id=q.site_id AND p.id=q.plan_id
         WHERE q.site_id=:site AND q.id=:request"""),
@@ -91,6 +96,32 @@ async def search_results(site: UUID, request: UUID, db: SessionDep):
         vector,
         sort,
         limit,
+        APPEARANCE_MODEL,
+    )
+    topology_row = (
+        db.execute(
+            text("""SELECT edges FROM archive_topology_revisions
+        WHERE site_id=:site AND revision=:revision"""),
+            {"site": site, "revision": plan["topology_revision"] or 0},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    topology_edges = topology_row["edges"] if topology_row else []
+    camera_ids = (
+        db.execute(
+            text("SELECT id::text FROM archive_cameras WHERE site_id=:site"),
+            {"site": site},
+        )
+        .scalars()
+        .all()
+    )
+    rows, association = associate_results(
+        rows,
+        camera_ids,
+        topology_edges,
+        plan["topology_revision"] or 0,
+        request,
     )
     has_coverage_gap = any(
         item.get("missing_seconds", 0) > 0 for item in status["coverage"]
@@ -102,17 +133,22 @@ async def search_results(site: UUID, request: UUID, db: SessionDep):
         "progress": work,
         "coverage": status["coverage"],
         "results": rows,
+        "association": association,
         "ranking": "cosine similarity; not a calibrated identity probability",
     }
 
 
-def retrieve(db, site, request, model, vector, sort, limit):
+def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
     rows = (
         db.execute(
             text("""WITH ranked AS (
             SELECT DISTINCT ON (t.id)
                 t.id AS track_id,t.local_key,o.id AS observation_id,
                 m.id AS media_id,m.locator,cam.name AS camera,
+                cam.id::text AS camera_id,recording.clock_revision,
+                seg.starts_at + t.start_us * interval '1 microsecond' AS track_start,
+                seg.starts_at + t.end_us * interval '1 microsecond' AS track_end,
+                av.embedding::text AS appearance_vector,
                 seg.starts_at + o.offset_us * interval '1 microsecond' AS observed_at,
                 o.evidence,
                 1 - (sv.embedding <=> CAST(:vector AS vector)) AS similarity
@@ -146,6 +182,14 @@ def retrieve(db, site, request, model, vector, sort, limit):
                 AND binding.id=recording.binding_id
             JOIN archive_cameras cam ON cam.site_id=binding.site_id
                 AND cam.id=binding.camera_id
+            LEFT JOIN archive_model_versions appearance_model
+                ON appearance_model.site_id=t.site_id
+                AND appearance_model.fingerprint=:appearance_model
+                AND appearance_model.dimensions=1280
+                AND appearance_model.preprocessing='clip-reid-frozen-cls-proj-v1'
+                AND appearance_model.metric='cosine'
+            LEFT JOIN archive_appearance_vectors av ON av.site_id=t.site_id
+                AND av.owner_id=t.id AND av.model_id=appearance_model.id
             WHERE q.site_id=:site AND q.id=:request
               AND cam.id=ANY(ARRAY(
                   SELECT jsonb_array_elements_text(p.scope->'camera_ids')::uuid))
@@ -156,8 +200,9 @@ def retrieve(db, site, request, model, vector, sort, limit):
             ORDER BY t.id,similarity DESC,
                 coalesce((o.evidence->>'quality')::real,0) DESC
         )
-        SELECT track_id,local_key,observation_id,media_id,camera,observed_at,
-               similarity,evidence
+        SELECT track_id,local_key,observation_id,media_id,camera,camera_id,
+               clock_revision,track_start,track_end,appearance_vector,
+               observed_at,similarity,evidence
         FROM ranked
         ORDER BY CASE WHEN :sort='earliest' THEN observed_at END ASC,
                  CASE WHEN :sort='latest' THEN observed_at END DESC,
@@ -171,6 +216,7 @@ def retrieve(db, site, request, model, vector, sort, limit):
                 "vector": str(vector),
                 "sort": sort,
                 "limit": limit,
+                "appearance_model": appearance_model,
             },
         )
         .mappings()
@@ -186,6 +232,18 @@ def retrieve(db, site, request, model, vector, sort, limit):
             "observed_at": row["observed_at"],
             "similarity": float(row["similarity"]),
             "evidence": row["evidence"],
+            "camera_id": row["camera_id"],
+            "clock_revision": row["clock_revision"],
+            "track_start": row["track_start"],
+            "track_end": row["track_end"],
+            "appearance_vector": (
+                [
+                    float(item)
+                    for item in row["appearance_vector"].strip("[]").split(",")
+                ]
+                if row["appearance_vector"]
+                else None
+            ),
         }
         for row in rows
     ]

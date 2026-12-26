@@ -29,6 +29,7 @@ SAMPLING_FPS = 2
 LOG = logging.getLogger("scout.archive_worker")
 DETECTORS = {}
 ENCODER = None
+REID_ENCODER = None
 
 
 class Api:
@@ -254,6 +255,51 @@ def load_encoder():
     return ENCODER
 
 
+def load_reid_encoder():
+    global REID_ENCODER
+    if REID_ENCODER is None:
+        from app.reid.registry import build, resolve
+
+        REID_ENCODER = build(resolve())
+    return REID_ENCODER
+
+
+def process_appearance(api, work):
+    query = urlencode({"worker_id": work["lease_owner"], "attempt": work["attempt"]})
+    path = "/v2/processing/" + str(work["work_id"]) + "/appearance-inputs?" + query
+    response = api.request("GET", path)
+    from app.reid.registry import fingerprint, resolve
+
+    if response["model"] != fingerprint(resolve()):
+        raise ValueError("Appearance model fingerprint changed during processing")
+    root = Path("artifacts").resolve()
+    media_root = (root / "v2_media").resolve()
+    tracks = {}
+    for item in response["items"]:
+        crop = (root / item["locator"]).resolve()
+        crop.relative_to(media_root)
+        if not crop.is_file():
+            raise ValueError("Selected crop disappeared before appearance encoding")
+        tracks.setdefault(item["track_id"], []).append(crop)
+    encoder = load_reid_encoder()
+    from app.reid.search import descriptor
+
+    items = []
+    for track_id, paths in tracks.items():
+        vectors = encoder.encode(paths, batch_size=16)
+        items.append((track_id, descriptor(vectors).tolist()))
+    api.request(
+        "POST",
+        "/v2/processing/" + str(work["work_id"]) + "/appearance",
+        {
+            "worker_id": work["lease_owner"],
+            "attempt": work["attempt"],
+            "items": items,
+        },
+        timeout=180,
+    )
+
+
 def process_semantic(api, work):
     encoder = load_encoder()
     response = semantic_inputs(api, work)
@@ -384,6 +430,8 @@ def main():
                     )
                 elif work["stage"] == "semantic":
                     process_semantic(api, work)
+                elif work["stage"] == "appearance":
+                    process_appearance(api, work)
                 else:
                     raise ValueError(f"Unsupported archive stage {work['stage']}")
             except Exception as error:
