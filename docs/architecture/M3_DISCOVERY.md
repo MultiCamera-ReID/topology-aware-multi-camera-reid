@@ -1,9 +1,9 @@
 # M3 local archive discovery
 
-M3 begins with the source type available without a vendor SDK: a local folder
-or a read-only mounted share. A viewer web login by itself still provides no
-programmatic access. Recorder APIs and ONVIF require a capability-tested
-adapter and remain future M3 work.
+M3's supported onboarding path is a local folder or read-only mounted share
+containing operator-mapped standard video exports. A viewer web login by itself
+still provides no programmatic access. Recorder APIs and ONVIF require a
+capability-tested adapter and remain outside this completed local-file scope.
 
 ## Local setup
 
@@ -47,10 +47,11 @@ extensions below the configured channel folders. It returns relative paths,
 file sizes, scan signatures, parsed filename times and channel mapping status.
 It also marks paths already registered for that source. It does not open or
 hash video files, copy media, or start inference. Scans cap at 5,000 files per
-request and report truncation, unreadable paths and previously registered files
-missing from the current scan. A missing file is reported without deleting its
-catalogue rows or marking prior evidence unavailable; a disconnected share and
-a deleted file need operator distinction.
+response and use a stable channel/path cursor to load further pages without
+holding the whole archive inventory in memory. The registry imports selected
+files sequentially, one transaction per file, and reports progress. If the
+browser closes, committed recordings remain and a new scan skips unchanged
+files.
 
 The UI can request a first-frame preview for one listed file. The backend
 decodes only that frame and returns a small JPEG plus codec, dimensions and
@@ -78,6 +79,12 @@ the same, the existing immutable recording revision is reused and only the
 observed file signature is refreshed. A changed content hash activates a new
 recording revision and replaces its current catalogue coverage.
 
+`POST /v2/sites/{site}/sources/{source}/discovery/reconcile` checks previously
+registered paths in pages using filesystem metadata only. It reports missing,
+changed and superseded files without deleting data or marking availability
+based on one scan. A disconnected share and a deleted file need operator
+distinction.
+
 The scan's `modified_ns` value is only a change-detection hint. It is never
 used to infer event time. Hashing is intentionally delayed until a candidate is
 selected because hashing every multi-day archive on every scan would read the
@@ -93,7 +100,8 @@ Compose mount is read-only.
 - Operators provide channel-to-folder mappings. Automatic folder guessing is
   intentionally avoided because NVR exports commonly contain unrelated trees.
 - The scanner currently handles local folders and mounted network shares only.
-  Recorder SDK, ONVIF, SFTP and cloud object-store adapters are not claimed.
+  Recorder SDK, ONVIF, SFTP and cloud object-store adapters are not claimed;
+  add one after an authorized client capability test identifies its protocol.
 - M3 catalogues and verifies video metadata; it does not decode frames for
   search, produce appearance or semantic vectors, or schedule indexing. Those
   are later milestones.
@@ -113,6 +121,27 @@ refreshes the signature without creating a false content revision. Replacing
 the content at the same path creates a second revision and supersedes the first.
 Removing that file appears in the missing list without deleting its catalogue
 evidence. It does not write to the live database or copy the file.
+
+During development the actual user-provided SCOUT frames were also exercised:
+50 sequential JPEGs from `images/sequence_1/cam_0`, encoded at their documented
+10 FPS into a temporary five-second MP4. The probe reported MPEG-4, 1920x1080,
+10 FPS and 5,000,000 microseconds; preview and catalogue registration passed.
+The temporary MP4 was removed and the source dataset was not changed. SCOUT's
+timestamp files provide synchronized time-of-day values but no calendar date,
+so this test used an explicitly synthetic UTC anchor rather than inferring an
+archive date.
+
+To make another bounded frame clip for local testing:
+
+```powershell
+python -m scripts.processing.frame_video_fixture `
+  --camera-dir C:\Users\fayas\SCOUT_local\images\sequence_1\cam_0 `
+  --output "$env:TEMP\scout-camera0-test.mp4" `
+  --start-frame 0 --frame-count 50 --fps 10
+```
+
+The helper refuses to overwrite an existing output and reads contiguous
+`image_N.jpg` frames without changing them.
 
 To run the integration test, set `RUN_DB_INTEGRATION=1` and point the
 application settings at a migrated disposable `m1_` database at Alembic head

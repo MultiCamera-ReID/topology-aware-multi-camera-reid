@@ -51,6 +51,34 @@ def test_folder_scan_uses_configured_channel_and_filename_time(tmp_path):
     )
 
 
+def test_folder_scan_pages_candidates_without_duplicates(tmp_path):
+    for _, name in (("1", "cam1"), ("2", "cam2")):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "part.mp4").write_bytes(b"listed without decode")
+
+    first = scan_folder(str(tmp_path), {"1": "cam1", "2": "cam2"}, "UTC", None, limit=1)
+    assert first["candidate_count"] == 1
+    assert first["returned_count"] == 1
+    assert first["truncated"] is True
+    second = scan_folder(
+        str(tmp_path),
+        {"1": "cam1", "2": "cam2"},
+        "UTC",
+        None,
+        limit=1,
+        after_channel=first["next_cursor"]["channel"],
+        after_path=first["next_cursor"]["path"],
+    )
+    assert second["candidate_count"] == 1
+    assert second["returned_count"] == 1
+    assert second["truncated"] is False
+    assert (
+        first["candidates"][0]["relative_path"]
+        != second["candidates"][0]["relative_path"]
+    )
+
+
 def test_scan_requires_explicit_channel_paths_and_stays_under_root(tmp_path):
     (tmp_path / "CAM01").mkdir()
     with pytest.raises(DiscoveryError, match="channel_paths"):

@@ -11,13 +11,19 @@ type Snapshot={
 };
 type DiscoveryResult={
   candidate_count:number;truncated:boolean;
+  next_cursor:{channel:string;path:string}|null;
   candidates:{channel:string;relative_path:string;bytes:number;starts_at:string|null;
     modified_ns:string;time_issue:string|null;channel_mapped:boolean;registered:boolean;
     changed_since_registration:boolean;needs_review:boolean}[];
   issues:{channel:string;file:string;reason:string}[];
-  missing_registered:{relative_path:string;revision_id:string}[];
 };
+type ReconcileResult={checked_count:number;missing:{relative_path:string;revision_id:string}[];
+  changed:{relative_path:string;revision_id:string}[];
+  needs_review:{relative_path:string;revision_id:string}[];has_more:boolean;next_cursor:string|null};
 type Preview={codec:string;width:number;height:number;duration_us:number|null;jpeg_base64:string};
+type Candidate={channel:string;relative_path:string;bytes:number;starts_at:string|null;
+  modified_ns:string;time_issue:string|null;channel_mapped:boolean;registered:boolean;
+  changed_since_registration:boolean;needs_review:boolean};
 const root="/v2/sites";
 
 async function request<T>(path:string,method="GET",body?:object):Promise<T>{
@@ -36,8 +42,11 @@ export function Registry(){
   const [edit,setEdit]=useState("");
   const [sourceEdit,setSourceEdit]=useState("");
   const [discovery,setDiscovery]=useState<DiscoveryResult>();
+  const [reconciliation,setReconciliation]=useState<ReconcileResult>();
   const [manualTimes,setManualTimes]=useState<Record<string,string>>({});
   const [reviewedCandidates,setReviewedCandidates]=useState<Record<string,boolean>>({});
+  const [selectedPaths,setSelectedPaths]=useState<string[]>([]);
+  const [importProgress,setImportProgress]=useState("");
   const [previews,setPreviews]=useState<Record<string,Preview>>({});
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
@@ -50,8 +59,11 @@ export function Registry(){
     setEdit(selectedCamera);
     setSourceEdit("");
     setDiscovery(undefined);
+    setReconciliation(undefined);
     setManualTimes({});
     setReviewedCandidates({});
+    setSelectedPaths([]);
+    setImportProgress("");
     setPreviews({});
     setSite(id);
     setError("");
@@ -106,15 +118,6 @@ export function Registry(){
             clock_revision:fields.clock_revision
           }:{}
         });
-      }else if(kind==="discovery-import"){
-        const path=form.dataset.path||"";
-        const starts_at=manualTimes[path]||undefined;
-        await request("/"+site+"/sources/"+sourceEdit+"/discovery/import","POST",{
-          channel:form.dataset.channel,relative_path:path,starts_at,
-          observed_bytes:Number(form.dataset.bytes),observed_modified_ns:form.dataset.modifiedNs
-        });
-        setDiscovery(await request<DiscoveryResult>("/"+site+"/sources/"+sourceEdit+"/discovery","POST",{limit:1000}));
-        return;
       }else if(kind==="end"){
         await request("/"+site+"/bindings/"+form.dataset.binding+"/end","PUT",fields);
       }else if(kind==="bindings"){
@@ -144,6 +147,36 @@ export function Registry(){
   const sourceSettings=configuredSource?.settings||{};
   const channelPaths=sourceSettings.channel_paths&&typeof sourceSettings.channel_paths==="object"
     ?Object.entries(sourceSettings.channel_paths as Record<string,string>).map(([channel,path])=>`${channel}=${path}`).join("\n"):"";
+  async function registerSelected(){
+    if(!discovery||!sourceEdit)return;
+    const chosen=discovery.candidates.filter(item=>selectedPaths.includes(item.relative_path));
+    if(!chosen.length)return;
+    setBusy(true);setError("");
+    const completed:string[]=[];
+    try{
+      for(let index=0;index<chosen.length;index++){
+        const item=chosen[index];
+        setImportProgress(`Registering ${index+1} of ${chosen.length}: ${item.relative_path}`);
+        try{
+          await request("/"+site+"/sources/"+sourceEdit+"/discovery/import","POST",{
+            channel:item.channel,relative_path:item.relative_path,
+            starts_at:manualTimes[item.relative_path]||undefined,
+            observed_bytes:item.bytes,observed_modified_ns:item.modified_ns
+          });
+          completed.push(item.relative_path);
+        }catch(error){
+          setError(`${item.relative_path}: ${String(error)}`);
+          break;
+        }
+      }
+      setSelectedPaths(old=>old.filter(path=>!completed.includes(path)));
+      setImportProgress(`Registered ${completed.length} of ${chosen.length}.`);
+      setDiscovery(await request<DiscoveryResult>("/"+site+"/sources/"+sourceEdit+"/discovery","POST",{limit:1000}));
+      setReconciliation(undefined);
+      setSelectedPaths([]);
+    }catch(error){setError(String(error))}
+    finally{setBusy(false)}
+  }
   return <main className="registryPage">
     <a href="/"><ArrowLeft size={16}/> Cameras</a>
     <h1>Camera registry</h1>
@@ -233,28 +266,23 @@ export function Registry(){
                   defaultValue={String(sourceSettings.clock_revision||"filename-time-v1")}/></label>
               </>}
               <label>Credential reference (optional)<input name="secret_ref" type="password"
-                autoComplete="new-password" placeholder="Leave blank to clear"/></label>
+                autoComplete="new-password" placeholder="Leave blank to keep current"/></label>
               <button>Save source</button>
               </form>
               {configuredSource.adapter==="local-folder"&&<>
                 <button type="button" onClick={async()=>{
-                  setBusy(true);setError("");
+                  setBusy(true);setError("");setSelectedPaths([]);setManualTimes({});
+                  setReviewedCandidates({});setPreviews({});setImportProgress("");setReconciliation(undefined);
                   try{setDiscovery(await request<DiscoveryResult>("/"+site+"/sources/"+sourceEdit+"/discovery","POST",{limit:1000}))}
                   catch(e){setError(String(e))}finally{setBusy(false)}
                 }}>Scan archive folder</button>
                 {discovery&&<div className="discoveryResults">
-                  <p>{discovery.candidate_count} video candidates{discovery.truncated?" (scan limit reached)":""}</p>
-                  {discovery.missing_registered.length>0&&<div role="alert">
-                    <p>{discovery.missing_registered.length} registered files are missing from this scan.
-                      They remain in the catalogue; check whether the share is complete or disconnected.</p>
-                    {discovery.missing_registered.map(item=><p key={item.relative_path}>{item.relative_path}</p>)}
-                  </div>}
-                  {discovery.candidates.map(item=>{
+                  <p>{discovery.candidates.length} candidates loaded{discovery.truncated?" · more available":""}</p>
+                  {discovery.candidates.map((item:Candidate)=>{
                     const path=item.relative_path;
                     const start=manualTimes[path]??item.starts_at??"";
-                    return <form key={item.channel+path} data-kind="discovery-import"
-                      data-path={path} data-channel={item.channel} data-bytes={item.bytes}
-                      data-modified-ns={item.modified_ns} onSubmit={submit}>
+                    const eligible=!item.registered&&item.channel_mapped&&(!item.time_issue||Boolean(start))&&(!item.needs_review||reviewedCandidates[path]);
+                    return <div className="candidateItem" key={item.channel+path}>
                       <strong>{item.channel} · {path}</strong>
                       <span>{(item.bytes/1048576).toFixed(1)} MiB · {item.time_issue||item.starts_at}</span>
                       {item.registered&&<span>Already in the archive catalogue</span>}
@@ -283,12 +311,58 @@ export function Registry(){
                       {(item.time_issue||item.needs_review)&&<label>Recording start with offset<input
                         value={start} onChange={event=>setManualTimes(old=>({...old,[path]:event.target.value}))}
                         placeholder="2026-01-02T10:12:00+05:30"/></label>}
-                      <button disabled={item.registered||(item.needs_review&&!reviewedCandidates[path])||!item.channel_mapped||(!item.starts_at&&!start)}>
-                        Inspect, hash and register
-                      </button>
-                    </form>;
+                      <label className="candidateSelect"><input type="checkbox"
+                        checked={selectedPaths.includes(path)} disabled={!eligible}
+                        onChange={event=>setSelectedPaths(old=>event.target.checked
+                          ?[...old,path]:old.filter(selected=>selected!==path))}/>
+                        Select for catalogue registration
+                      </label>
+                    </div>;
                   })}
                   {discovery.issues.map((issue,index)=><p key={index}>{issue.channel}: {issue.file} · {issue.reason}</p>)}
+                  {discovery.truncated&&discovery.next_cursor&&<button type="button" onClick={async()=>{
+                    const cursor=discovery.next_cursor;
+                    if(!cursor)return;
+                    setBusy(true);setError("");
+                    try{
+                      const page=await request<DiscoveryResult>("/"+site+"/sources/"+sourceEdit+"/discovery","POST",{
+                        limit:1000,after_channel:cursor.channel,after_path:cursor.path
+                      });
+                      setDiscovery(old=>old?{...page,candidates:[...old.candidates,...page.candidates],
+                        candidate_count:old.candidate_count+page.candidate_count}:page);
+                    }catch(e){setError(String(e))}finally{setBusy(false)}
+                  }}>Load next 1,000 candidates</button>}
+                  <button type="button" onClick={()=>setSelectedPaths(old=>[
+                    ...new Set([...old,...discovery.candidates.filter(item=>
+                      !item.registered&&item.channel_mapped&&(!item.time_issue||Boolean(manualTimes[item.relative_path]||item.starts_at))&&
+                      (!item.needs_review||reviewedCandidates[item.relative_path])
+                    ).map(item=>item.relative_path)])
+                  ])}>Select import-ready candidates on this page</button>
+                  <button type="button" disabled={!selectedPaths.length} onClick={()=>void registerSelected()}>
+                    Register {selectedPaths.length} selected recordings
+                  </button>
+                  {importProgress&&<p aria-live="polite">{importProgress}</p>}
+                </div>}
+                <button type="button" onClick={async()=>{
+                  const after_path=reconciliation?.has_more?reconciliation.next_cursor:null;
+                  setBusy(true);setError("");
+                  try{
+                    const page=await request<ReconcileResult>("/"+site+"/sources/"+sourceEdit+"/discovery/reconcile","POST",{
+                      limit:1000,...(after_path?{after_path}:{})
+                    });
+                    setReconciliation(old=>after_path&&old?{
+                      ...page,checked_count:old.checked_count+page.checked_count,
+                      missing:[...old.missing,...page.missing],changed:[...old.changed,...page.changed],
+                      needs_review:[...old.needs_review,...page.needs_review]
+                    }:page);
+                  }catch(e){setError(String(e))}finally{setBusy(false)}
+                }}>{reconciliation?.has_more?"Check next 1,000 registered files":"Check registered files"}</button>
+                {reconciliation&&<div className="discoveryResults">
+                  <p>Checked {reconciliation.checked_count} registered files.</p>
+                  {reconciliation.missing.length>0&&<p role="alert">{reconciliation.missing.length} files are missing. Their catalogue records were kept.</p>}
+                  {reconciliation.changed.length>0&&<p>{reconciliation.changed.length} files changed since registration.</p>}
+                  {reconciliation.needs_review.length>0&&<p>{reconciliation.needs_review.length} registrations need clock or revision review.</p>}
+                  {reconciliation.missing.map(item=><p key={item.relative_path}>{item.relative_path}</p>)}
                 </div>}
               </>}
             </div>}

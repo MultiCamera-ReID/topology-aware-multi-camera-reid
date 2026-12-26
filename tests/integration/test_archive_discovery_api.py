@@ -79,6 +79,10 @@ def test_discover_review_and_register_file(tmp_path, monkeypatch):
                 assert assignment.status_code == 201, assignment.text
 
                 root = f"/v2/sites/{site['id']}/sources/{source['id']}/discovery"
+                capability = client.get(root + "/capabilities")
+                assert capability.status_code == 200, capability.text
+                assert capability.json()["read_only"] is True
+                assert capability.json()["root_available"] is True
                 scanned = client.post(root, json={"limit": 10})
                 assert scanned.status_code == 200, scanned.text
                 item = scanned.json()["candidates"][0]
@@ -203,12 +207,9 @@ def test_discover_review_and_register_file(tmp_path, monkeypatch):
                     == 1
                 )
                 video.unlink()
-                missing = client.post(root, json={"limit": 10}).json()
-                assert missing["candidate_count"] == 0
-                assert (
-                    missing["missing_registered"][0]["relative_path"]
-                    == item["relative_path"]
-                )
+                missing = client.post(root + "/reconcile", json={"limit": 10}).json()
+                assert missing["checked_count"] == 1
+                assert missing["missing"][0]["relative_path"] == item["relative_path"]
                 assert (
                     conn.scalar(
                         text(

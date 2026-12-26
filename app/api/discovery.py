@@ -7,12 +7,20 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 from sqlalchemy import text
 
 from app.api.runs import SessionDep
 from app.storage.archive import activate_revision, register_segments
 from app.storage.discovery import (
+    VIDEO_EXTENSIONS,
     DiscoveryError,
     channel_directories,
     configured_root,
@@ -43,6 +51,14 @@ RelativePath = Annotated[
 class Scan(BaseModel):
     model_config = ConfigDict(extra="forbid")
     limit: int = Field(default=1000, ge=1, le=5000)
+    after_channel: Channel | None = None
+    after_path: RelativePath | None = None
+
+    @model_validator(mode="after")
+    def cursor_pair(self):
+        if (self.after_channel is None) != (self.after_path is None):
+            raise ValueError("Supply both cursor fields or neither")
+        return self
 
 
 class ImportCandidate(BaseModel):
@@ -61,6 +77,38 @@ class Candidate(BaseModel):
     relative_path: RelativePath
     observed_bytes: int = Field(ge=0)
     observed_modified_ns: Annotated[str, StringConstraints(pattern=r"^[0-9]+$")]
+
+
+class Reconcile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    limit: int = Field(default=1000, ge=1, le=5000)
+    after_path: RelativePath | None = None
+
+
+@router.get("/capabilities")
+def capabilities(site: UUID, source: UUID, db: SessionDep):
+    """Report local-folder adapter support and mounted-root availability."""
+    settings, timezone = source_config(db, site, source)
+    try:
+        _, _, folders, _ = prepare(settings, timezone)
+        root_available = True
+        channel_count = len(folders)
+    except HTTPException:
+        root_available = False
+        channel_count = 0
+    return {
+        "adapter": "local-folder",
+        "read_only": True,
+        "root_available": root_available,
+        "configured_channels": channel_count,
+        "supports_scan": True,
+        "supports_preview": True,
+        "supports_video_probe": True,
+        "supports_fingerprint": True,
+        "supports_recording_import": True,
+        "supports_remote_recorder_api": False,
+        "supported_extensions": sorted(VIDEO_EXTENSIONS),
+    }
 
 
 def verify_observation(path, body):
@@ -125,6 +173,8 @@ def discover(site: UUID, source: UUID, body: Scan, db: SessionDep):
             settings.get("filename_time_format"),
             body.limit,
             allowed_root,
+            body.after_channel,
+            body.after_path,
         )
     except DiscoveryError as error:
         raise HTTPException(422, str(error)) from error
@@ -137,19 +187,23 @@ def discover(site: UUID, source: UUID, body: Scan, db: SessionDep):
             {"site": site, "source": source},
         ).all()
     )
-    source_files = {
-        row["external_key"]: row
-        for row in db.execute(
-            text(
-                """SELECT f.external_key,f.file_bytes,f.modified_ns,f.revision_id,
-                    coalesce(r.current_revision,false) AS current_revision
-                FROM archive_source_files f LEFT JOIN archive_revision_status r
-                    ON r.site_id=f.site_id AND r.revision_id=f.revision_id
-                WHERE f.site_id=:site AND f.source_id=:source"""
-            ),
-            {"site": site, "source": source},
-        ).mappings()
-    }
+    paths_in_page = [item["relative_path"] for item in result["candidates"]]
+    source_files = {}
+    if paths_in_page:
+        source_files = {
+            row["external_key"]: row
+            for row in db.execute(
+                text(
+                    """SELECT f.external_key,f.file_bytes,f.modified_ns,
+                        coalesce(r.current_revision,false) AS current_revision
+                    FROM archive_source_files f LEFT JOIN archive_revision_status r
+                        ON r.site_id=f.site_id AND r.revision_id=f.revision_id
+                    WHERE f.site_id=:site AND f.source_id=:source
+                      AND f.external_key=ANY(CAST(:paths AS text[]))"""
+                ),
+                {"site": site, "source": source, "paths": paths_in_page},
+            ).mappings()
+        }
     for item in result["candidates"]:
         item["channel_mapped"] = item["channel"] in mapped
         prior = source_files.get(item["relative_path"])
@@ -163,12 +217,6 @@ def discover(site: UUID, source: UUID, body: Scan, db: SessionDep):
         item["needs_review"] = bool(
             same_signature and prior and not prior["current_revision"]
         )
-    found = {item["relative_path"] for item in result["candidates"]}
-    result["missing_registered"] = [
-        {"relative_path": path, "revision_id": row["revision_id"]}
-        for path, row in source_files.items()
-        if path not in found
-    ]
     return result
 
 
@@ -327,6 +375,76 @@ def import_candidate(site: UUID, source: UUID, body: ImportCandidate, db: Sessio
         "media": {
             key: metadata[key] for key in ("codec", "width", "height", "fps", "bytes")
         },
+    }
+
+
+@router.post("/reconcile")
+def reconcile_source(site: UUID, source: UUID, body: Reconcile, db: SessionDep):
+    """Check prior catalogue paths without altering recording availability."""
+    settings, timezone = source_config(db, site, source)
+    root, _, _, allowed_root = prepare(settings, timezone)
+    rows = (
+        db.execute(
+            text(
+                """SELECT f.external_key,f.file_bytes,f.modified_ns,f.revision_id,
+                coalesce(r.current_revision,false) AS current_revision
+            FROM archive_source_files f LEFT JOIN archive_revision_status r
+                ON r.site_id=f.site_id AND r.revision_id=f.revision_id
+            WHERE f.site_id=:site AND f.source_id=:source
+              AND (CAST(:after_path AS text) IS NULL OR f.external_key>CAST(:after_path AS text))
+            ORDER BY f.external_key LIMIT :limit_plus_one"""
+            ),
+            {
+                "site": site,
+                "source": source,
+                "after_path": body.after_path,
+                "limit_plus_one": body.limit + 1,
+            },
+        )
+        .mappings()
+        .all()
+    )
+    has_more = len(rows) > body.limit
+    rows = rows[: body.limit]
+    missing = []
+    changed = []
+    needs_review = []
+    for row in rows:
+        try:
+            _, path = safe_candidate(root, row["external_key"], allowed_root)
+            stat = path.stat()
+        except (DiscoveryError, OSError):
+            missing.append(
+                {
+                    "relative_path": row["external_key"],
+                    "revision_id": row["revision_id"],
+                }
+            )
+            continue
+        same_signature = (
+            stat.st_size == row["file_bytes"] and stat.st_mtime_ns == row["modified_ns"]
+        )
+        if not same_signature:
+            changed.append(
+                {
+                    "relative_path": row["external_key"],
+                    "revision_id": row["revision_id"],
+                }
+            )
+        elif not row["current_revision"]:
+            needs_review.append(
+                {
+                    "relative_path": row["external_key"],
+                    "revision_id": row["revision_id"],
+                }
+            )
+    return {
+        "checked_count": len(rows),
+        "missing": missing,
+        "changed": changed,
+        "needs_review": needs_review,
+        "has_more": has_more,
+        "next_cursor": rows[-1]["external_key"] if has_more and rows else None,
     }
 
 

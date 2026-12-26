@@ -61,8 +61,13 @@ def channel_directories(root: Path, channel_paths: dict[str, str]) -> dict[str, 
             ) from error
         if not folder.is_dir():
             raise DiscoveryError("A configured channel path is not a directory")
-        if folder in seen:
-            raise DiscoveryError("Each channel must use a distinct folder")
+        if any(
+            folder == existing
+            or folder.is_relative_to(existing)
+            or existing.is_relative_to(folder)
+            for existing in seen
+        ):
+            raise DiscoveryError("Channel folders must not overlap")
         seen.add(folder)
         resolved[channel] = folder
     return resolved
@@ -94,27 +99,30 @@ def scan_folder(
     time_format: str | None,
     limit: int = 1000,
     allowed_root: str | None = None,
+    after_channel: str | None = None,
+    after_path: str | None = None,
 ) -> dict[str, Any]:
     """List video candidates without opening, hashing, copying, or modifying them."""
     if not 1 <= limit <= 5000:
         raise DiscoveryError("Scan limit must be between 1 and 5000")
+    if (after_channel is None) != (after_path is None):
+        raise DiscoveryError("Both scan cursor fields must be supplied together")
     base = configured_root(root, allowed_root)
     folders = channel_directories(base, channel_paths)
     candidates = []
     issues = []
-    truncated = False
-    for channel, folder in folders.items():
+    cursor_found = after_channel is None
+    has_more = False
+    for channel, folder in sorted(folders.items()):
         for current, directories, files in os.walk(folder, followlinks=False):
             directories[:] = [
                 name for name in directories if not (Path(current) / name).is_symlink()
             ]
+            directories.sort()
             for name in sorted(files):
                 path = Path(current) / name
                 if path.is_symlink() or path.suffix.lower() not in VIDEO_EXTENSIONS:
                     continue
-                if len(candidates) >= limit:
-                    truncated = True
-                    break
                 try:
                     stat = path.stat(follow_symlinks=False)
                     path.resolve(strict=True).relative_to(base)
@@ -127,27 +135,44 @@ def scan_folder(
                         }
                     )
                     continue
+                relative = path.relative_to(base).as_posix()
+                if not cursor_found:
+                    if channel == after_channel and relative == after_path:
+                        cursor_found = True
+                    continue
                 started, reason = parse_filename_time(path.stem, time_format, timezone)
                 candidates.append(
                     {
                         "channel": channel,
-                        "relative_path": path.relative_to(base).as_posix(),
+                        "relative_path": relative,
                         "bytes": stat.st_size,
                         "modified_ns": str(stat.st_mtime_ns),
                         "starts_at": started.isoformat() if started else None,
                         "time_issue": reason,
                     }
                 )
-            if truncated:
+                if len(candidates) > limit:
+                    candidates.pop()
+                    has_more = True
+                    break
+            if has_more:
                 break
-        if truncated:
+        if has_more:
             break
-    candidates.sort(key=lambda item: (item["channel"], item["relative_path"]))
+    if not cursor_found:
+        raise DiscoveryError("Scan cursor no longer exists; start a new scan")
+    next_cursor = (
+        {"channel": candidates[-1]["channel"], "path": candidates[-1]["relative_path"]}
+        if has_more and candidates
+        else None
+    )
     return {
         "root_available": True,
         "channels_scanned": len(folders),
         "candidate_count": len(candidates),
-        "truncated": truncated,
+        "returned_count": len(candidates),
+        "truncated": has_more,
+        "next_cursor": next_cursor,
         "candidates": candidates,
         "issues": issues,
     }
