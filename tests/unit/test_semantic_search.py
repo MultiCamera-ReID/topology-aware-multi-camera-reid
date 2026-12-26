@@ -90,7 +90,7 @@ def test_launcher_queue_starts_semantic_process(monkeypatch):
         target=queue_worker.semantic_worker, args=(url,), daemon=True
     )
     threads.assert_any_call(target=queue_worker.images, args=(url,), daemon=True)
-    assert threads.return_value.start.call_count == 2
+    assert threads.return_value.start.call_count == 3
     run = Mock(side_effect=KeyboardInterrupt)
     monkeypatch.setattr(queue_worker.subprocess, "run", run)
     with pytest.raises(KeyboardInterrupt):

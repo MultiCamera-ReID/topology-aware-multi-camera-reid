@@ -88,6 +88,9 @@ def main():
     threading.Thread(
         target=archive_worker, args=(settings.api_base_url,), daemon=True
     ).start()
+    threading.Thread(
+        target=semantic_worker, args=(settings.api_base_url,), daemon=True
+    ).start()
     threading.Thread(target=images, args=(settings.api_base_url,), daemon=True).start()
     with Client(settings.api_base_url) as client:
         while True:
