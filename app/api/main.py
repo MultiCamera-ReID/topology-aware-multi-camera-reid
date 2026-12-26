@@ -6,6 +6,7 @@ from app.api.discovery import router as discovery
 from app.api.images import router as images
 from app.api.maps import router as maps
 from app.api.match_review import router as match_review
+from app.api.on_demand import router as on_demand
 from app.api.playback import router as playback
 from app.api.processing import router as processing
 from app.api.registry import router as registry
@@ -38,3 +39,4 @@ app.include_router(images)
 
 app.include_router(semantic)
 app.include_router(topology_config)
+app.include_router(on_demand)
