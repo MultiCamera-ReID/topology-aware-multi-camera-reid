@@ -75,7 +75,7 @@ def archive_path(container_root, external_key):
     return source_root, path
 
 
-def process_tracking(work):
+def process_tracking(work, *, capture_factory=None):
     source_root, path = archive_path(
         work["source_settings"]["root"], work["external_key"]
     )
@@ -88,7 +88,8 @@ def process_tracking(work):
     with Path("configs/pipeline.yaml").open(encoding="utf-8") as stream:
         cfg = yaml.safe_load(stream)
     fps = 0.0
-    cap = cv2.VideoCapture(str(path))
+    capture_factory = capture_factory or cv2.VideoCapture
+    cap = capture_factory(str(path))
     if not cap.isOpened():
         raise ValueError("Cannot open the registered source video")
     try:
@@ -206,13 +207,13 @@ def process_tracking(work):
                 }
             )
     if crops_by_frame:
-        _write_crops(path, crops_by_frame)
+        _write_crops(path, crops_by_frame, capture_factory)
     return track_rows, observation_rows
 
 
-def _write_crops(path, crops_by_frame):
+def _write_crops(path, crops_by_frame, capture_factory):
     # Decode each selected frame once, even when several tracks share it.
-    cap = cv2.VideoCapture(str(path))
+    cap = capture_factory(str(path))
     try:
         if not cap.isOpened():
             raise ValueError("Cannot reopen source video for selected crops")

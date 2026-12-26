@@ -14,6 +14,37 @@ from dotenv import load_dotenv
 from scripts.processing import archive_worker as worker
 
 
+class TimedCapture:
+    """Time synchronous OpenCV calls separately for each video pass."""
+
+    def __init__(self, path):
+        start = time.perf_counter()
+        self.capture = worker.cv2.VideoCapture(path)
+        self.open_s = time.perf_counter() - start
+        self.decode_s = 0.0
+        self.seek_s = 0.0
+        self.frames = 0
+
+    def __getattr__(self, name):
+        method = getattr(self.capture, name)
+        if name not in {"read", "grab", "retrieve", "set"}:
+            return method
+
+        def timed(*args):
+            start = time.perf_counter()
+            result = method(*args)
+            elapsed = time.perf_counter() - start
+            if name == "set":
+                self.seek_s += elapsed
+            else:
+                self.decode_s += elapsed
+                if name in {"read", "grab"}:
+                    self.frames += 1
+            return result
+
+        return timed
+
+
 class LocalInputs:
     def __init__(self, observations):
         self.items = [
@@ -36,6 +67,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("clips", nargs="+", type=Path)
     parser.add_argument("--seconds", type=int, default=10)
+    parser.add_argument(
+        "--tracking-only",
+        action="store_true",
+        help="Measure video passes and tracking without loading encoders",
+    )
     args = parser.parse_args()
     load_dotenv()
     if args.seconds <= 0:
@@ -68,15 +104,26 @@ def main():
                 recording_starts_at=start,
                 ends_at=start + timedelta(seconds=args.seconds),
             )
+            passes = []
+
+            def capture(path, passes=passes):
+                video = TimedCapture(path)
+                passes.append(video)
+                return video
+
             process.cpu_percent()
             t0 = time.perf_counter()
-            tracks, observations = worker.process_tracking(work)
+            tracks, observations = worker.process_tracking(
+                work, capture_factory=capture
+            )
             t1 = time.perf_counter()
             inputs = LocalInputs(observations)
-            worker.process_appearance(inputs, work)
-            t2 = time.perf_counter()
-            worker.process_semantic(inputs, work)
-            t3 = time.perf_counter()
+            t2 = t3 = t1
+            if not args.tracking_only:
+                worker.process_appearance(inputs, work)
+                t2 = time.perf_counter()
+                worker.process_semantic(inputs, work)
+                t3 = time.perf_counter()
             print(
                 json.dumps(
                     dict(
@@ -86,8 +133,20 @@ def main():
                         observations=len(observations),
                         vectors=inputs.outputs,
                         tracking_s=t1 - t0,
-                        appearance_s=t2 - t1,
-                        semantic_s=t3 - t2,
+                        video_passes=[
+                            dict(
+                                frames=p.frames,
+                                open_s=p.open_s,
+                                seek_s=p.seek_s,
+                                decode_s=p.decode_s,
+                            )
+                            for p in passes
+                        ],
+                        tracking_other_s=t1
+                        - t0
+                        - sum(p.open_s + p.seek_s + p.decode_s for p in passes),
+                        appearance_s=None if args.tracking_only else t2 - t1,
+                        semantic_s=None if args.tracking_only else t3 - t2,
                         total_s=t3 - t0,
                         cpu_percent=process.cpu_percent(),
                         peak_mib=getattr(process.memory_info(), "peak_wset", 0) / 2**20,

@@ -132,8 +132,58 @@ The isolated stack was stopped with its database volume retained. Skip the
 seed step when restarting that volume. Use cached replay for these three
 cameras or select previously unprocessed cameras for a fresh run.
 
+## Exact vector ranking at increasing candidate counts
+
+Run against the SCOUT demo with one semantic model. The script rolls back
+its temporary tables after collecting the measurements.
+
+```powershell
+Get-Content -Raw scripts/processing/benchmark_vectors.sql | docker exec -i scout-m5-preview-postgres-1 psql -U reid_user -d m1_m5_preview -v site=994573ce-32b6-479c-94e8-ec101ae586f2
+```
+
+Each replica preserves the grouping of the 748 SCOUT crop vectors into
+tracks. PostgreSQL computes exact cosine distances to one fixed vector,
+selects the closest crop per track within each replica and takes the best
+20 tracks. Each size gets one warm-up and 20 measured runs. The table
+reports discrete percentiles and the temporary candidate relation size.
+
+| Candidates | Relation bytes | Median ms | p95 ms |
+|---:|---:|---:|---:|
+| 748 | 2,203,648 | 3.00 | 4.11 |
+| 7,480 | 21,348,352 | 26.74 | 43.39 |
+| 74,800 | 212,852,736 | 297.23 | 338.44 |
+
+Ranking cost grew approximately in proportion to candidate count. The
+largest set contains repeated embeddings. These measurements exclude
+catalogue joins, text encoding, appearance vector transfer, topology and
+HTTP. They cannot predict full search latency on a month of real footage.
+A separate CPU worker was active during this run.
+
+Repeating after the benchmark worker exited gave median/p95 times of
+2.87/8.77 ms, 24.23/31.21 ms and 291.24/337.02 ms respectively.
+
+## Video decoding profile
+
+Append `--tracking-only` to the fresh CPU command above to skip both encoders.
+The instrumented worker times synchronous OpenCV read, grab and retrieve
+calls. Opening and seeking are recorded separately. These are caller wait
+times and may include I/O and pixel conversion. The first pass reads
+100 frames, and the second advances through 91 frames to extract crops.
+
+| Clip | First pass s | Crop pass s | Open and seek s | Other tracking work s | Total s |
+|---|---:|---:|---:|---:|---:|
+| Camera 0 | 0.480 | 0.198 | 0.060 | 7.541 | 8.279 |
+| Camera 1 | 0.488 | 0.143 | 0.131 | 1.169 | 1.930 |
+
+Other work includes detector initialization on camera 0, inference,
+tracking, selection and JPEG writes. Peak Windows working set was 563 MiB.
+Both clips reproduced the earlier track and observation counts. During a
+separate full worker run that overlapped the SQL benchmark, total processing
+took 189.14 and 41.21 seconds. The large variation warrants repeated
+measurements under controlled host load before sizing a deployment.
+
 ## Remaining measurements
 
-Separate decode time from tracking. Repeat at increasing camera counts and index
-sizes. Compare the same clips on CUDA hardware when available. Preserve
+Repeat full searches on larger independent recording sets and compare
+the same clips on CUDA hardware when available. Preserve
 the existing preview cache for repeatable warm comparisons.
