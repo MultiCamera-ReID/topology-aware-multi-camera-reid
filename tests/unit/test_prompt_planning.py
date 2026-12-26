@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from app.search.prompts import interpret
+from app.search.refinement import merge_followup
 
 
 def _context():
@@ -200,3 +201,78 @@ def test_m9_capability_examples_keep_claims_inside_validated_scope():
     assert any(
         "Unique person counts" in item for item in ambiguous_people["limitations"]
     )
+
+
+def test_m10_supported_languages_normalize_to_same_structured_plan():
+    _, _, _, locations, cameras, edges = _context()
+    now = datetime(2026, 12, 26, tzinfo=UTC)
+    prompts = [
+        "Find a person in a red jacket near East Entrance in the past 24 hours",
+        "കഴിഞ്ഞ 24 മണിക്കൂറിൽ East Entrance സമീപം ചുവന്ന ജാക്കറ്റ് ധരിച്ച വ്യക്തിയെ കണ്ടെത്തുക",
+        "पिछले 24 घंटे East Entrance के पास लाल जैकेट पहने व्यक्ति खोजें",
+        "kazhinja 24 hours East Entrance aduthu chuvanna jacket itta "
+        "personine kandupidikkuka",
+    ]
+    results = [
+        interpret(prompt, "UTC", locations, cameras, edges, now) for prompt in prompts
+    ]
+    assert [result["language"] for result in results] == [
+        "english",
+        "malayalam",
+        "hindi",
+        "manglish",
+    ]
+    fields = (
+        "status",
+        "intent",
+        "attributes",
+        "location",
+        "camera_scope",
+        "time_range",
+    )
+    baseline = {field: results[0][field] for field in fields}
+    for result in results[1:]:
+        assert {field: result[field] for field in fields} == baseline
+
+
+def test_m10_ambiguous_hindi_relative_day_is_not_guessed():
+    _, _, _, locations, cameras, edges = _context()
+    result = interpret(
+        "व्यक्ति कल खोजें",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        datetime(2026, 12, 26, tzinfo=UTC),
+    )
+    assert result["language"] == "hindi"
+    assert result["status"] == "clarification"
+    assert any(
+        "can mean yesterday or tomorrow" in item for item in result["clarifications"]
+    )
+
+
+def test_m10_followup_inherits_scope_and_changes_order_and_quantity():
+    lobby, hall, _, locations, cameras, edges = _context()
+    now = datetime(2026, 12, 26, tzinfo=UTC)
+    previous = interpret(
+        "Find a person in a red jacket near East Entrance in the past 24 hours",
+        "UTC",
+        locations,
+        cameras,
+        edges,
+        now,
+    )
+    updated = interpret("show earliest 5", "UTC", locations, cameras, edges, now)
+    result = merge_followup(previous, updated, "show earliest 5")
+    assert result["status"] == "ready"
+    assert result["camera_scope"]["included_camera_ids"] == sorted([lobby, hall])
+    assert result["time_range"]["source"] == "inherited_from_previous_plan"
+    assert result["sort"] == "earliest"
+    assert result["limit"] == 5
+    assert result["attributes"] == {"colors": ["red"], "clothing": ["jacket"]}
+
+    added = interpret("also include East Wing", "UTC", locations, cameras, edges, now)
+    expanded = merge_followup(previous, added, "also include East Wing")
+    assert expanded["status"] == "ready"
+    assert expanded["camera_scope"]["included_camera_ids"] == sorted([lobby, hall])

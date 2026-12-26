@@ -6,6 +6,8 @@ import re
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app.search.languages import normalize_prompt
+
 COLORS = {
     "black",
     "blue",
@@ -262,10 +264,16 @@ def _locations(prompt, locations, cameras, topology_edges, time_range):
     for location in found:
         start = lower.find(location["name"].lower())
         prefix = lower[max(0, start - 36) : start]
+        suffix = lower[
+            start + len(location["name"]) : start + len(location["name"]) + 20
+        ]
         excluded = bool(
             re.search(r"\b(exclude|excluding|except|without)\s+(?:the\s+)?$", prefix)
         )
-        near = bool(re.search(r"\b(near|around|by)\s+(?:the\s+)?$", prefix))
+        near = bool(
+            re.search(r"\b(near|around|by)\s+(?:the\s+)?$", prefix)
+            or re.search(r"^\s*(near|around|by)\b", suffix)
+        )
         area_ids = descendants(location["id"])
         local_cameras = {
             str(camera["id"])
@@ -381,9 +389,9 @@ def interpret(prompt, timezone, locations, cameras, topology_edges, now=None):
     current = now or datetime.now(UTC)
     if current.tzinfo is None or current.utcoffset() is None:
         raise ValueError("Parser clock must be timezone aware")
-    normalized = " ".join(prompt.split())
+    normalized, language, language_clarifications = normalize_prompt(prompt)
     lower = normalized.lower()
-    clarifications = []
+    clarifications = list(language_clarifications)
     limitations = []
     warnings = []
     if not normalized:
@@ -512,6 +520,8 @@ def interpret(prompt, timezone, locations, cameras, topology_edges, now=None):
         status = "unsupported" if limitations else "clarification"
     return {
         "status": status,
+        "language": language,
+        "normalized_prompt": normalized,
         "intent": intent,
         "subject": (
             "person"

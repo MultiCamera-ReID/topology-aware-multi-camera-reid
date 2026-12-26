@@ -22,6 +22,7 @@ from sqlalchemy import text
 from app.api.on_demand import PlanRequest, make_plan
 from app.api.runs import SessionDep
 from app.search.prompts import interpret
+from app.search.refinement import merge_followup
 from app.storage.database import get_settings
 from app.storage.scheduler import inspect_scope
 
@@ -368,6 +369,102 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
             "Review the scope, then start archive search. Processing runs locally "
             "against the selected archive files."
         ),
+    }
+
+
+@router.post("/{plan}/follow-up")
+def refine_prompt(site: UUID, plan: UUID, body: PromptRequest, db: SessionDep):
+    previous_row = (
+        db.execute(
+            text(
+                "SELECT original_prompt,interpretation FROM archive_processing_plans "
+                "WHERE site_id=:site AND id=:plan AND original_prompt IS NOT NULL"
+            ),
+            {"site": site, "plan": plan},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if previous_row is None:
+        raise HTTPException(404, "Unknown prompt search plan")
+    timezone, locations, cameras, topology = _site_context(db, site)
+    parsed = interpret(
+        body.prompt,
+        timezone,
+        locations,
+        cameras,
+        (topology["edges"] if topology else []),
+    )
+    interpretation = merge_followup(
+        dict(previous_row["interpretation"] or {}), parsed, body.prompt
+    )
+    interpretation["topology_revision"] = topology["revision"] if topology else 0
+    if interpretation["status"] != "ready":
+        return {
+            "status": interpretation["status"],
+            "interpretation": interpretation,
+            "processing": None,
+        }
+
+    camera_ids = [
+        UUID(value) for value in interpretation["camera_scope"]["included_camera_ids"]
+    ]
+    if not camera_ids:
+        interpretation["status"] = "clarification"
+        interpretation["clarifications"].append(
+            "The refined camera scope is empty. Add a registered camera or location."
+        )
+        return {
+            "status": "clarification",
+            "interpretation": interpretation,
+            "processing": None,
+        }
+    starts_at = datetime.fromisoformat(
+        str(interpretation["time_range"]["starts_at"]).replace("Z", "+00:00")
+    )
+    ends_at = datetime.fromisoformat(
+        str(interpretation["time_range"]["ends_at"]).replace("Z", "+00:00")
+    )
+    request = PlanRequest(
+        camera_ids=camera_ids,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        features=_features(),
+    )
+    preview = make_plan(site, request, db)
+    prompt_history = f"{previous_row['original_prompt']}\nFollow-up: {body.prompt}"
+    db.execute(
+        text(
+            "UPDATE archive_processing_plans SET original_prompt=:prompt, "
+            "interpretation=CAST(:data AS jsonb),topology_revision=:revision "
+            "WHERE site_id=:site AND id=:plan"
+        ),
+        {
+            "prompt": prompt_history,
+            "data": json.dumps(
+                interpretation,
+                default=lambda value: (
+                    value.isoformat() if isinstance(value, datetime) else str(value)
+                ),
+            ),
+            "revision": interpretation["topology_revision"],
+            "site": site,
+            "plan": preview["id"],
+        },
+    )
+    db.commit()
+    status = (
+        "ready_with_gaps"
+        if any(row["missing_seconds"] > 0 for row in preview["coverage"])
+        else "ready"
+    )
+    return {
+        "status": status,
+        "interpretation": interpretation,
+        "processing": {**preview, "plan_id": preview["id"]},
+        "execution_available": True,
+        "message": "The follow-up created a new review plan. Confirm its scope "
+        "before starting it.",
     }
 
 

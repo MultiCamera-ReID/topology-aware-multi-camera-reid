@@ -1,0 +1,97 @@
+"""Merge a follow-up prompt with its explicitly saved search-plan context."""
+
+import re
+
+MISSING_TIME = "What date or time window should I search?"
+PERSON_CLARIFICATION = "Are you looking for a person?"
+
+
+def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
+    """Merge only fields the follow-up actually changes; leave uncertainty visible."""
+    result = dict(updated)
+    prior_scope = previous.get("camera_scope") or {}
+    prior_camera_ids = set(prior_scope.get("included_camera_ids", []))
+    updated_locations = updated.get("location") or []
+    included_locations = [
+        item for item in updated_locations if not item.get("excluded")
+    ]
+    excluded_ids = set(
+        (updated.get("camera_scope") or {}).get("excluded_camera_ids", [])
+    )
+    lower = prompt.lower()
+
+    if not updated_locations:
+        camera_ids = prior_camera_ids
+        excluded_ids = set()
+        result["location"] = previous.get("location", [])
+        result["topology_aware"] = previous.get("topology_aware", False)
+    elif included_locations:
+        changed_ids = {
+            camera
+            for location in included_locations
+            for camera in location.get("camera_ids", [])
+        }
+        expands_scope = bool(re.search(r"\b(also|add|include|including)\b", lower))
+        camera_ids = (prior_camera_ids | changed_ids) if expands_scope else changed_ids
+        result["topology_aware"] = updated.get("topology_aware", False)
+    else:
+        camera_ids = prior_camera_ids
+        result["location"] = previous.get("location", [])
+        result["topology_aware"] = previous.get("topology_aware", False)
+
+    camera_ids.difference_update(excluded_ids)
+    result["camera_scope"] = {
+        "included_camera_ids": sorted(camera_ids),
+        "excluded_camera_ids": sorted(excluded_ids),
+        "basis": "conversation_refinement",
+    }
+
+    if not updated.get("time_range") and previous.get("time_range"):
+        result["time_range"] = dict(previous["time_range"])
+        result["time_range"]["source"] = "inherited_from_previous_plan"
+
+    old_attributes = previous.get("attributes") or {}
+    new_attributes = updated.get("attributes") or {}
+    if previous.get("subject") == "person" and updated.get("intent") == "person_search":
+        result["attributes"] = {
+            key: sorted(
+                set(old_attributes.get(key, [])) | set(new_attributes.get(key, []))
+            )
+            for key in {"colors", "clothing"}
+        }
+        result["subject"] = "person"
+
+    has_order = bool(re.search(r"\b(earliest|latest|first|last|top)\b", lower))
+    has_quantity = bool(
+        re.search(
+            r"\b(show|top|first|last|earliest|latest)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty)\b",
+            lower,
+        )
+    )
+    if not has_order:
+        result["sort"] = previous.get("sort", updated.get("sort", "relevance"))
+    if not has_quantity:
+        result["limit"] = previous.get("limit", updated.get("limit", 20))
+
+    clarifications = [
+        item
+        for item in updated.get("clarifications", [])
+        if item != MISSING_TIME
+        and not (item == PERSON_CLARIFICATION and previous.get("subject") == "person")
+    ]
+    result["clarifications"] = clarifications
+    result["warnings"] = list(updated.get("warnings", []))
+    result["status"] = (
+        "unsupported"
+        if result.get("limitations")
+        else "clarification"
+        if clarifications
+        else "ready"
+    )
+    if not result.get("time_range"):
+        result["status"] = (
+            "unsupported" if result.get("limitations") else "clarification"
+        )
+        if MISSING_TIME not in result["clarifications"]:
+            result["clarifications"].append(MISSING_TIME)
+    return result

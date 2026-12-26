@@ -8,6 +8,8 @@ type Location = { id: string; name: string; parent_id: string | null };
 type Capability = { intent: string; state: string; evidence?: string; reason?: string };
 type Interpretation = {
   status: string;
+  language?: string;
+  normalized_prompt?: string;
   intent?: string;
   subject?: string | null;
   attributes?: { colors?: string[]; clothing?: string[] };
@@ -100,6 +102,7 @@ export function SearchPlan() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
   const [prompt, setPrompt] = useState("");
+  const [followUp, setFollowUp] = useState("");
   const [result, setResult] = useState<Result>();
   const [selected, setSelected] = useState<string[]>([]);
   const [start, setStart] = useState("");
@@ -154,6 +157,22 @@ export function SearchPlan() {
       setResult(value);
       setStart(localInput(value.interpretation.time_range?.starts_at) || start);
       setEnd(localInput(value.interpretation.time_range?.ends_at) || end);
+    } catch (reason) { setError(String(reason)); }
+    finally { setBusy(false); }
+  }
+  async function refine(event: FormEvent) {
+    event.preventDefault();
+    const plan = result?.processing?.plan_id;
+    if (!siteId || !plan || !followUp.trim()) return;
+    setBusy(true); setError(""); setRequestId(""); setSearchResults(undefined);
+    try {
+      const value = await api<Result>(`/v2/sites/${siteId}/search-plans/${plan}/follow-up`, "POST", { prompt: followUp });
+      setResult(value);
+      setPrompt((current) => `${current}\n${followUp}`.trim());
+      setFollowUp("");
+      setSelected(value.interpretation.camera_scope?.included_camera_ids ?? []);
+      setStart(localInput(value.interpretation.time_range?.starts_at));
+      setEnd(localInput(value.interpretation.time_range?.ends_at));
     } catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
   }
@@ -223,6 +242,7 @@ export function SearchPlan() {
       {result.interpretation.clarifications?.map((item) => <p className="plan-note" key={item}>{item}</p>)}
       {result.interpretation.limitations?.map((item) => <p className="plan-note limitation" key={item}>{item}</p>)}
       {result.interpretation.warnings?.map((item) => <p className="plan-note warning" key={item}>{item}</p>)}
+      {result.interpretation.language && <p className="plan-note">Prompt language: {result.interpretation.language}. Supported phrase mappings run locally.</p>}
       {result.statistic && <div className="coverage-summary"><h3>Observed person tracklets</h3><p><strong>{result.statistic.total_tracklets}</strong><span>{result.statistic.unit} across {result.statistic.completed_tracking_segments} completed tracking segment(s)</span></p>{result.statistic.leaders.length > 0 && <p><strong>{result.statistic.leaders.length === 1 ? "Most observed tracklets" : "Tied for most observed tracklets"}</strong><span>{result.statistic.leaders.map((item) => `${item.camera} (${item.tracklets})`).join(" · ")}</span></p>}{result.status === "insufficient_index" && <p className="plan-note warning">No completed tracking data covers this scope yet, so this is not a zero-person result. Run a person search for this period first.</p>}{result.statistic.by_camera.map((item) => <p key={item.camera_id}><strong>{item.camera}</strong><span>{item.tracklets} tracklets · {item.completed_tracking_segments} processed segment(s)</span></p>)}{result.statistic.coverage.map((item) => <p key={`coverage-${item.camera_id}`}><strong>{cameraNames.get(item.camera_id) ?? item.camera_id} coverage</strong><span>{Math.round(item.covered_seconds / 60)} min covered · {Math.round(item.missing_seconds / 60)} min missing</span></p>)}{result.statistic.limitations.map((item) => <p className="plan-note warning" key={item}>{item}</p>)}</div>}
       {result.interpretation.status === "ready" && <>
         <div className="interpretation-grid">
@@ -240,6 +260,7 @@ export function SearchPlan() {
         <div className="coverage-summary"><h3>Archive coverage</h3>{(result.processing?.coverage ?? result.coverage ?? []).length ? (result.processing?.coverage ?? result.coverage ?? []).map((item) => <p key={item.camera_id}><strong>{cameraNames.get(item.camera_id) ?? item.camera_id}</strong><span>{Math.round(item.covered_seconds / 60)} min covered · {Math.round(item.missing_seconds / 60)} min missing</span></p>) : <p>No recording rows cover this proposed period. Confirm archive discovery and camera channel mapping in Camera registry.</p>}</div>
         {result.message && <p className="execution-note">{result.message}</p>}
         {result.processing?.plan_id && <button className="plan-button start-search" disabled={busy || Boolean(requestId)} onClick={startSearch}><Search size={17}/>{requestId ? "Search submitted" : "Start archive search"}</button>}
+        {result.processing?.plan_id && <form className="follow-up-form" onSubmit={refine}><label htmlFor="follow-up">Refine this plan</label><textarea id="follow-up" value={followUp} onChange={(event) => setFollowUp(event.target.value)} maxLength={2000} placeholder="Also include East Wing, or show the earliest 5"/><button className="revise-button" disabled={busy || !followUp.trim()}>Apply follow-up and review new scope</button><small>Follow-ups inherit the prior time and camera scope when you leave them unchanged. They create a new plan and never start processing automatically.</small></form>}
       </>}
       {result.status === "coverage_report" && <div className="coverage-summary"><h3>Registered archive coverage</h3><p>This checks catalogue records. It cannot confirm whether a physical camera was powered on.</p>{(result.coverage ?? []).length ? result.coverage?.map((item) => <p key={item.camera_id}><strong>{cameraNames.get(item.camera_id) ?? item.camera_id}</strong><span>{Math.round(item.covered_seconds / 60)} min covered · {Math.round(item.missing_seconds / 60)} min missing</span></p>) : <p>No camera coverage rows were found for this period.</p>}</div>}
     </section>}
