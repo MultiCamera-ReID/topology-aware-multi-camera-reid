@@ -1,0 +1,228 @@
+"""Execute confirmed archive searches and retrieve ranked person evidence."""
+
+from pathlib import Path
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Header, HTTPException
+from fastapi.responses import FileResponse
+from sqlalchemy import text
+from starlette.concurrency import run_in_threadpool
+
+from app.api.images import infer
+from app.api.on_demand import get_request, submit_plan
+from app.api.runs import SessionDep
+from app.reid.semantic import MODEL
+
+router = APIRouter(prefix="/v2/sites/{site}", tags=["Archive search"])
+MEDIA_ROOT = Path("artifacts/v2_media").resolve()
+
+
+@router.post("/search-plans/{plan}/submit", status_code=202)
+def submit_search(
+    site: UUID,
+    plan: UUID,
+    db: SessionDep,
+    idempotency_key: Annotated[
+        str, Header(alias="Idempotency-Key", pattern=r"^[a-zA-Z0-9_-]{1,100}$")
+    ],
+):
+    row = db.execute(
+        text("""SELECT id FROM archive_processing_plans
+        WHERE site_id=:site AND id=:plan AND original_prompt IS NOT NULL"""),
+        {"site": site, "plan": plan},
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(404, "Unknown prompt search plan")
+    return submit_plan(site, plan, db, idempotency_key)
+
+
+def query_description(interpretation):
+    attributes = interpretation.get("attributes") or {}
+    details = [*attributes.get("colors", []), *attributes.get("clothing", [])]
+    if details:
+        return "a person wearing " + " ".join(details)
+    return "a person"
+
+
+@router.get("/search-requests/{request}/results")
+async def search_results(site: UUID, request: UUID, db: SessionDep):
+    status = await run_in_threadpool(get_request, site, request, db)
+    work = status["work"]
+    outstanding = work["queued"] + work["leased"]
+    if outstanding:
+        return {
+            "status": "processing",
+            "progress": work,
+            "coverage": status["coverage"],
+            "results": [],
+        }
+    plan = (
+        db.execute(
+            text("""SELECT p.original_prompt,p.interpretation,p.scope
+        FROM archive_processing_requests q
+        JOIN archive_processing_plans p ON p.site_id=q.site_id AND p.id=q.plan_id
+        WHERE q.site_id=:site AND q.id=:request"""),
+            {"site": site, "request": request},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if plan is None or not plan["original_prompt"]:
+        raise HTTPException(404, "Unknown archive search request")
+    description = query_description(plan["interpretation"])
+    sort = plan["interpretation"].get("sort", "relevance")
+    if sort not in {"relevance", "earliest", "latest"}:
+        sort = "relevance"
+    limit = plan["interpretation"].get("limit", 20)
+    if type(limit) is not int or not 1 <= limit <= 100:
+        limit = 20
+    await run_in_threadpool(db.close)
+    query = await infer(description.encode("utf-8"), MODEL, "text")
+    vector = query.get("vector")
+    if not isinstance(vector, list) or len(vector) != 512:
+        raise HTTPException(502, "Semantic worker returned an invalid query vector")
+    rows = await run_in_threadpool(
+        retrieve,
+        db,
+        site,
+        request,
+        MODEL,
+        vector,
+        sort,
+        limit,
+    )
+    has_coverage_gap = any(
+        item.get("missing_seconds", 0) > 0 for item in status["coverage"]
+    )
+    return {
+        "status": "partial_results"
+        if work["failed"] or work["blocked"] or has_coverage_gap
+        else "completed",
+        "progress": work,
+        "coverage": status["coverage"],
+        "results": rows,
+        "ranking": "cosine similarity; not a calibrated identity probability",
+    }
+
+
+def retrieve(db, site, request, model, vector, sort, limit):
+    rows = (
+        db.execute(
+            text("""WITH ranked AS (
+            SELECT DISTINCT ON (t.id)
+                t.id AS track_id,t.local_key,o.id AS observation_id,
+                m.id AS media_id,m.locator,cam.name AS camera,
+                seg.starts_at + o.offset_us * interval '1 microsecond' AS observed_at,
+                o.evidence,
+                1 - (sv.embedding <=> CAST(:vector AS vector)) AS similarity
+            FROM archive_processing_requests q
+            JOIN archive_processing_plans p ON p.site_id=q.site_id AND p.id=q.plan_id
+            JOIN archive_request_work rw ON rw.site_id=q.site_id AND rw.request_id=q.id
+            JOIN archive_feature_work semantic ON semantic.site_id=rw.site_id
+                AND semantic.id=rw.work_id AND semantic.stage='semantic'
+                AND semantic.state='complete'
+            JOIN archive_work_dependencies dependency
+                ON dependency.site_id=semantic.site_id
+                AND dependency.work_id=semantic.id
+            JOIN archive_segments seg ON seg.site_id=semantic.site_id
+                AND seg.id=semantic.segment_id
+            JOIN archive_feature_work tracking ON tracking.site_id=seg.site_id
+                AND tracking.id=dependency.prerequisite_work_id
+                AND tracking.segment_id=seg.id AND tracking.stage='tracking'
+                AND tracking.state='complete'
+            JOIN archive_tracks t ON t.site_id=tracking.site_id
+                AND t.work_id=tracking.id
+            JOIN archive_observations o ON o.site_id=t.site_id AND o.track_id=t.id
+            JOIN archive_media m ON m.site_id=o.site_id AND m.observation_id=o.id
+            JOIN archive_semantic_vectors sv ON sv.site_id=m.site_id
+                AND sv.owner_id=m.id
+            JOIN archive_model_versions mv ON mv.site_id=sv.site_id
+                AND mv.id=sv.model_id
+                AND mv.fingerprint=:model
+            JOIN archive_recording_revisions recording ON recording.site_id=seg.site_id
+                AND recording.id=seg.revision_id
+            JOIN archive_channel_bindings binding ON binding.site_id=recording.site_id
+                AND binding.id=recording.binding_id
+            JOIN archive_cameras cam ON cam.site_id=binding.site_id
+                AND cam.id=binding.camera_id
+            WHERE q.site_id=:site AND q.id=:request
+              AND cam.id=ANY(ARRAY(
+                  SELECT jsonb_array_elements_text(p.scope->'camera_ids')::uuid))
+              AND seg.starts_at + o.offset_us * interval '1 microsecond'
+                  >= (p.scope->>'starts_at')::timestamptz
+              AND seg.starts_at + o.offset_us * interval '1 microsecond'
+                  < (p.scope->>'ends_at')::timestamptz
+            ORDER BY t.id,similarity DESC,
+                coalesce((o.evidence->>'quality')::real,0) DESC
+        )
+        SELECT track_id,local_key,observation_id,media_id,camera,observed_at,
+               similarity,evidence
+        FROM ranked
+        ORDER BY CASE WHEN :sort='earliest' THEN observed_at END ASC,
+                 CASE WHEN :sort='latest' THEN observed_at END DESC,
+                 CASE WHEN :sort='relevance' THEN similarity END DESC,
+                 similarity DESC,observed_at
+        LIMIT :limit"""),
+            {
+                "site": site,
+                "request": request,
+                "model": model,
+                "vector": str(vector),
+                "sort": sort,
+                "limit": limit,
+            },
+        )
+        .mappings()
+        .all()
+    )
+    return [
+        {
+            "track_id": row["track_id"],
+            "track_key": row["local_key"],
+            "observation_id": row["observation_id"],
+            "media_id": row["media_id"],
+            "camera": row["camera"],
+            "observed_at": row["observed_at"],
+            "similarity": float(row["similarity"]),
+            "evidence": row["evidence"],
+        }
+        for row in rows
+    ]
+
+
+@router.get("/search-requests/{request}/results/{media}/image")
+def result_image(site: UUID, request: UUID, media: UUID, db: SessionDep):
+    locator = db.execute(
+        text("""SELECT m.locator FROM archive_media m
+        JOIN archive_observations o ON o.site_id=m.site_id AND o.id=m.observation_id
+        JOIN archive_tracks t ON t.site_id=o.site_id AND t.id=o.track_id
+        JOIN archive_feature_work tracking ON tracking.site_id=t.site_id
+            AND tracking.id=t.work_id
+        JOIN archive_segments seg ON seg.site_id=tracking.site_id
+            AND seg.id=tracking.segment_id
+        JOIN archive_feature_work semantic ON semantic.site_id=seg.site_id
+            AND semantic.segment_id=seg.id AND semantic.stage='semantic'
+        JOIN archive_work_dependencies dependency ON dependency.site_id=semantic.site_id
+            AND dependency.work_id=semantic.id
+        JOIN archive_feature_work requested_tracking
+            ON requested_tracking.site_id=dependency.site_id
+            AND requested_tracking.id=dependency.prerequisite_work_id
+            AND requested_tracking.id=tracking.id
+        JOIN archive_request_work rw ON rw.site_id=semantic.site_id
+            AND rw.work_id=semantic.id
+        WHERE m.site_id=:site AND m.id=:media AND rw.request_id=:request"""),
+        {"site": site, "request": request, "media": media},
+    ).scalar_one_or_none()
+    if locator is None:
+        raise HTTPException(404, "Unknown search evidence")
+    path = (Path("artifacts") / locator).resolve()
+    try:
+        path.relative_to(MEDIA_ROOT)
+    except ValueError as error:
+        raise HTTPException(404, "Search evidence is unavailable") from error
+    if not path.is_file():
+        raise HTTPException(410, "Search evidence media has expired")
+    return FileResponse(
+        path, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"}
+    )

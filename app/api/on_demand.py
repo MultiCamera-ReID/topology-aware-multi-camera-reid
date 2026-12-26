@@ -479,6 +479,18 @@ def claim_work(body: ClaimRequest, db: SessionDep):
             ),
             {"work": row["work_id"], "attempt": row["attempt"]},
         )
+        db.execute(
+            text(
+                """UPDATE archive_feature_work dependent
+                SET state='blocked'
+                FROM archive_work_dependencies dependency
+                WHERE dependency.site_id=dependent.site_id
+                  AND dependency.work_id=dependent.id
+                  AND dependency.prerequisite_work_id=:work
+                  AND dependent.state='pending'"""
+            ),
+            {"work": row["work_id"]},
+        )
         db.commit()
         return {
             "work": None,
@@ -593,5 +605,18 @@ def fail_work(work: UUID, body: FailRequest, db: SessionDep):
         ),
         {"work": work, "attempt": body.attempt, "reason": body.reason},
     )
+    if body.attempt >= 3:
+        db.execute(
+            text(
+                """UPDATE archive_feature_work dependent
+                SET state='blocked'
+                FROM archive_work_dependencies dependency
+                WHERE dependency.site_id=dependent.site_id
+                  AND dependency.work_id=dependent.id
+                  AND dependency.prerequisite_work_id=:work
+                  AND dependent.state='pending'"""
+            ),
+            {"work": work},
+        )
     db.commit()
     return {"work_id": work, "attempt": body.attempt, "state": "failed"}

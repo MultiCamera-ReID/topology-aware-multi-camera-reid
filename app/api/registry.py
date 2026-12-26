@@ -173,7 +173,21 @@ def save(db, statement, params):
 @router.get("")
 def sites(db: SessionDep):
     return (
-        db.execute(text("SELECT * FROM archive_sites ORDER BY name,id"))
+        db.execute(
+            text(
+                """SELECT site.id,site.name,site.timezone,
+                EXISTS (
+                    SELECT 1 FROM archive_recording_revisions revision
+                    JOIN archive_revision_status status
+                      ON status.site_id=revision.site_id
+                     AND status.revision_id=revision.id
+                    WHERE revision.site_id=site.id AND status.current_revision
+                      AND status.available
+                ) AS has_archive
+                FROM archive_sites site
+                ORDER BY has_archive DESC,site.name,site.id"""
+            )
+        )
         .mappings()
         .all()
     )

@@ -280,6 +280,36 @@ def inspect_scope(conn, site, scope):
 
 def lease_one(conn, *, worker_id, lease_seconds=300):
     """Atomically claim one ready job, fencing stale attempts by attempt number."""
+    conn.execute(
+        text(
+            """UPDATE archive_feature_work
+            SET state='failed',expires=NULL,lease_owner=NULL
+            WHERE state='leased' AND expires<=clock_timestamp() AND attempt>=3"""
+        )
+    )
+    conn.execute(
+        text(
+            """UPDATE archive_attempts a
+            SET finished_at=clock_timestamp(),outcome='lease_expired'
+            FROM archive_feature_work w
+            WHERE a.work_id=w.id AND a.number=w.attempt
+              AND a.finished_at IS NULL AND w.state='failed' AND w.attempt>=3"""
+        )
+    )
+    conn.execute(
+        text(
+            """UPDATE archive_feature_work dependent
+            SET state='blocked'
+            FROM archive_work_dependencies dependency
+            JOIN archive_feature_work prerequisite
+              ON prerequisite.site_id=dependency.site_id
+             AND prerequisite.id=dependency.prerequisite_work_id
+            WHERE dependency.site_id=dependent.site_id
+              AND dependency.work_id=dependent.id
+              AND dependent.state='pending' AND prerequisite.state='failed'
+              AND prerequisite.attempt>=3"""
+        )
+    )
     return (
         conn.execute(
             text(
@@ -287,8 +317,10 @@ def lease_one(conn, *, worker_id, lease_seconds=300):
             WITH candidate AS (
                 SELECT w.site_id,w.id
                 FROM archive_feature_work w
-                WHERE (w.state IN ('pending','partial','failed','evicted')
-                       OR (w.state='leased' AND w.expires<=clock_timestamp()))
+                WHERE (w.state IN ('pending','partial','evicted')
+                       OR (w.state='failed' AND w.attempt<3)
+                       OR (w.state='leased' AND w.expires<=clock_timestamp()
+                           AND w.attempt<3))
                   AND EXISTS (
                     SELECT 1 FROM archive_request_work rw
                     WHERE rw.site_id=w.site_id AND rw.work_id=w.id AND rw.active)
@@ -324,6 +356,7 @@ def lease_one(conn, *, worker_id, lease_seconds=300):
             )
             SELECT c.site_id,c.id AS work_id,c.segment_id,c.stage,c.fingerprint,
                    c.attempt,c.expires,c.lease_owner,s.revision_id,s.starts_at,s.ends_at,
+                   r.starts_at AS recording_starts_at,r.ends_at AS recording_ends_at,
                    r.recording_id,r.source_id,rec.external_key,b.camera_id,b.channel,
                    src.adapter,src.settings,sf.file_bytes,sf.modified_ns,
                    sf.fingerprint AS source_fingerprint,

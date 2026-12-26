@@ -3,9 +3,11 @@
 import hashlib
 import json
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
+import yaml
 from fastapi import APIRouter, HTTPException
 from pydantic import (
     AwareDatetime,
@@ -111,14 +113,24 @@ def _fingerprint(value):
 
 def _features():
     config = get_settings().model_config
+    pipeline_path = Path(__file__).resolve().parents[2] / "configs/pipeline.yaml"
+    pipeline = yaml.safe_load(pipeline_path.read_text(encoding="utf-8"))
     from app.reid.semantic import MODEL as semantic_model
 
-    tracking = _fingerprint(config.get("tracker", {}))
-    appearance = _fingerprint(config.get("reid", {}))
+    tracking = _fingerprint(
+        {
+            "detector": config.get("detector", {}),
+            "tracker": config.get("tracker", {}),
+            "processing_config": pipeline,
+            "sampling_fps": 2,
+            "pipeline": "v2-person-track-sample-v1",
+        }
+    )
     return {
         "tracking": tracking,
-        "appearance": appearance,
-        "semantic": semantic_model,
+        "semantic": _fingerprint(
+            {"model": semantic_model, "tracking_pipeline": tracking}
+        ),
     }
 
 
@@ -207,8 +219,11 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
         "status": status,
         "interpretation": parsed,
         "processing": {**preview, "plan_id": preview["id"]},
-        "execution_available": False,
-        "message": "Review the proposed scope. Search execution is delivered in M7.",
+        "execution_available": True,
+        "message": (
+            "Review the scope, then start archive search. Processing runs locally "
+            "against the selected archive files."
+        ),
     }
 
 
@@ -296,5 +311,5 @@ def revise_scope(site: UUID, plan: UUID, body: ScopeEdit, db: SessionDep):
         else "ready",
         "interpretation": interpretation,
         "processing": {"plan_id": preview["id"], **preview},
-        "execution_available": False,
+        "execution_available": True,
     }

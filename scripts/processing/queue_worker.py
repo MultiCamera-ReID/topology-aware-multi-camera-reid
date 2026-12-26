@@ -64,12 +64,29 @@ def semantic_worker(url):
         time.sleep(10)
 
 
+def archive_worker(url):
+    while True:
+        try:
+            subprocess.run(
+                [
+                    interpreter(".venv-worker"),
+                    "-m",
+                    "scripts.processing.archive_worker",
+                ],
+                env=dict(os.environ, API_BASE_URL=url),
+                check=True,
+            )
+        except (OSError, subprocess.CalledProcessError):
+            logging.exception("V2 archive worker stopped")
+        time.sleep(10)
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     settings = load_settings()
     logging.getLogger("httpx").setLevel(logging.WARNING)
     threading.Thread(
-        target=semantic_worker, args=(settings.api_base_url,), daemon=True
+        target=archive_worker, args=(settings.api_base_url,), daemon=True
     ).start()
     threading.Thread(target=images, args=(settings.api_base_url,), daemon=True).start()
     with Client(settings.api_base_url) as client:

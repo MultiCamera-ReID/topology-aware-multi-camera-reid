@@ -2,6 +2,8 @@
 
 from fastapi import FastAPI
 
+from app.api.archive_processing import router as archive_processing
+from app.api.archive_search import router as archive_search
 from app.api.discovery import router as discovery
 from app.api.images import router as images
 from app.api.maps import router as maps
@@ -10,8 +12,8 @@ from app.api.on_demand import router as on_demand
 from app.api.playback import router as playback
 from app.api.processing import router as processing
 from app.api.registry import router as registry
-from app.api.search_plans import router as search_plans
 from app.api.runs import router
+from app.api.search_plans import router as search_plans
 from app.api.semantic import router as semantic
 from app.api.sessions import router as sessions
 from app.api.topology_config import router as topology_config
@@ -42,3 +44,5 @@ app.include_router(semantic)
 app.include_router(topology_config)
 app.include_router(on_demand)
 app.include_router(search_plans)
+app.include_router(archive_processing)
+app.include_router(archive_search)

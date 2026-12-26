@@ -59,6 +59,11 @@ expired leases can be reclaimed as a later attempt. A stale worker receives
 409 and cannot publish over the newer attempt. Completed empty work is
 represented by output_count: 0, distinct from failure.
 
+Failed jobs are retried up to three attempts. After the third failure,
+dependent stages are marked blocked so the request reports partial or failed
+completion instead of remaining queued forever. A source that changes after
+planning is blocked immediately, along with its dependent stages.
+
 This milestone supplies scheduling, subscription sharing, lease/retry
 semantics and worker endpoints. It does not claim that tracking or vector
 encoders have been connected to these workers yet; stage-specific processing
