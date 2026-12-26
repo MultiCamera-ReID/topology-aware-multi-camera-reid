@@ -4,6 +4,13 @@ M9 introduces a strict capability contract for extended prompt families. The
 planner continues to parse deterministically and never schedules inference for
 a capability that is not installed and validated.
 
+`GET /v2/sites/{site}/search-plans/capabilities` returns this site's supported
+and unavailable prompt families, with the evidence or missing model stated for
+each. The search screen shows this list before a prompt is submitted. M9 is
+complete for this development installation: supported statistics are usable,
+and model-dependent requests are explicitly gated. This does not claim object,
+activity, or event model validation that the available data cannot establish.
+
 ## Supported statistic
 
 The first statistics operation is **observed person tracklets by camera**. A

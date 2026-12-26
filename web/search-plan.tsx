@@ -5,6 +5,7 @@ import "./search-plan.css";
 type Site = { id: string; name: string; timezone: string; has_archive?: boolean };
 type Camera = { id: string; name: string; location_id: string | null };
 type Location = { id: string; name: string; parent_id: string | null };
+type Capability = { intent: string; state: string; evidence?: string; reason?: string };
 type Interpretation = {
   status: string;
   intent?: string;
@@ -97,6 +98,7 @@ export function SearchPlan() {
   const [siteId, setSiteId] = useState("");
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
+  const [capabilities, setCapabilities] = useState<Capability[]>([]);
   const [prompt, setPrompt] = useState("");
   const [result, setResult] = useState<Result>();
   const [selected, setSelected] = useState<string[]>([]);
@@ -118,9 +120,10 @@ export function SearchPlan() {
   }, []);
   useEffect(() => {
     if (!siteId) return;
-    Promise.all([api<{ cameras: Camera[]; locations: Location[] }>(`/v2/sites/${siteId}`), api<{ edges: unknown[]; revision: number }>(`/v2/sites/${siteId}/topology`)]).then(([registry]) => {
+    Promise.all([api<{ cameras: Camera[]; locations: Location[] }>(`/v2/sites/${siteId}`), api<{ edges: unknown[]; revision: number }>(`/v2/sites/${siteId}/topology`), api<{ capabilities: Capability[] }>(`/v2/sites/${siteId}/search-plans/capabilities`)]).then(([registry, , capabilityResponse]) => {
       setCameras(registry.cameras);
       setLocations(registry.locations);
+      setCapabilities(capabilityResponse.capabilities);
     }).catch((reason) => setError(String(reason)));
   }, [siteId]);
 
@@ -212,6 +215,7 @@ export function SearchPlan() {
       <textarea id="prompt" required maxLength={2000} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="A person in a red jacket near the east entrance yesterday between 9 AM and 11 AM" />
       <button className="plan-button" disabled={busy || !siteId}><Search size={17}/>{busy ? "Preparing review…" : "Plan this search"}</button>
       <small>Video stays in the configured archive. This step reads its catalogue and plans only the requested interval.</small>
+      <details className="capability-list"><summary>Available search capabilities</summary><div>{capabilities.map((capability) => <p key={capability.intent}><strong>{capability.intent.replaceAll("_", " ")}</strong><span>{capability.state === "available" ? capability.evidence : capability.reason}</span></p>)}</div></details>
     </form>
     {error && <p role="alert" className="search-error">{error}</p>}
     {result && <section className="plan-result" aria-live="polite">

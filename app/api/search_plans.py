@@ -53,6 +53,53 @@ class ScopeEdit(BaseModel):
         return self
 
 
+@router.get("/capabilities")
+def get_capabilities(site: UUID, db: SessionDep):
+    _site_context(db, site)
+    return {
+        "site_id": str(site),
+        "capabilities": [
+            {
+                "intent": "person_search",
+                "state": "available",
+                "evidence": "On-demand detection, tracking and CLIP text search",
+            },
+            {
+                "intent": "coverage_query",
+                "state": "available",
+                "evidence": "Registered recording catalogue and search coverage",
+            },
+            {
+                "intent": "tracklet_statistics",
+                "state": "available",
+                "evidence": "Completed camera-local tracking segments",
+            },
+            {
+                "intent": "object_search",
+                "state": "unavailable",
+                "reason": "No validated object detector or object tracking "
+                "stage is installed.",
+            },
+            {
+                "intent": "activity_search",
+                "state": "unavailable",
+                "reason": "No validated temporal activity model is installed.",
+            },
+            {
+                "intent": "event_search",
+                "state": "unavailable",
+                "reason": "No validated persistence, occupancy, or entry-line "
+                "model is configured.",
+            },
+            {
+                "intent": "unique_person_count",
+                "state": "unavailable",
+                "reason": "Camera-local tracks are not reliable unique-person counts.",
+            },
+        ],
+    }
+
+
 def _site_context(db, site):
     row = (
         db.execute(
