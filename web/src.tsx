@@ -4,8 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Navigation, Preview, previewPage } from "./preview";
 import { Sessions } from "./sessions";
-import { Registry } from "./registry";
-import { SearchPlan } from "./search-plan";
+import { Archive, archivePage } from "./archive";
 import {
   ChevronLeft,
   ChevronRight,
@@ -626,10 +625,8 @@ function ReviewRoute() {
   );
 }
 createRoot(document.getElementById("root")!).render(
-  location.pathname === "/registry" ? (
-    <Registry />
-  ) : location.pathname === "/investigate" ? (
-    <SearchPlan />
+  archivePage ? (
+    <Archive />
   ) : location.pathname === "/release" ? (
     <Release />
   ) : location.pathname === "/sessions" ? (

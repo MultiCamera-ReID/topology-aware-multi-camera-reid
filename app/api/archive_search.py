@@ -50,16 +50,19 @@ def query_description(interpretation):
 @router.get("/search-requests/{request}/results")
 async def search_results(site: UUID, request: UUID, db: SessionDep):
     status = await run_in_threadpool(get_request, site, request, db)
-    db.execute(text("""
+    db.execute(
+        text("""
         UPDATE archive_feature_work w SET last_accessed=clock_timestamp()
         FROM archive_request_work rw
         WHERE rw.site_id=:site AND rw.request_id=:request AND rw.work_id=w.id
           AND w.site_id=:site
-    """), {"site": site, "request": request})
+    """),
+        {"site": site, "request": request},
+    )
     db.commit()
     work = status["work"]
     outstanding = work["queued"] + work["leased"]
-    if outstanding:
+    if outstanding and not work["complete"]:
         return {
             "status": "processing",
             "progress": work,
@@ -132,7 +135,9 @@ async def search_results(site: UUID, request: UUID, db: SessionDep):
         item.get("missing_seconds", 0) > 0 for item in status["coverage"]
     )
     return {
-        "status": "partial_results"
+        "status": "processing"
+        if outstanding
+        else "partial_results"
         if work["failed"] or work["blocked"] or has_coverage_gap
         else "completed",
         "progress": work,
@@ -150,6 +155,8 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
             SELECT DISTINCT ON (t.id)
                 t.id AS track_id,t.local_key,o.id AS observation_id,
                 m.id AS media_id,m.locator,cam.name AS camera,
+                recording.id AS revision_id,recording.starts_at AS recording_start,
+                recording.ends_at AS recording_end,
                 cam.id::text AS camera_id,recording.clock_revision,
                 seg.starts_at + t.start_us * interval '1 microsecond' AS track_start,
                 seg.starts_at + t.end_us * interval '1 microsecond' AS track_end,
@@ -207,7 +214,7 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
         )
         SELECT track_id,local_key,observation_id,media_id,camera,camera_id,
                clock_revision,track_start,track_end,appearance_vector,
-               observed_at,similarity,evidence
+               observed_at,similarity,evidence,revision_id,recording_start,recording_end
         FROM ranked
         ORDER BY CASE WHEN :sort='earliest' THEN observed_at END ASC,
                  CASE WHEN :sort='latest' THEN observed_at END DESC,
@@ -236,6 +243,9 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
             "media_id": row["media_id"],
             "camera": row["camera"],
             "observed_at": row["observed_at"],
+            "revision_id": row["revision_id"],
+            "recording_start": row["recording_start"],
+            "recording_end": row["recording_end"],
             "similarity": float(row["similarity"]),
             "evidence": row["evidence"],
             "camera_id": row["camera_id"],
@@ -257,12 +267,15 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
 
 @router.get("/search-requests/{request}/results/{media}/image")
 def result_image(site: UUID, request: UUID, media: UUID, db: SessionDep):
-    db.execute(text("""
+    db.execute(
+        text("""
         UPDATE archive_feature_work w SET last_accessed=clock_timestamp()
         FROM archive_request_work rw
         WHERE rw.site_id=:site AND rw.request_id=:request AND rw.work_id=w.id
           AND w.site_id=:site
-    """), {"site": site, "request": request})
+    """),
+        {"site": site, "request": request},
+    )
     db.commit()
     locator = db.execute(
         text("""SELECT m.locator FROM archive_media m

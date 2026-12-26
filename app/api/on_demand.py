@@ -171,9 +171,10 @@ def attach_work(db, site, request_id, segments, features, queue_class):
             if work_id is None:
                 work_id = db.scalar(
                     text(
-                        """SELECT id FROM archive_feature_work
+                        """UPDATE archive_feature_work
+                        SET last_accessed=clock_timestamp()
                         WHERE segment_id=:segment AND stage=:stage
-                          AND fingerprint=:fingerprint"""
+                          AND fingerprint=:fingerprint RETURNING id"""
                     ),
                     {
                         "segment": segment["segment_id"],
@@ -225,7 +226,8 @@ def _request_status(db, site, request_id):
     request = (
         db.execute(
             text(
-                """SELECT q.id,q.plan_id,q.state,q.created_at,q.finished_at,p.scope
+                """SELECT q.id,q.plan_id,q.state,q.created_at,q.finished_at,p.scope,
+                   p.original_prompt
             FROM archive_processing_requests q
             JOIN archive_processing_plans p ON p.site_id=q.site_id AND p.id=q.plan_id
             WHERE q.site_id=:site AND q.id=:request"""
@@ -305,7 +307,9 @@ def _request_status(db, site, request_id):
     return {
         "id": request["id"],
         "plan_id": request["plan_id"],
+        "prompt": request["original_prompt"],
         "status": status,
+        "evicted": counts.get("evicted", 0),
         "created_at": request["created_at"],
         "finished_at": request["finished_at"],
         "work": {

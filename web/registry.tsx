@@ -117,7 +117,7 @@ function Indexing({site,data}:{site:string; data:Snapshot}){
   </section>;
 }
 
-export function Registry(){
+export function Registry({initial}:{initial:string}){
   const [sites,setSites]=useState<(Entry & {timezone:string})[]>([]);
   const [site,setSite]=useState("");
   const [data,setData]=useState<Snapshot>();
@@ -163,7 +163,7 @@ export function Registry(){
   useEffect(()=>{
     request<typeof sites>("").then(rows=>{
       setSites(rows);
-      if(rows.length)void select(rows[0].id);
+      if(rows.length)void select(initial||rows[0].id);
     }).catch(e=>setError(String(e)));
   },[]);
 
@@ -179,7 +179,8 @@ export function Registry(){
       if(kind==="sites"){
         const added=await request<Entry & {timezone:string}>("","POST",fields);
         setSites(old=>[...old,added]);
-        id=added.id;
+        location.assign("/registry?site="+added.id);
+        return;
       }else if(kind==="site-edit"){
         const updated=await request<Entry & {timezone:string}>("/"+site,"PUT",fields);
         setSites(old=>old.map(row=>row.id===site?updated:row));
@@ -292,11 +293,12 @@ export function Registry(){
   }
   return <main className="registryPage">
     <a href="/"><ArrowLeft size={16}/> Cameras</a>
-    <h1>Camera registry</h1>
+    <h1>Archive setup</h1>
+    <p>Choose a site, name each camera and add its location. Connect the archive folder and map recorder channels to cameras. Scan and review the recordings before registering them. Video stays at the source.</p>
     {error&&<p role="alert">{error}</p>}
     <fieldset disabled={busy}>
       <div className="registryBar">
-        <label>Site<select value={site} onChange={e=>void select(e.target.value)}>
+        <label>Site<select value={site} onChange={e=>e.target.value?location.assign("/registry?site="+e.target.value):void select("")}>
           <option value="">Create a site</option>
           {sites.map(s=><option key={s.id} value={s.id}>{s.name} · {s.timezone}</option>)}
         </select></label>
@@ -325,7 +327,7 @@ export function Registry(){
           </button>)}
         </section>
         <section>
-          <h2>Camera topology</h2>
+          <h2 id="routes">Camera topology</h2>
           {topology&&<>
             <p>Revision {topology.revision} · published changes are immutable revisions.</p>
             <p>Transitions are directional. Overlapping views are a symmetric pair. Travel bounds

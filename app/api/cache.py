@@ -26,15 +26,20 @@ class Policy(BaseModel):
 
 def _vector_bytes(db, site):
     # Separate aggregates avoid multiplying rows across the two vector tables.
-    return db.execute(
-        text("""
+    return (
+        db.execute(
+            text("""
         SELECT
           (SELECT coalesce(sum(pg_column_size(embedding)),0)::bigint
            FROM archive_semantic_vectors WHERE site_id=:site) AS semantic,
           (SELECT coalesce(sum(pg_column_size(embedding)),0)::bigint
            FROM archive_appearance_vectors WHERE site_id=:site) AS appearance
-        """), {"site": site},
-    ).mappings().one()
+        """),
+            {"site": site},
+        )
+        .mappings()
+        .one()
+    )
 
 
 def _site_files(site):
@@ -61,7 +66,9 @@ def _site_files(site):
                         path = Path(entry.path)
                         found.append(
                             (
-                                path.relative_to(Path("artifacts").resolve()).as_posix(),
+                                path.relative_to(
+                                    Path("artifacts").resolve()
+                                ).as_posix(),
                                 stat.st_size,
                                 stat.st_mtime,
                             )
@@ -73,13 +80,20 @@ def _site_files(site):
 
 def status(db, site, sample=True):
     require_site(db, site)
-    policy = db.execute(text("""
+    policy = (
+        db.execute(
+            text("""
         SELECT max_bytes,
           extract(epoch FROM max_age)/86400 AS max_age_days,
           extract(epoch FROM crop_retention)/86400 AS crop_retention_days,
           updated_at
         FROM archive_cache_policies WHERE site_id=:site
-    """), {"site": site}).mappings().one_or_none()
+    """),
+            {"site": site},
+        )
+        .mappings()
+        .one_or_none()
+    )
     if policy is None:
         raise HTTPException(404, "Cache policy not found")
     vectors = _vector_bytes(db, site)
@@ -93,17 +107,25 @@ def status(db, site, sample=True):
     # Keep at most one sample per hour. Forecasts are withheld until a full day
     # of samples exists, and use a seven-day (or shorter available) window.
     if sample:
-        db.execute(text("""
+        db.execute(
+            text("""
             INSERT INTO archive_cache_samples(site_id,vector_bytes,crop_bytes)
             SELECT :site,:vectors,:crops
             WHERE NOT EXISTS (SELECT 1 FROM archive_cache_samples
               WHERE site_id=:site AND sampled_at > clock_timestamp()-interval '1 hour')
-        """), {"site": site, "vectors": vector_bytes, "crops": crop_bytes})
-        db.execute(text("""
+        """),
+            {"site": site, "vectors": vector_bytes, "crops": crop_bytes},
+        )
+        db.execute(
+            text("""
             DELETE FROM archive_cache_samples WHERE site_id=:site
               AND sampled_at < clock_timestamp()-interval '30 days'
-        """), {"site": site})
-    sample = db.execute(text("""
+        """),
+            {"site": site},
+        )
+    sample = (
+        db.execute(
+            text("""
         WITH bounds AS (
           SELECT min(sampled_at) AS first_at,max(sampled_at) AS last_at,
             (array_agg(vector_bytes+crop_bytes ORDER BY sampled_at))[1] AS first_bytes,
@@ -117,25 +139,53 @@ def status(db, site, sample=True):
             (last_bytes-first_bytes)::double precision /
             (extract(epoch FROM last_at-first_at)/86400) ELSE NULL END AS daily_bytes
           FROM bounds
-    """), {"site": site}).mappings().one()
+    """),
+            {"site": site},
+        )
+        .mappings()
+        .one()
+    )
     daily = sample["daily_bytes"]
     forecast = None
     if daily is not None and sample["days"] >= 1 and daily > 0:
-        forecast = round(max(0, limit-total) / daily, 1)
+        forecast = round(max(0, limit - total) / daily, 1)
 
-    active = db.execute(text("""
+    active = (
+        db.execute(
+            text("""
         SELECT count(*) FILTER(WHERE state='complete') AS completed_jobs,
           count(*) FILTER(WHERE state IN ('pending','leased','partial')) AS pending_jobs
         FROM archive_feature_work WHERE site_id=:site
-    """), {"site": site}).mappings().one()
+    """),
+            {"site": site},
+        )
+        .mappings()
+        .one()
+    )
+    pending, failed = db.execute(
+        text("""
+        SELECT count(*),count(*) FILTER(WHERE attempts>0)
+        FROM archive_cache_file_deletions WHERE site_id=:site
+    """),
+        {"site": site},
+    ).one()
     return {
+        "pending_files": pending,
+        "failed_files": failed,
         "policy": dict(policy),
-        "usage": {"vector_bytes": vector_bytes, "crop_bytes": crop_bytes,
-                  "total_bytes": total, "crop_count": crop_count},
-        "capacity": {"limit_bytes": limit, "remaining_bytes": max(0, limit-total),
-                     "utilization": round(total / limit, 4),
-                     "estimated_days_to_limit": forecast,
-                     "forecast_samples": int(sample["points"] or 0)},
+        "usage": {
+            "vector_bytes": vector_bytes,
+            "crop_bytes": crop_bytes,
+            "total_bytes": total,
+            "crop_count": crop_count,
+        },
+        "capacity": {
+            "limit_bytes": limit,
+            "remaining_bytes": max(0, limit - total),
+            "utilization": round(total / limit, 4),
+            "estimated_days_to_limit": forecast,
+            "forecast_samples": int(sample["points"] or 0),
+        },
         "work": dict(active),
     }
 
@@ -150,14 +200,21 @@ def get_cache(site: UUID, db: SessionDep):
 @router.put("")
 def set_cache(site: UUID, body: Policy, db: SessionDep):
     require_site(db, site, lock=True)
-    db.execute(text("""
+    db.execute(
+        text("""
         INSERT INTO archive_cache_policies(site_id,max_bytes,max_age,crop_retention)
         VALUES(:site,:bytes,make_interval(days=>:age),make_interval(days=>:crops))
         ON CONFLICT(site_id) DO UPDATE SET max_bytes=excluded.max_bytes,
           max_age=excluded.max_age,crop_retention=excluded.crop_retention,
           updated_at=clock_timestamp()
-    """), {"site": site, "bytes": body.max_bytes, "age": body.max_age_days,
-          "crops": body.crop_retention_days})
+    """),
+        {
+            "site": site,
+            "bytes": body.max_bytes,
+            "age": body.max_age_days,
+            "crops": body.crop_retention_days,
+        },
+    )
     db.commit()
     result = status(db, site)
     db.commit()
@@ -167,7 +224,11 @@ def set_cache(site: UUID, body: Policy, db: SessionDep):
 def _safe_file(locator, site):
     # Locators are database values, so validate them again at the filesystem edge.
     path = (Path("artifacts") / locator).resolve()
-    site_root = (MEDIA_ROOT / str(site)).resolve()
+    site_root = MEDIA_ROOT / str(site)
+    if site_root.resolve() != site_root or path != MEDIA_ROOT.parent / locator:
+        return None
+    if path.suffix.lower() != ".jpg":
+        return None
     try:
         path.relative_to(site_root)
     except ValueError:
@@ -176,7 +237,8 @@ def _safe_file(locator, site):
 
 
 def _segment_bytes(db, site, tracking_id, include_crops=True):
-    vectors = db.execute(text("""
+    vectors = db.execute(
+        text("""
         SELECT
           (SELECT coalesce(sum(pg_column_size(v.embedding)),0)
            FROM archive_semantic_vectors v JOIN archive_media m
@@ -188,13 +250,22 @@ def _segment_bytes(db, site, tracking_id, include_crops=True):
            FROM archive_appearance_vectors v JOIN archive_tracks t
              ON t.site_id=v.site_id AND t.id=v.owner_id
            WHERE t.site_id=:site AND t.work_id=:work) AS bytes
-    """), {"site": site, "work": tracking_id}).scalar_one()
-    locators = db.execute(text("""
+    """),
+        {"site": site, "work": tracking_id},
+    ).scalar_one()
+    locators = (
+        db.execute(
+            text("""
         SELECT m.locator FROM archive_media m
         JOIN archive_observations o ON o.site_id=m.site_id AND o.id=m.observation_id
         JOIN archive_tracks t ON t.site_id=o.site_id AND t.id=o.track_id
         WHERE t.site_id=:site AND t.work_id=:work
-    """), {"site": site, "work": tracking_id}).scalars().all()
+    """),
+            {"site": site, "work": tracking_id},
+        )
+        .scalars()
+        .all()
+    )
     total = int(vectors or 0)
     if not include_crops:
         return total
@@ -209,25 +280,42 @@ def _segment_bytes(db, site, tracking_id, include_crops=True):
 
 
 def _drain_deletions(db, site):
-    pending = db.execute(text("""
+    pending = (
+        db.execute(
+            text("""
         SELECT id,locator FROM archive_cache_file_deletions
         WHERE site_id=:site ORDER BY id LIMIT 500 FOR UPDATE SKIP LOCKED
-    """), {"site": site}).mappings().all()
+    """),
+            {"site": site},
+        )
+        .mappings()
+        .all()
+    )
     removed = errors = 0
     for item in pending:
         path = _safe_file(item["locator"], site)
         try:
             if path is None:
                 raise ValueError("Crop locator resolves outside the managed cache")
+            if db.scalar(
+                text("SELECT 1 FROM archive_media WHERE locator=:locator LIMIT 1"),
+                {"locator": item["locator"]},
+            ):
+                continue
             path.unlink(missing_ok=True)
-            db.execute(text("DELETE FROM archive_cache_file_deletions WHERE id=:id"),
-                       {"id": item["id"]})
+            db.execute(
+                text("DELETE FROM archive_cache_file_deletions WHERE id=:id"),
+                {"id": item["id"]},
+            )
             removed += 1
-        except OSError as error:
-            db.execute(text("""
+        except (OSError, ValueError) as error:
+            db.execute(
+                text("""
                 UPDATE archive_cache_file_deletions SET attempts=attempts+1,
                   last_error=:error WHERE id=:id
-            """), {"id": item["id"], "error": str(error)[:500]})
+            """),
+                {"id": item["id"], "error": str(error)[:500]},
+            )
             errors += 1
     db.commit()
     return removed, errors
@@ -237,17 +325,26 @@ def _drain_deletions(db, site):
 def cleanup(site: UUID, db: SessionDep):
     """Expire inactive segments, preserving any work with an active subscriber."""
     require_site(db, site, lock=True)
-    policy = db.execute(text("""
+    policy = (
+        db.execute(
+            text("""
         SELECT max_bytes,max_age,crop_retention FROM archive_cache_policies
         WHERE site_id=:site FOR UPDATE
-    """), {"site": site}).mappings().one_or_none()
+    """),
+            {"site": site},
+        )
+        .mappings()
+        .one_or_none()
+    )
     if policy is None:
         raise HTTPException(404, "Cache policy not found")
     before = status(db, site)["usage"]["total_bytes"]
     over_budget = before > int(policy["max_bytes"])
-    candidates = db.execute(text("""
+    candidates = (
+        db.execute(
+            text("""
         SELECT tracking.id AS tracking_id,tracking.segment_id,
-          min(w.last_accessed) AS last_accessed
+          max(w.last_accessed) AS last_accessed
         FROM archive_feature_work tracking
         JOIN archive_feature_work w ON w.site_id=tracking.site_id
           AND w.segment_id=tracking.segment_id
@@ -261,23 +358,39 @@ def cleanup(site: UUID, db: SessionDep):
               AND cached.state='complete')
           AND NOT EXISTS (
             SELECT 1 FROM archive_request_work rw
-            JOIN archive_processing_requests q ON q.site_id=rw.site_id
-              AND q.id=rw.request_id
-            WHERE rw.site_id=tracking.site_id AND rw.work_id=w.id AND rw.active
-              AND q.state IN ('queued','running','paused'))
+            JOIN archive_processing_requests q ON q.id=rw.request_id
+            JOIN archive_feature_work sibling ON sibling.id=rw.work_id
+            WHERE sibling.segment_id=tracking.segment_id AND (
+              q.state='paused' OR (rw.active AND q.state IN ('queued','running')
+                AND (q.schedule_id IS NOT NULL OR EXISTS (
+                  SELECT 1 FROM archive_request_work link
+                  JOIN archive_feature_work job ON job.id=link.work_id
+                  WHERE link.request_id=q.id AND link.active
+                    AND job.state IN ('pending','partial','leased','failed'))))))
+          AND NOT EXISTS (
+            SELECT 1 FROM archive_feature_work other
+            WHERE other.segment_id=tracking.segment_id AND other.stage='tracking'
+              AND other.id<>tracking.id)
           AND NOT EXISTS (SELECT 1 FROM archive_feature_work running
             WHERE running.site_id=tracking.site_id
               AND running.segment_id=tracking.segment_id AND running.state='leased')
         GROUP BY tracking.id,tracking.segment_id
         HAVING bool_and(w.last_accessed < clock_timestamp()-:age)
-        ORDER BY min(w.last_accessed),tracking.id
-    """), {"site": site, "age": policy["max_age"]}).mappings().all()
+        ORDER BY max(w.last_accessed),tracking.id
+    """),
+            {"site": site, "age": policy["max_age"]},
+        )
+        .mappings()
+        .all()
+    )
 
     # Evidence expires only after crop_retention. Budget pressure uses the
     # shorter idle expiry to remove vectors while preserving younger evidence.
-    expired = db.execute(text("""
+    expired = (
+        db.execute(
+            text("""
         SELECT tracking.id AS tracking_id,tracking.segment_id,
-          min(w.last_accessed) AS last_accessed
+          max(w.last_accessed) AS last_accessed
         FROM archive_feature_work tracking
         JOIN archive_feature_work w ON w.site_id=tracking.site_id
           AND w.segment_id=tracking.segment_id
@@ -286,17 +399,31 @@ def cleanup(site: UUID, db: SessionDep):
           AND tracking.last_accessed < clock_timestamp()-:retention
           AND NOT EXISTS (
             SELECT 1 FROM archive_request_work rw
-            JOIN archive_processing_requests q ON q.site_id=rw.site_id
-              AND q.id=rw.request_id
-            WHERE rw.site_id=tracking.site_id AND rw.work_id=w.id AND rw.active
-              AND q.state IN ('queued','running','paused'))
+            JOIN archive_processing_requests q ON q.id=rw.request_id
+            JOIN archive_feature_work sibling ON sibling.id=rw.work_id
+            WHERE sibling.segment_id=tracking.segment_id AND (
+              q.state='paused' OR (rw.active AND q.state IN ('queued','running')
+                AND (q.schedule_id IS NOT NULL OR EXISTS (
+                  SELECT 1 FROM archive_request_work link
+                  JOIN archive_feature_work job ON job.id=link.work_id
+                  WHERE link.request_id=q.id AND link.active
+                    AND job.state IN ('pending','partial','leased','failed'))))))
+          AND NOT EXISTS (
+            SELECT 1 FROM archive_feature_work other
+            WHERE other.segment_id=tracking.segment_id AND other.stage='tracking'
+              AND other.id<>tracking.id)
           AND NOT EXISTS (SELECT 1 FROM archive_feature_work running
             WHERE running.site_id=tracking.site_id
               AND running.segment_id=tracking.segment_id AND running.state='leased')
         GROUP BY tracking.id,tracking.segment_id
         HAVING bool_and(w.last_accessed < clock_timestamp()-:retention)
-        ORDER BY min(w.last_accessed),tracking.id
-    """), {"site": site, "retention": policy["crop_retention"]}).mappings().all()
+        ORDER BY max(w.last_accessed),tracking.id
+    """),
+            {"site": site, "retention": policy["crop_retention"]},
+        )
+        .mappings()
+        .all()
+    )
 
     expired_ids = {row["tracking_id"] for row in expired}
     # Union candidates, but only remove cache while over budget or when evidence
@@ -315,6 +442,18 @@ def cleanup(site: UUID, db: SessionDep):
     files_queued = segments = 0
     projected_bytes = before
     for item in chosen:
+        locked = db.execute(
+            text("""
+            SELECT state,last_accessed FROM archive_feature_work
+            WHERE site_id=:site AND segment_id=:segment ORDER BY id FOR UPDATE
+        """),
+            {"site": site, "segment": item["segment_id"]},
+        ).all()
+        if any(
+            row.state == "leased" or row.last_accessed > item["last_accessed"]
+            for row in locked
+        ):
+            continue
         if not over_budget and item["tracking_id"] not in expired_ids:
             continue
         if over_budget and item["tracking_id"] not in expired_ids:
@@ -323,106 +462,177 @@ def cleanup(site: UUID, db: SessionDep):
             projected_bytes -= _segment_bytes(
                 db, site, item["tracking_id"], include_crops=False
             )
+        db.execute(
+            text("""
+            UPDATE archive_request_work rw SET active=false
+            FROM archive_feature_work w
+            WHERE rw.work_id=w.id AND w.segment_id=:segment AND rw.active
+        """),
+            {"segment": item["segment_id"]},
+        )
         if item["tracking_id"] not in expired_ids:
             # Budget pressure may discard recomputable vectors, while evidence
             # crops stay available until their independent retention deadline.
-            db.execute(text("""
+            db.execute(
+                text("""
                 DELETE FROM archive_semantic_vectors v USING archive_media m,
                   archive_observations o,archive_tracks t
                 WHERE v.site_id=:site AND v.owner_id=m.id AND m.site_id=:site
                   AND m.observation_id=o.id AND o.site_id=:site AND o.track_id=t.id
                   AND t.site_id=:site AND t.work_id=:work
-            """), {"site": site, "work": item["tracking_id"]})
-            db.execute(text("""
+            """),
+                {"site": site, "work": item["tracking_id"]},
+            )
+            db.execute(
+                text("""
                 DELETE FROM archive_appearance_vectors v USING archive_tracks t
                 WHERE v.site_id=:site AND v.owner_id=t.id AND t.site_id=:site
                   AND t.work_id=:work
-            """), {"site": site, "work": item["tracking_id"]})
-            db.execute(text("""
+            """),
+                {"site": site, "work": item["tracking_id"]},
+            )
+            db.execute(
+                text("""
                 UPDATE archive_feature_work SET state='evicted',output_count=NULL,
                   expires=NULL,lease_owner=NULL
                 WHERE site_id=:site AND segment_id=:segment
                   AND stage IN ('semantic','appearance') AND state='complete'
-            """), {"site": site, "segment": item["segment_id"]})
+            """),
+                {"site": site, "segment": item["segment_id"]},
+            )
             segments += 1
             continue
-        locators = db.execute(text("""
+        locators = (
+            db.execute(
+                text("""
             SELECT m.locator FROM archive_media m
             JOIN archive_observations o ON o.site_id=m.site_id AND o.id=m.observation_id
             JOIN archive_tracks t ON t.site_id=o.site_id AND t.id=o.track_id
             WHERE t.site_id=:site AND t.work_id=:work
-        """), {"site": site, "work": item["tracking_id"]}).scalars().all()
+        """),
+                {"site": site, "work": item["tracking_id"]},
+            )
+            .scalars()
+            .all()
+        )
         for locator in locators:
-            db.execute(text("""
+            db.execute(
+                text("""
                 INSERT INTO archive_cache_file_deletions(site_id,locator)
                 VALUES(:site,:locator) ON CONFLICT(site_id,locator) DO NOTHING
-            """), {"site": site, "locator": locator})
+            """),
+                {"site": site, "locator": locator},
+            )
         # Delete vector/media children in FK order, then track observations.
-        db.execute(text("""
+        db.execute(
+            text("""
             DELETE FROM archive_semantic_vectors v USING archive_media m,
               archive_observations o,archive_tracks t
             WHERE v.site_id=:site AND v.owner_id=m.id AND m.site_id=:site
               AND m.observation_id=o.id AND o.site_id=:site AND o.track_id=t.id
               AND t.site_id=:site AND t.work_id=:work
-        """), {"site": site, "work": item["tracking_id"]})
-        db.execute(text("""
+        """),
+            {"site": site, "work": item["tracking_id"]},
+        )
+        db.execute(
+            text("""
             DELETE FROM archive_appearance_vectors v USING archive_tracks t
             WHERE v.site_id=:site AND v.owner_id=t.id AND t.site_id=:site
               AND t.work_id=:work
-        """), {"site": site, "work": item["tracking_id"]})
-        db.execute(text("""
+        """),
+            {"site": site, "work": item["tracking_id"]},
+        )
+        db.execute(
+            text("""
             DELETE FROM archive_media m USING archive_observations o,archive_tracks t
             WHERE m.site_id=:site AND m.observation_id=o.id AND o.site_id=:site
               AND o.track_id=t.id AND t.site_id=:site AND t.work_id=:work
-        """), {"site": site, "work": item["tracking_id"]})
-        db.execute(text("""
+        """),
+            {"site": site, "work": item["tracking_id"]},
+        )
+        db.execute(
+            text("""
             DELETE FROM archive_observations o USING archive_tracks t
             WHERE o.site_id=:site AND o.track_id=t.id AND t.site_id=:site
               AND t.work_id=:work
-        """), {"site": site, "work": item["tracking_id"]})
+        """),
+            {"site": site, "work": item["tracking_id"]},
+        )
         db.execute(
             text("DELETE FROM archive_tracks WHERE site_id=:site AND work_id=:work"),
             {"site": site, "work": item["tracking_id"]},
         )
-        db.execute(text("""
+        db.execute(
+            text("""
             UPDATE archive_feature_work SET state='evicted',output_count=NULL,
               expires=NULL,lease_owner=NULL
             WHERE site_id=:site AND segment_id=:segment
               AND state IN ('complete','partial','failed','pending','leased','blocked')
-        """), {"site": site, "segment": item["segment_id"]})
+        """),
+            {"site": site, "segment": item["segment_id"]},
+        )
         files_queued += len(locators)
         segments += 1
 
     # Clean abandoned attempt files only after their retention age and while no
     # worker owns a lease in the site. Unreferenced recent files may be active
     # worker output that has not yet been published to archive_media.
-    leased = db.scalar(text("""
+    leased = db.scalar(
+        text("""
         SELECT EXISTS(SELECT 1 FROM archive_feature_work
           WHERE site_id=:site AND state='leased')
-    """), {"site": site})
+    """),
+        {"site": site},
+    )
     if not leased:
-        referenced = set(db.execute(text("""
+        referenced = set(
+            db.execute(
+                text("""
             SELECT locator FROM archive_media WHERE site_id=:site
-        """), {"site": site}).scalars().all())
+        """),
+                {"site": site},
+            )
+            .scalars()
+            .all()
+        )
         cutoff = time.time() - policy["crop_retention"].total_seconds()
         for locator, _size, modified in _site_files(site):
+            parts = Path(locator).parts
+            if len(parts) != 5 or not locator.endswith(".jpg"):
+                continue
+            try:
+                UUID(parts[2])
+                work, attempt = parts[3].rsplit("-a", 1)
+                UUID(work)
+                if not attempt.isdecimal():
+                    continue
+            except ValueError:
+                continue
             if locator in referenced or modified >= cutoff:
                 continue
-            db.execute(text("""
+            db.execute(
+                text("""
                 INSERT INTO archive_cache_file_deletions(site_id,locator)
                 VALUES(:site,:locator) ON CONFLICT(site_id,locator) DO NOTHING
-            """), {"site": site, "locator": locator})
+            """),
+                {"site": site, "locator": locator},
+            )
             files_queued += 1
     db.commit()
     removed_files, file_errors = _drain_deletions(db, site)
     after = status(db, site, sample=False)["usage"]["total_bytes"]
-    return {"evicted_segments": segments, "queued_crop_deletions": files_queued,
-            "removed_crop_files": removed_files, "crop_delete_errors": file_errors,
-            "bytes_before": before, "bytes_after": after,
-            "bytes_released": max(0, before-after),
-            "within_budget": after <= int(policy["max_bytes"]),
-            "policy_age_days": policy["max_age"].total_seconds() / 86400,
-            "evidence_retention_days": policy["crop_retention"].total_seconds() / 86400}
+    return {
+        "evicted_segments": segments,
+        "queued_crop_deletions": files_queued,
+        "removed_crop_files": removed_files,
+        "crop_delete_errors": file_errors,
+        "bytes_before": before,
+        "bytes_after": after,
+        "bytes_released": max(0, before - after),
+        "within_budget": after <= int(policy["max_bytes"]),
+        "policy_age_days": policy["max_age"].total_seconds() / 86400,
+        "evidence_retention_days": policy["crop_retention"].total_seconds() / 86400,
+    }
 
 
 def maintenance_loop(stop):
@@ -433,7 +643,7 @@ def maintenance_loop(stop):
         try:
             with get_engine().connect() as db:
                 sites = (
-                    db.execute(text("SELECT id FROM archive_cache_policies"))
+                    db.execute(text("SELECT site_id FROM archive_cache_policies"))
                     .scalars()
                     .all()
                 )

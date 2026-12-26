@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.archive_processing import router as archive_processing
+from app.api.archive_review import router as archive_review
 from app.api.archive_search import router as archive_search
 from app.api.cache import maintenance_loop as cache_maintenance_loop
 from app.api.cache import router as cache
@@ -81,5 +82,6 @@ app.include_router(on_demand)
 app.include_router(search_plans)
 app.include_router(archive_processing)
 app.include_router(archive_search)
+app.include_router(archive_review)
 app.include_router(indexing)
 app.include_router(cache)
