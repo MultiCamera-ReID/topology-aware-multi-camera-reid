@@ -66,9 +66,74 @@ Camera 1 had only 19 semantic vectors, so the difference includes scene
 density. Tracking took less time on camera 0, but overall time increased.
 Repeat runs are needed before attributing a speed change to shared decoding.
 
+## End-to-end cold search
+
+The isolated M11 stack uses a fresh PostgreSQL volume, a separate API and a
+dedicated Windows worker. The seed script copies only catalogue, site and
+topology tables from the local demo. It refuses an already populated target.
+The archive mount is read-only. The worker writes new JPEGs under unique
+work IDs in the shared artifacts tree. Keep the preview worker on port 8003.
+
+From the repository root, start the benchmark stack and wait for its API.
+
+```powershell
+$env:POSTGRES_DB='m11_cold'
+$env:POSTGRES_PORT='55451'
+$env:API_PORT='8011'
+docker compose -p scout-m11 up -d --build --wait backend
+.venv-worker\Scripts\python.exe -m scripts.processing.seed_benchmark
+$env:API_BASE_URL='http://127.0.0.1:8011'
+.venv-worker\Scripts\python.exe -m scripts.processing.archive_worker
+```
+
+Run this in a second terminal against a fresh camera. For the two-camera
+run replace the camera argument with the two UUIDs for cameras 5 and 2,
+each preceded by its own `--camera`. Omit `--cold` for a cached replay.
+Use `--worker-pid` with the Python child process for resource sampling.
+
+```powershell
+$site='994573ce-32b6-479c-94e8-ec101ae586f2'
+$query='Find a person in a red jacket on 2026-12-25 between 12:40 PM and 12:42 PM'
+.venv-worker\Scripts\python.exe -m scripts.processing.benchmark_search $site $query --api http://127.0.0.1:8011 --runs 3 --cold --camera 223ca2d9-2490-450d-a186-ebd0f33d5c9e
+```
+
+The CLI prints request IDs. Inspect one with the following command after
+setting `$requestId` to its UUID.
+
+```powershell
+Get-Content -Raw scripts/processing/benchmark_stages.sql | docker exec -i scout-m11-postgres-1 psql -U reid_user -d m11_cold -v request=$requestId
+```
+
+Each camera had 60 seconds of footage during the two-minute window. The
+API correctly returned partial results. Wall time includes prompt planning,
+camera review, submission, database writes, polling and text retrieval.
+Polling at 500 ms adds some timing uncertainty. Cold refers to feature jobs.
+The operating system may already have input files in memory.
+
+Camera 1 took 74.575 seconds with a fresh worker. SQL showed 19.131 seconds
+of tracking, 23.921 seconds of appearance encoding and 29.174 seconds of
+semantic encoding. The worker stored 35 tracklets, 35 appearance vectors
+and 87 semantic vectors. Two repeats reused all three jobs and took 1.348
+and 1.137 seconds. All three returned 20 matches. The worker peaked at
+1,727.8 MiB sampled RSS and averaged 307.5% CPU across the three requests.
+
+Cameras 5 and 2 together took 84.757 seconds for 120 camera-seconds
+with six fresh jobs and models already loaded. Tracking took 27.845 seconds,
+appearance 23.269 and semantic 29.982. Repeats took 2.681 and 2.783 seconds.
+Sampled peak RSS was 1,320.1 MiB and average CPU was 328%. Different scene
+densities and model startup costs prevent a direct scaling comparison.
+
+Combining cameras 1, 2 and 5 and changing red jacket to blue shirt reused
+all nine jobs. Three searches returned 20 results each in 2.155, 2.537 and
+2.741 seconds. SQL confirmed reuse across 93 tracklets, 92 appearance vectors
+and 191 semantic vectors. These timings measure retrieval, not match accuracy.
+
+The isolated stack was stopped with its database volume retained. Skip the
+seed step when restarting that volume. Use cached replay for these three
+cameras or select previously unprocessed cameras for a fresh run.
+
 ## Remaining measurements
 
-Replay fresh clips in an isolated catalogue to measure cold wall time,
-decode time and peak memory. Repeat at increasing camera counts and index
+Separate decode time from tracking. Repeat at increasing camera counts and index
 sizes. Compare the same clips on CUDA hardware when available. Preserve
 the existing preview cache for repeatable warm comparisons.
