@@ -19,6 +19,17 @@ occupancy, or activity. The same person can produce multiple tracklets or be
 counted by several cameras. Coverage gaps and unindexed intervals are included
 so operators can see why the observed count may be incomplete.
 
+The planner also accepts `Which camera had the most person tracklets
+yesterday?` and returns the highest observed camera-local tracklet count. Ties
+are listed together. The UI sorts the per-camera table by count for this form
+of question. It reports which camera had the most indexed tracklets, not which
+entrance was busiest or how many distinct people entered.
+
+Object, activity, event, and unique-person count requests now receive distinct
+intent labels (`object_search`, `activity_search`, `event_search`, and
+`unique_person_count`) so the review screen states what the prompt asked for
+when it explains the limitation.
+
 ## Explicit capability boundaries
 
 - Object prompts (for example, a person carrying a bag) are rejected because
@@ -45,7 +56,8 @@ object, activity, event, and generic people-count prompts. The first live
 SCOUT sequence 1 request returned 352 observed tracklets across eight completed
 camera tracking segments for the one-minute indexed window. The requested
 calendar day had 86,340 missing seconds per camera; this is a sparse archive
-sample, not a daily people count.
+sample, not a daily people count. The leader prompt named SCOUT Camera 0 with
+94 observed tracklets in that sample.
 
 The live API route is `POST /v2/sites/{site}/search-plans`. No migration is
 needed: M9 reads existing track, work, recording, and coverage tables.

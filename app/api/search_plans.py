@@ -249,14 +249,22 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
             .all()
         )
         measured = sum(row["completed_tracking_segments"] for row in rows)
+        stat_name = parsed["statistic"]
+        leaders = []
+        if stat_name == "observed_person_tracklet_leader" and rows:
+            high = max(row["tracklets"] for row in rows)
+            if high:
+                leaders = [dict(row) for row in rows if row["tracklets"] == high]
+            rows = sorted(rows, key=lambda row: (-row["tracklets"], row["camera"]))
         return {
             "status": "tracklet_statistics" if measured else "insufficient_index",
             "interpretation": parsed,
             "statistic": {
-                "name": "observed_person_tracklets_by_camera",
+                "name": stat_name,
                 "unit": "camera-local tracklets",
                 "total_tracklets": sum(row["tracklets"] for row in rows),
                 "by_camera": [dict(row) for row in rows],
+                "leaders": leaders,
                 "completed_tracking_segments": measured,
                 "coverage": inspection["coverage"],
                 "limitations": [

@@ -430,9 +430,16 @@ def interpret(prompt, timezone, locations, cameras, topology_edges, now=None):
             f"Activity search for '{activity_term}' is unavailable: this "
             "installation has no validated temporal activity model."
         )
-    explicit_tracklet_count = bool(
-        re.search(r"\b(person tracklets?|person detections?)\b", lower)
+    tracklet_stat = bool(
+        re.search(
+            r"\b(how many|number of|count|most|fewest)\b.*\b(person tracklets?|"
+            r"person detections?|tracked people)\b|"
+            r"\b(person tracklets?|person detections?|tracked people)\b.*"
+            r"\b(how many|count|most|fewest)\b",
+            lower,
+        )
     )
+    explicit_tracklet_count = tracklet_stat
     generic_count = bool(
         re.search(
             r"\b(how many|number of|count)\b.*\b(people|persons|visitors)\b", lower
@@ -463,25 +470,30 @@ def interpret(prompt, timezone, locations, cameras, topology_edges, now=None):
     clarifications.extend(place_clarifications)
     warnings.extend(place_warnings)
     quantity, sort = _quantity(normalized)
-    tracklet_stat = bool(
-        re.search(
-            r"\b(how many|number of|count)\b.*\b(person tracklets?|"
-            r"person detections?|tracked people)\b|"
-            r"\b(person tracklets?|person detections?)\b.*\b(how many|count)\b",
-            lower,
-        )
-    )
     intent = (
         "coverage_query"
         if coverage
         else "tracklet_statistics"
         if tracklet_stat
+        else "event_search"
+        if event_term
+        else "object_search"
+        if object_term
+        else "activity_search"
+        if activity_term
+        else "unique_person_count"
+        if generic_count
         else "person_search"
     )
     if intent == "person_search" and not re.search(
         r"\b(person|people|someone|somebody|man|woman|visitor|individual)\b", lower
     ):
-        if not object_term and not event_term:
+        if (
+            not object_term
+            and not event_term
+            and not activity_term
+            and not generic_count
+        ):
             clarifications.append("Are you looking for a person?")
     if re.search(r"\b(image|photo|picture)\b", lower):
         limitations.append(
@@ -501,9 +513,21 @@ def interpret(prompt, timezone, locations, cameras, topology_edges, now=None):
     return {
         "status": status,
         "intent": intent,
-        "subject": "person"
-        if intent in {"person_search", "tracklet_statistics"}
-        else None,
+        "subject": (
+            "person"
+            if intent
+            in {
+                "person_search",
+                "tracklet_statistics",
+                "activity_search",
+                "unique_person_count",
+            }
+            else "object"
+            if intent == "object_search"
+            else "event"
+            if intent == "event_search"
+            else None
+        ),
         "attributes": _attributes(normalized) if intent == "person_search" else {},
         "location": locations_found,
         "time_range": (
@@ -524,7 +548,13 @@ def interpret(prompt, timezone, locations, cameras, topology_edges, now=None):
         "sort": sort,
         "limit": quantity,
         "topology_aware": bool(locations_found),
-        "statistic": "observed_person_tracklets_by_camera" if tracklet_stat else None,
+        "statistic": (
+            "observed_person_tracklet_leader"
+            if tracklet_stat and re.search(r"\b(most|fewest)\b", lower)
+            else "observed_person_tracklets_by_camera"
+            if tracklet_stat
+            else None
+        ),
         "clarifications": clarifications,
         "limitations": limitations,
         "warnings": warnings,

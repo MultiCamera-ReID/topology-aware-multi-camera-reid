@@ -164,14 +164,25 @@ def test_m9_capability_examples_keep_claims_inside_validated_scope():
             "ready",
             "tracklet_statistics",
         ),
-        "Find a person carrying a bag yesterday": ("unsupported", "person_search"),
-        "Find someone running yesterday": ("unsupported", "person_search"),
-        "Find an abandoned package yesterday": ("unsupported", "person_search"),
+        "Which camera had the most person tracklets yesterday?": (
+            "ready",
+            "tracklet_statistics",
+        ),
+        "Find a person carrying a bag yesterday": ("unsupported", "object_search"),
+        "Find someone running yesterday": ("unsupported", "activity_search"),
+        "Find an abandoned package yesterday": ("unsupported", "event_search"),
     }
     for prompt, (status, intent) in examples.items():
         result = interpret(prompt, "UTC", locations, cameras, edges, now)
         assert result["status"] == status
         assert result["intent"] == intent
+        if intent == "tracklet_statistics":
+            expected_stat = (
+                "observed_person_tracklet_leader"
+                if "most" in prompt.lower()
+                else "observed_person_tracklets_by_camera"
+            )
+            assert result["statistic"] == expected_stat
         if status == "unsupported":
             assert result["limitations"]
             assert result["time_range"] is not None
@@ -185,7 +196,7 @@ def test_m9_capability_examples_keep_claims_inside_validated_scope():
         now,
     )
     assert ambiguous_people["status"] == "unsupported"
-    assert ambiguous_people["intent"] == "person_search"
+    assert ambiguous_people["intent"] == "unique_person_count"
     assert any(
         "Unique person counts" in item for item in ambiguous_people["limitations"]
     )
