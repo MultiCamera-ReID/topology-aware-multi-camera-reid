@@ -41,6 +41,31 @@ This works out to about 64.3 MiB per camera-hour on this small sample.
 It excludes source video, scheduler tables, WAL and backups. Page allocation
 and person density affect this estimate.
 
+## Fresh CPU inference
+
+Run from the repository root in the worker environment. Temporary crops
+are removed on exit. This uses the worker's actual models with an in-memory
+adapter for inputs and outputs. It excludes database writes, HTTP, queue
+delay, Python startup and the initial video duration probe.
+
+```powershell
+.venv-worker\Scripts\python.exe -m scripts.processing.benchmark_worker archive/scout_frames_preview/cam_0/sequence1_cam_0.mp4 archive/scout_frames_preview/cam_1/sequence1_cam_1.mp4 --seconds 10
+```
+
+| First 10 seconds | Tracking including crops | Appearance | Semantic | Total | Process peak MiB |
+|---|---:|---:|---:|---:|---:|
+| Camera 0, original worker, fresh process | 12.79 | 9.21 | 13.86 | 35.87 | 1775 |
+| Camera 0, shared frame decoding, fresh process | 10.02 | 11.49 | 17.08 | 38.59 | 1740 |
+| Camera 1, shared frame decoding, models loaded | 2.62 | 3.87 | 5.00 | 11.50 | 1740 |
+
+The Windows working set peak is cumulative across clips. CPU usage averaged
+316.5% and 387.9% of one logical core for the last two rows. Camera 0
+produced 29 tracks, 81 observations, 27 appearance vectors and 53 semantic
+vectors in both runs. Equal counts alone cannot establish numerical parity.
+Camera 1 had only 19 semantic vectors, so the difference includes scene
+density. Tracking took less time on camera 0, but overall time increased.
+Repeat runs are needed before attributing a speed change to shared decoding.
+
 ## Remaining measurements
 
 Replay fresh clips in an isolated catalogue to measure cold wall time,

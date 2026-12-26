@@ -158,6 +158,7 @@ def process_tracking(work):
     )
     output_root.mkdir(parents=True, exist_ok=True)
     track_rows, observation_rows = [], []
+    crops_by_frame = {}
     for track in tracker.tracks.values():
         track_observations = track.observations
         if not track_observations:
@@ -174,32 +175,15 @@ def process_tracking(work):
             item.frame: item for item in select(track, cfg["selection"], output_root)
         }
         source_to_image = {}
-        if chosen:
-            crop_cap = cv2.VideoCapture(str(path))
-            if not crop_cap.isOpened():
-                raise ValueError("Cannot reopen source video for selected crops")
-            try:
-                for sampled_frame, item in chosen.items():
-                    source_index = sampled_to_source[sampled_frame]
-                    crop_cap.set(cv2.CAP_PROP_POS_FRAMES, source_index)
-                    ok, image = crop_cap.read()
-                    if not ok:
-                        raise ValueError("Selected frame is not decodable")
-                    left, top, right, bottom = item.box
-                    crop = image[top:bottom, left:right]
-                    locator = (
-                        f"v2_media/{work['site_id']}/{work['segment_id']}/"
-                        f"{work['work_id']}-a{work['attempt']}/"
-                        f"{track.key}-{source_index}.jpg"
-                    )
-                    target = Path("artifacts") / locator
-                    if not cv2.imwrite(
-                        str(target), crop, [cv2.IMWRITE_JPEG_QUALITY, 88]
-                    ):
-                        raise OSError("Could not write selected person crop")
-                    source_to_image[sampled_frame] = locator
-            finally:
-                crop_cap.release()
+        for sampled_frame, item in chosen.items():
+            source_index = sampled_to_source[sampled_frame]
+            locator = (
+                f"v2_media/{work['site_id']}/{work['segment_id']}/"
+                f"{work['work_id']}-a{work['attempt']}/"
+                f"{track.key}-{source_index}.jpg"
+            )
+            crops_by_frame.setdefault(source_index, []).append((item.box, locator))
+            source_to_image[sampled_frame] = locator
         for obs in track_observations:
             source_index = sampled_to_source[obs.frame]
             box = [round(value, 2) for value in obs.detection.box]
@@ -221,7 +205,38 @@ def process_tracking(work):
                     "crop_locator": source_to_image.get(obs.frame),
                 }
             )
+    if crops_by_frame:
+        _write_crops(path, crops_by_frame)
     return track_rows, observation_rows
+
+
+def _write_crops(path, crops_by_frame):
+    # Decode each selected frame once, even when several tracks share it.
+    cap = cv2.VideoCapture(str(path))
+    try:
+        if not cap.isOpened():
+            raise ValueError("Cannot reopen source video for selected crops")
+        first = min(crops_by_frame)
+        if first and not cap.set(cv2.CAP_PROP_POS_FRAMES, first):
+            raise ValueError("Cannot seek to first selected crop")
+        for index in range(first, max(crops_by_frame) + 1):
+            if not cap.grab():
+                raise ValueError("Selected frame is not decodable")
+            if index not in crops_by_frame:
+                continue
+            ok, image = cap.retrieve()
+            if not ok:
+                raise ValueError("Selected frame is not decodable")
+            for (left, top, right, bottom), locator in crops_by_frame[index]:
+                crop = image[top:bottom, left:right]
+                if not cv2.imwrite(
+                    str(Path("artifacts") / locator),
+                    crop,
+                    [cv2.IMWRITE_JPEG_QUALITY, 88],
+                ):
+                    raise OSError("Could not write selected person crop")
+    finally:
+        cap.release()
 
 
 def _cuda_available():
