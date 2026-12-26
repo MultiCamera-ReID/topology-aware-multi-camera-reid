@@ -37,7 +37,7 @@ services:
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
-      - ./artifacts:/app/artifacts:ro
+      - ./artifacts:/app/artifacts
       - ./data/videos:/app/data/videos
       - ${ARCHIVE_HOST_ROOT:-./archive}:/archive:ro
     command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.api.main:app --host 0.0.0.0 --port 8000"]

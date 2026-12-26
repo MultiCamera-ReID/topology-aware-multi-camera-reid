@@ -18,7 +18,7 @@ Each milestone has an owner document and a practical completion check.
 | M10 | Add English conversational refinement | Complete: tested plan-scoped follow-ups, saved turn history, clarification recovery and reviewed replacement plans. English only. | [M10 conversational prompts](M10_CONVERSATIONAL_PROMPTS.md), [Blueprint, prompt contract](V2_PROJECT_BLUEPRINT.md#7-prompt-contract-and-capability-roadmap) |
 | M11 | Measure CPU/GPU profiles, latency, memory and index scale | Complete for the CPU installation. Includes device selection, review estimates, configurable ReID, a two-minute independent clip and ranking through 74,800 replicated candidates. CUDA timing is deferred until hardware is available. | [M11 measurements](M11_PERFORMANCE.md) |
 | M12 | Add optional continuous indexing | Complete for registered local archives. Fresh indexing, foreground priority, pause, restart, resume, late arrival and cache reuse verified. | [M12 indexing](M12_INDEXING.md) |
-| M13 | Add cache limits, expiry, cleanup and capacity forecasts | Not started | [Blueprint, storage and operations](V2_PROJECT_BLUEPRINT.md#9-storage-retrieval-and-operations) |
+| M13 | Add cache limits, expiry, cleanup and capacity forecasts | Complete for the local archive cache: per-site limits, five-minute cleanup, vector-first budget eviction, evidence retention, abandoned-crop cleanup and observed-growth forecasts are implemented. Verified on the M5 preview and an isolated migration cycle. | [M13 cache lifecycle](M13_CACHE_LIFECYCLE.md), [Blueprint, storage and operations](V2_PROJECT_BLUEPRINT.md#9-storage-retrieval-and-operations) |
 | M14 | Simulate recording sources and faults | Not started | [Blueprint, migration and delivery gates](V2_PROJECT_BLUEPRINT.md#10-migration-and-delivery-gates) |
 | M15 | Complete archive search, coverage, playback and administration UI | Registry UI in progress | [M2 registry guide](M2_REGISTRY.md) |
 | M16 | Package installation, permissions, offline operation and recovery | Not started | [Blueprint, installation](V2_PROJECT_BLUEPRINT.md#2-installation-and-first-investigation) |
@@ -44,3 +44,5 @@ user's request against M5 coverage.
 - Read [M6](M6_PROMPT_PLANNING.md) for supported prompt forms and the review boundary before search execution.
 - Read [M7](M7_ARCHIVE_SEARCH.md) for the local archive worker, semantic search and evidence flow.
 - Read [M8](M8_TOPOLOGY_ASSOCIATION.md) for the appearance baseline, topology comparison and identity evaluation.
+- Read [M13](M13_CACHE_LIFECYCLE.md) for cache budgets, evidence retention,
+  automatic cleanup and capacity forecasting.

@@ -50,6 +50,13 @@ def query_description(interpretation):
 @router.get("/search-requests/{request}/results")
 async def search_results(site: UUID, request: UUID, db: SessionDep):
     status = await run_in_threadpool(get_request, site, request, db)
+    db.execute(text("""
+        UPDATE archive_feature_work w SET last_accessed=clock_timestamp()
+        FROM archive_request_work rw
+        WHERE rw.site_id=:site AND rw.request_id=:request AND rw.work_id=w.id
+          AND w.site_id=:site
+    """), {"site": site, "request": request})
+    db.commit()
     work = status["work"]
     outstanding = work["queued"] + work["leased"]
     if outstanding:
@@ -250,6 +257,13 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
 
 @router.get("/search-requests/{request}/results/{media}/image")
 def result_image(site: UUID, request: UUID, media: UUID, db: SessionDep):
+    db.execute(text("""
+        UPDATE archive_feature_work w SET last_accessed=clock_timestamp()
+        FROM archive_request_work rw
+        WHERE rw.site_id=:site AND rw.request_id=:request AND rw.work_id=w.id
+          AND w.site_id=:site
+    """), {"site": site, "request": request})
+    db.commit()
     locator = db.execute(
         text("""SELECT m.locator FROM archive_media m
         JOIN archive_observations o ON o.site_id=m.site_id AND o.id=m.observation_id

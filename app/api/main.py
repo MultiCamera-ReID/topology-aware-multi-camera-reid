@@ -6,6 +6,8 @@ from fastapi import FastAPI
 
 from app.api.archive_processing import router as archive_processing
 from app.api.archive_search import router as archive_search
+from app.api.cache import maintenance_loop as cache_maintenance_loop
+from app.api.cache import router as cache
 from app.api.discovery import router as discovery
 from app.api.images import router as images
 from app.api.indexing import router as indexing
@@ -34,12 +36,20 @@ async def lifespan(_app):
         name="archive-index-scheduler",
         daemon=True,
     )
+    cache_thread = threading.Thread(
+        target=cache_maintenance_loop,
+        args=(stop,),
+        name="archive-cache-maintenance",
+        daemon=True,
+    )
     thread.start()
+    cache_thread.start()
     try:
         yield
     finally:
         stop.set()
         thread.join(timeout=5)
+        cache_thread.join(timeout=5)
 
 
 app = FastAPI(
@@ -72,3 +82,4 @@ app.include_router(search_plans)
 app.include_router(archive_processing)
 app.include_router(archive_search)
 app.include_router(indexing)
+app.include_router(cache)

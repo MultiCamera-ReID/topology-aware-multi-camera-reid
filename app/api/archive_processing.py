@@ -97,8 +97,9 @@ def save_tracking(work: UUID, body: TrackingOutput, db: SessionDep):
             if (
                 path.is_absolute()
                 or ".." in path.parts
-                or not path.parts
+                or len(path.parts) < 3
                 or path.parts[0] != "v2_media"
+                or path.parts[1] != str(lease["site_id"])
             ):
                 raise HTTPException(422, "Crop locator must remain in V2 media storage")
 

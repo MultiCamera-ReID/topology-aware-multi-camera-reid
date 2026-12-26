@@ -199,11 +199,23 @@ def create_site(body: Site, db: SessionDep):
         ZoneInfo(body.timezone)
     except (ValueError, ZoneInfoNotFoundError) as error:
         raise HTTPException(422, "Choose an IANA time zone") from error
-    return save(
-        db,
-        "INSERT INTO archive_sites(name,timezone) VALUES (:name,:timezone) RETURNING *",
-        body.model_dump(),
-    )
+    try:
+        row = db.execute(
+            text(
+                "INSERT INTO archive_sites(name,timezone) "
+                "VALUES (:name,:timezone) RETURNING *"
+            ),
+            body.model_dump(),
+        ).mappings().one()
+        db.execute(
+            text("INSERT INTO archive_cache_policies(site_id) VALUES (:site)"),
+            {"site": row["id"]},
+        )
+        db.commit()
+        return dict(row)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(422, "Invalid site or registry reference") from error
 
 
 @router.get("/{site}")
