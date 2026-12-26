@@ -1,5 +1,6 @@
 import {useEffect,useState,type FormEvent} from "react";
 import { ArrowLeft, Camera, Plus } from "lucide-react";
+import { ArchiveSetup } from "./archive-setup";
 import "./registry.css";
 
 type Entry={id:string; name:string};
@@ -84,7 +85,7 @@ function Indexing({site,data}:{site:string; data:Snapshot}){
     data.sources.some(src=>src.id===b.source_id && src.adapter==="local-folder")));
   return <section id="indexing">
     <h2>Background indexing</h2>
-    <p>By default, Scout processes recordings when you search. Add a schedule to prepare registered recordings in advance. User searches have priority.</p>
+    <p>By default, PersonReId processes recordings when you search. Add a schedule to prepare registered recordings in advance. User searches have priority.</p>
     {error&&<p role="alert">{error}</p>}
     <fieldset disabled={busy}>
       {rows.map(row=><article key={row.id} className="topologyEdge">
@@ -135,6 +136,8 @@ export function Registry({initial}:{initial:string}){
   const [busy,setBusy]=useState(false);
   const current=sites.find(row=>row.id===site);
   const camera=data?.cameras.find(row=>row.id===edit);
+  const [cameraFilter,setCameraFilter]=useState("");
+  const [unassigned,setUnassigned]=useState(false);
 
   async function select(id:string,selectedCamera=""){
     setBusy(true);
@@ -294,7 +297,7 @@ export function Registry({initial}:{initial:string}){
   return <main className="registryPage">
     <a href="/"><ArrowLeft size={16}/> Cameras</a>
     <h1>Archive setup</h1>
-    <p>Choose a site, name each camera and add its location. Connect the archive folder and map recorder channels to cameras. Scan and review the recordings before registering them. Video stays at the source.</p>
+    <p>Choose a site, connect a recording folder and review its cameras. Manage camera names, locations and existing recorder sources here.</p>
     {error&&<p role="alert">{error}</p>}
     <fieldset disabled={busy}>
       <div className="registryBar">
@@ -309,7 +312,13 @@ export function Registry({initial}:{initial:string}){
         <label>Time zone<input name="timezone" required defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone}/></label>
         <button>Create site</button>
       </form>}
-      {data&&current&&<Indexing key={site} site={site} data={data}/>}
+      {data&&current&&<ArchiveSetup key={"archive-"+site} site={site} locations={data.locations} cameras={data.cameras} refresh={async()=>{
+        const [snapshot,graph]=await Promise.all([
+          request<Snapshot>("/"+site),request<Topology>("/"+site+"/topology")
+        ]);
+        setData(snapshot);setTopology(graph);
+      }}/>}
+      {data&&current&&<Indexing key={"indexing-"+site} site={site} data={data}/>}
       {data&&current&&<div className="registryGrid">
         <section>
           <h2>{current.name} · {data.cameras.length} cameras</h2>
@@ -321,8 +330,13 @@ export function Registry({initial}:{initial:string}){
             </form>
           </details>
           <button onClick={()=>setEdit("")}><Plus size={16}/> Add camera</button>
-          {data.cameras.map(c=><button className="registryRow" aria-pressed={edit===c.id} key={c.id} onClick={()=>setEdit(c.id)}>
+          <label>Filter cameras<input type="search" value={cameraFilter} onChange={event=>setCameraFilter(event.target.value)}/></label>
+          <label className="guidedCheck"><input type="checkbox" checked={unassigned}
+            onChange={event=>setUnassigned(event.target.checked)}/> Unassigned only</label>
+          {data.cameras.filter(c=>c.name.toLowerCase().includes(cameraFilter.trim().toLowerCase())&&
+            (!unassigned||!c.location_id)).map(c=><button className="registryRow" aria-pressed={edit===c.id} key={c.id} onClick={()=>setEdit(c.id)}>
             <Camera size={17}/><strong>{c.name}</strong>
+            <small>{data.bindings.filter(b=>b.camera_id===c.id&&!b.ends_at).map(b=>b.channel).join(" · ") || "No active source"}</small>
             <span>{data.locations.find(l=>l.id===c.location_id)?.name||"Unassigned"}</span>
           </button>)}
         </section>
@@ -404,6 +418,9 @@ export function Registry({initial}:{initial:string}){
               {s.adapter} · {s.id.slice(0,8)}{s.secret_configured?" · credential reference set":""}
             </button>)}
             {sourceEdit&&configuredSource&&<div>
+              {configuredSource.settings.guided_setup===true
+                ? <p>Manage the folder and saved camera mappings in Connect an archive folder above.</p>
+                :
               <form data-kind="source-edit" key={sourceEdit} onSubmit={submit}>
               <label>Adapter name<input name="adapter" required maxLength={100}
                 defaultValue={configuredSource.adapter}/></label>
@@ -420,7 +437,7 @@ export function Registry({initial}:{initial:string}){
               <label>Credential reference (optional)<input name="secret_ref" type="password"
                 autoComplete="new-password" placeholder="Leave blank to keep current"/></label>
               <button>Save source</button>
-              </form>
+              </form>}
               {configuredSource.adapter==="local-folder"&&<>
                 <button type="button" onClick={async()=>{
                   setBusy(true);setError("");setSelectedPaths([]);setManualTimes({});

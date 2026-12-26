@@ -56,6 +56,13 @@
 .registryRow span { margin-left: auto }
 .registryPage .registryRow[aria-pressed=true] { background: #ddf4ef; border-color: #09675f }
 .registryPage [role=alert] { color: #9f241c; padding: 12px 0 }
+.guidedArchive { margin-bottom: 20px }
+.guidedArchive h3 { margin: 0; font-weight: 650 }
+.guidedArchive strong { overflow-wrap: anywhere }
+.guidedMappings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px }
+.guidedFiles { max-height: 28rem; overflow: auto }
+.registryPage .guidedCheck { display: flex; align-items: center; gap: 8px; margin: 8px 0 }
+.registryPage .guidedCheck input { width: auto }
 @media(max-width: 700px) {
   .registryGrid { grid-template-columns: minmax(0,1fr) }
   .topologyBounds { grid-template-columns: minmax(0,1fr) }

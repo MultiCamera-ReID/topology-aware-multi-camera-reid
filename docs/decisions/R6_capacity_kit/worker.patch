@@ -1,0 +1,77 @@
+diff --git a/scripts/processing/archive_worker.py b/scripts/processing/archive_worker.py
+index 8a36080..97920d4 100644
+--- a/scripts/processing/archive_worker.py
++++ b/scripts/processing/archive_worker.py
+@@ -288,6 +288,27 @@ def load_reid_encoder(model_id):
+     return REID_ENCODER[1]
+ 
+ 
++def _appearance_items(tracks, encoder, batch_size):
++    """Batch across tracks, retaining the existing per-track pooling contract."""
++    from app.reid.search import descriptor
++
++    if not 0 <= batch_size <= 128:
++        raise ValueError("ARCHIVE_APPEARANCE_BATCH must be between 0 and 128")
++    if not batch_size:
++        return [
++            (key, descriptor(encoder.encode(paths, batch_size=16)).tolist())
++            for key, paths in tracks.items()
++        ]
++    pairs = [(key, path) for key, paths in tracks.items() for path in paths]
++    grouped = {key: [] for key in tracks}
++    for start in range(0, len(pairs), batch_size):
++        batch = pairs[start : start + batch_size]
++        vectors = encoder.encode([path for _, path in batch], batch_size=batch_size)
++        for (key, _), vector in zip(batch, vectors, strict=True):
++            grouped[key].append(vector)
++    return [(key, descriptor(vectors).tolist()) for key, vectors in grouped.items()]
++
++
+ def process_appearance(api, work):
+     query = urlencode({"worker_id": work["lease_owner"], "attempt": work["attempt"]})
+     path = "/v2/processing/" + str(work["work_id"]) + "/appearance-inputs?" + query
+@@ -306,12 +327,9 @@ def process_appearance(api, work):
+             raise ValueError("Selected crop disappeared before appearance encoding")
+         tracks.setdefault(item["track_id"], []).append(crop)
+     encoder = load_reid_encoder(response["model"])
+-    from app.reid.search import descriptor
+-
+-    items = []
+-    for track_id, paths in tracks.items():
+-        vectors = encoder.encode(paths, batch_size=16)
+-        items.append((track_id, descriptor(vectors).tolist()))
++    items = _appearance_items(
++        tracks, encoder, int(os.getenv("ARCHIVE_APPEARANCE_BATCH", "0"))
++    )
+     api.request(
+         "POST",
+         "/v2/processing/" + str(work["work_id"]) + "/appearance",
+@@ -420,12 +438,26 @@ def main():
+         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
+     )
+     load_dotenv()
+-    LOG.info("Archive processing device: %s", processing_device())
++    role = os.getenv("ARCHIVE_ROLE", "all").strip().lower()
++    if role not in {"all", "text", "ingest"}:
++        raise ValueError("ARCHIVE_ROLE must be all, text or ingest")
++    size = int(os.getenv("ARCHIVE_APPEARANCE_BATCH", "0"))
++    if not 0 <= size <= 128:
++        raise ValueError("ARCHIVE_APPEARANCE_BATCH must be between 0 and 128")
++    LOG.info("Archive role=%s device=%s appearance_batch=%s", role, processing_device(), size)
++    if role == "text":
++        load_encoder().text(["a person"])
++        LOG.info("Text encoder ready")
+     api = Api(os.getenv("API_BASE_URL", "http://127.0.0.1:8000") + "/")
+     worker_id = f"archive-{socket.gethostname()}-{os.getpid()}"
+     while True:
+         try:
+-            if text_query(api) or v1_semantic_batch(api):
++            if role != "ingest" and text_query(api):
++                continue
++            if role == "text":
++                time.sleep(0.1)
++                continue
++            if v1_semantic_batch(api):
+                 continue
+             response = api.request(
+                 "POST",

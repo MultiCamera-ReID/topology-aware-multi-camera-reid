@@ -12,9 +12,9 @@ from sqlalchemy import text
 
 from app.api.registry import require_site
 from app.api.runs import SessionDep
+from app.core.archive_media import media_path, media_root
 
 router = APIRouter(prefix="/v2/sites/{site}/cache", tags=["Archive storage"])
-MEDIA_ROOT = (Path("artifacts") / "v2_media").resolve()
 
 
 class Policy(BaseModel):
@@ -43,10 +43,9 @@ def _vector_bytes(db, site):
 
 
 def _site_files(site):
-    root = (MEDIA_ROOT / str(site)).resolve()
-    try:
-        root.relative_to(MEDIA_ROOT)
-    except ValueError:
+    base = media_root()
+    root = base / str(site)
+    if root.resolve() != root:
         return []
     found = []
     directories = [root]
@@ -66,9 +65,7 @@ def _site_files(site):
                         path = Path(entry.path)
                         found.append(
                             (
-                                path.relative_to(
-                                    Path("artifacts").resolve()
-                                ).as_posix(),
+                                "v2_media/" + path.relative_to(base).as_posix(),
                                 stat.st_size,
                                 stat.st_mtime,
                             )
@@ -223,17 +220,10 @@ def set_cache(site: UUID, body: Policy, db: SessionDep):
 
 def _safe_file(locator, site):
     # Locators are database values, so validate them again at the filesystem edge.
-    path = (Path("artifacts") / locator).resolve()
-    site_root = MEDIA_ROOT / str(site)
-    if site_root.resolve() != site_root or path != MEDIA_ROOT.parent / locator:
-        return None
-    if path.suffix.lower() != ".jpg":
-        return None
     try:
-        path.relative_to(site_root)
+        return media_path(locator, site)
     except ValueError:
         return None
-    return path
 
 
 def _segment_bytes(db, site, tracking_id, include_crops=True):

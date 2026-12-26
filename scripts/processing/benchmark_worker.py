@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import psutil
+from app.core.archive_media import media_root
 from app.reid.registry import archive_model, fingerprint
 from dotenv import load_dotenv
 from scripts.processing import archive_worker as worker
@@ -79,7 +80,7 @@ def main():
     if args.seconds <= 0:
         parser.error("Duration must be positive")
     process = psutil.Process()
-    root = Path("artifacts/v2_media")
+    root = media_root()
     root.mkdir(parents=True, exist_ok=True)
     start = datetime.now(UTC)
     with tempfile.TemporaryDirectory(dir=root) as folder:

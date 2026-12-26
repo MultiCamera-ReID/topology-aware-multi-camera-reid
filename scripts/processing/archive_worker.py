@@ -18,6 +18,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 import cv2
 import yaml
+from app.core.archive_media import media_path
 from app.core.contracts import Frame
 from app.detection.yolo import PersonDetector
 from app.processing.selection import select
@@ -151,13 +152,11 @@ def process_tracking(work, *, capture_factory=None):
     finally:
         cap.release()
 
-    output_root = (
-        Path("artifacts/v2_media")
-        / str(work["site_id"])
-        / str(work["segment_id"])
-        / f"{work['work_id']}-a{work['attempt']}"
+    site = work["site_id"]
+    attempt_prefix = (
+        f"v2_media/{site}/{work['segment_id']}/{work['work_id']}-a{work['attempt']}"
     )
-    output_root.mkdir(parents=True, exist_ok=True)
+    output_root = media_path(f"{attempt_prefix}/crop.jpg", site).parent
     track_rows, observation_rows = [], []
     crops_by_frame = {}
     for track in tracker.tracks.values():
@@ -178,11 +177,7 @@ def process_tracking(work, *, capture_factory=None):
         source_to_image = {}
         for sampled_frame, item in chosen.items():
             source_index = sampled_to_source[sampled_frame]
-            locator = (
-                f"v2_media/{work['site_id']}/{work['segment_id']}/"
-                f"{work['work_id']}-a{work['attempt']}/"
-                f"{track.key}-{source_index}.jpg"
-            )
+            locator = f"{attempt_prefix}/{track.key}-{source_index}.jpg"
             crops_by_frame.setdefault(source_index, []).append((item.box, locator))
             source_to_image[sampled_frame] = locator
         for obs in track_observations:
@@ -207,11 +202,11 @@ def process_tracking(work, *, capture_factory=None):
                 }
             )
     if crops_by_frame:
-        _write_crops(path, crops_by_frame, capture_factory)
+        _write_crops(path, crops_by_frame, capture_factory, site)
     return track_rows, observation_rows
 
 
-def _write_crops(path, crops_by_frame, capture_factory):
+def _write_crops(path, crops_by_frame, capture_factory, site):
     # Decode each selected frame once, even when several tracks share it.
     cap = capture_factory(str(path))
     try:
@@ -230,8 +225,10 @@ def _write_crops(path, crops_by_frame, capture_factory):
                 raise ValueError("Selected frame is not decodable")
             for (left, top, right, bottom), locator in crops_by_frame[index]:
                 crop = image[top:bottom, left:right]
+                destination = media_path(locator, site)
+                destination.parent.mkdir(parents=True, exist_ok=True)
                 if not cv2.imwrite(
-                    str(Path("artifacts") / locator),
+                    str(destination),
                     crop,
                     [cv2.IMWRITE_JPEG_QUALITY, 88],
                 ):
@@ -288,6 +285,27 @@ def load_reid_encoder(model_id):
     return REID_ENCODER[1]
 
 
+def _appearance_items(tracks, encoder, batch_size):
+    """Batch across tracks, retaining the existing per-track pooling contract."""
+    from app.reid.search import descriptor
+
+    if not 0 <= batch_size <= 128:
+        raise ValueError("ARCHIVE_APPEARANCE_BATCH must be between 0 and 128")
+    if not batch_size:
+        return [
+            (key, descriptor(encoder.encode(paths, batch_size=16)).tolist())
+            for key, paths in tracks.items()
+        ]
+    pairs = [(key, path) for key, paths in tracks.items() for path in paths]
+    grouped = {key: [] for key in tracks}
+    for start in range(0, len(pairs), batch_size):
+        batch = pairs[start : start + batch_size]
+        vectors = encoder.encode([path for _, path in batch], batch_size=batch_size)
+        for (key, _), vector in zip(batch, vectors, strict=True):
+            grouped[key].append(vector)
+    return [(key, descriptor(vectors).tolist()) for key, vectors in grouped.items()]
+
+
 def process_appearance(api, work):
     query = urlencode({"worker_id": work["lease_owner"], "attempt": work["attempt"]})
     path = "/v2/processing/" + str(work["work_id"]) + "/appearance-inputs?" + query
@@ -296,22 +314,16 @@ def process_appearance(api, work):
 
     if response["model"] != fingerprint(resolve(response["model"])):
         raise ValueError("Appearance model fingerprint changed during processing")
-    root = Path("artifacts").resolve()
-    media_root = (root / "v2_media").resolve()
     tracks = {}
     for item in response["items"]:
-        crop = (root / item["locator"]).resolve()
-        crop.relative_to(media_root)
+        crop = media_path(item["locator"], work["site_id"])
         if not crop.is_file():
             raise ValueError("Selected crop disappeared before appearance encoding")
         tracks.setdefault(item["track_id"], []).append(crop)
     encoder = load_reid_encoder(response["model"])
-    from app.reid.search import descriptor
-
-    items = []
-    for track_id, paths in tracks.items():
-        vectors = encoder.encode(paths, batch_size=16)
-        items.append((track_id, descriptor(vectors).tolist()))
+    items = _appearance_items(
+        tracks, encoder, int(os.getenv("ARCHIVE_APPEARANCE_BATCH", "0"))
+    )
     api.request(
         "POST",
         "/v2/processing/" + str(work["work_id"]) + "/appearance",
@@ -329,12 +341,9 @@ def process_semantic(api, work):
     response = semantic_inputs(api, work)
     if response["model"] != MODEL:
         raise ValueError("Semantic model fingerprint changed during processing")
-    root = Path("artifacts").resolve()
-    media_root = (root / "v2_media").resolve()
     items = []
     for item in response["items"]:
-        path = (root / item["locator"]).resolve()
-        path.relative_to(media_root)
+        path = media_path(item["locator"], work["site_id"])
         if not path.is_file():
             raise ValueError("Selected crop disappeared before semantic encoding")
         items.append((item["media_id"], path))
@@ -415,17 +424,65 @@ def heartbeat(api, work, stopped):
             return
 
 
+def answer_archive_probe(api):
+    endpoint = "/v2/processing/archive-setup/probe"
+    try:
+        probe = api.request("GET", endpoint).get("probe")
+    except RuntimeError as error:
+        if isinstance(error.__cause__, HTTPError) and error.__cause__.code == 404:
+            return
+        raise
+    if not probe:
+        return
+    try:
+        _, path = archive_path(probe["root"], probe["path"])
+        stat = path.stat()
+        with path.open("rb") as stream:
+            readable = bool(stream.read(1)) and (
+                stat.st_size == probe["bytes"]
+                and str(stat.st_mtime_ns) == probe["modified_ns"]
+            )
+    except (OSError, ValueError):
+        readable = False
+    api.request(
+        "POST",
+        endpoint,
+        {
+            "source": probe["source"],
+            "token": probe["token"],
+            "readable": readable,
+        },
+    )
+
+
 def main():
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
     load_dotenv()
-    LOG.info("Archive processing device: %s", processing_device())
+    role = os.getenv("ARCHIVE_ROLE", "all").strip().lower()
+    if role not in {"all", "text", "ingest"}:
+        raise ValueError("ARCHIVE_ROLE must be all, text or ingest")
+    batch_size = int(os.getenv("ARCHIVE_APPEARANCE_BATCH", "0"))
+    if not 0 <= batch_size <= 128:
+        raise ValueError("ARCHIVE_APPEARANCE_BATCH must be between 0 and 128")
+    LOG.info("Archive worker role=%s device=%s", role, processing_device())
+    if role == "text":
+        load_encoder().text(["a person"])
     api = Api(os.getenv("API_BASE_URL", "http://127.0.0.1:8000") + "/")
     worker_id = f"archive-{socket.gethostname()}-{os.getpid()}"
+    probe_after = 0
     while True:
         try:
-            if text_query(api) or v1_semantic_batch(api):
+            if role != "text" and time.monotonic() >= probe_after:
+                probe_after = time.monotonic() + 5
+                answer_archive_probe(api)
+            if role != "ingest" and text_query(api):
+                continue
+            if role == "text":
+                time.sleep(0.1)
+                continue
+            if v1_semantic_batch(api):
                 continue
             response = api.request(
                 "POST",

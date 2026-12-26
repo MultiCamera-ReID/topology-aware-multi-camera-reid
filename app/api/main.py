@@ -4,9 +4,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api.archive_imports import import_loop
+from app.api.archive_imports import router as archive_imports
 from app.api.archive_processing import router as archive_processing
 from app.api.archive_review import router as archive_review
 from app.api.archive_search import router as archive_search
+from app.api.archive_setup import router as archive_setup
 from app.api.cache import maintenance_loop as cache_maintenance_loop
 from app.api.cache import router as cache
 from app.api.discovery import router as discovery
@@ -45,12 +48,17 @@ async def lifespan(_app):
     )
     thread.start()
     cache_thread.start()
+    import_thread = threading.Thread(
+        target=import_loop, args=(stop,), name="guided-archive-imports", daemon=True
+    )
+    import_thread.start()
     try:
         yield
     finally:
         stop.set()
         thread.join(timeout=5)
         cache_thread.join(timeout=5)
+        import_thread.join(timeout=5)
 
 
 app = FastAPI(
@@ -83,5 +91,7 @@ app.include_router(search_plans)
 app.include_router(archive_processing)
 app.include_router(archive_search)
 app.include_router(archive_review)
+app.include_router(archive_setup)
+app.include_router(archive_imports)
 app.include_router(indexing)
 app.include_router(cache)

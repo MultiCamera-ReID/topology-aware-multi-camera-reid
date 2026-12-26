@@ -1,5 +1,7 @@
 # Project V2 milestone guide
 
+**Current delivery plan** are in the [PersonReId revised implementation plan](V2_REVISED_IMPLEMENTATION_PLAN.md). It maps EDIT-001 through EDIT-011 to R0–R7 with the indexed-only search foundation due before R4 and final acceptance in M16 and M17. The table below records the original milestones.
+
 This index follows the delivery gates in the [V2 blueprint](V2_PROJECT_BLUEPRINT.md).
 Each milestone has an owner document and a practical completion check.
 
@@ -22,7 +24,7 @@ Each milestone has an owner document and a practical completion check.
 | M14 | Simulate recording sources and faults | Complete for local-folder catalogue behavior: 32 mapped folders, paged growth, exact duplicates, replacement, missing files, source disconnect/reconnect and corrupt exports were exercised in an isolated sandbox using the local SCOUT frames. This is not a 32-camera processing benchmark. | [M14 source simulator](M14_SOURCE_SIMULATOR.md), [Blueprint, migration and delivery gates](V2_PROJECT_BLUEPRINT.md#10-migration-and-delivery-gates) |
 | M15 | Complete archive search, coverage, playback and administration UI | Implemented for local archives. Chrome displayed the eight SCOUT previews and played a saved search result. Full operator acceptance remains open. | [M15 archive workspace](M15_ARCHIVE_UI.md) |
 | M16 | Package installation, permissions, offline operation and recovery | Not started | [Blueprint, installation](V2_PROJECT_BLUEPRINT.md#2-installation-and-first-investigation) |
-| M17 | Reproducible accuracy, reliability and resource evaluation | V1 evidence recorded. V2 evaluation not started. | [Blueprint, evaluation](V2_PROJECT_BLUEPRINT.md#11-evaluation-and-release-evidence) |
+| M17 | CLIP-ReID fine-tuning and integration, followed by reproducible accuracy, reliability and resource evaluation | V1 evidence recorded. V2 fine-tuning and final evaluation are pending. | [Revised M17 plan](V2_REVISED_IMPLEMENTATION_PLAN.md#m17--fine-tuning-controlled-evaluation-and-release-decision) |
 
 ## Recommended implementation order
 

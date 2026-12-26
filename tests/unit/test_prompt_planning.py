@@ -317,3 +317,35 @@ def test_m10_followup_replaces_and_excludes_registered_locations():
     assert excluded["status"] == "ready"
     assert excluded["camera_scope"]["included_camera_ids"] == [hall]
     assert excluded["camera_scope"]["excluded_camera_ids"] == [lobby]
+
+
+def test_inline_window_and_area_resolve_missing_time_and_expand_neighbors():
+    lobby, hall, _, places, cameras, edges = _context()
+    prompt = "A person wearing a jacket"
+    context = ("Asia/Kolkata", places, cameras, edges)
+    assert interpret(prompt, *context)["status"] == "clarification"
+    window = (
+        datetime(2026, 1, 1, 18, 20, tzinfo=UTC),
+        datetime(2026, 1, 1, 19, 20, tzinfo=UTC),
+    )
+    area = {"mode": "nearby", "ids": [places[0]["id"]]}
+    result = interpret(prompt, *context, window=window, area=area)
+    assert result["status"] == "ready"
+    assert result["camera_scope"]["included_camera_ids"] == sorted([lobby, hall])
+    other = interpret(
+        "A person at East Wing yesterday",
+        *context,
+        window=window,
+        area=area,
+        now=datetime(2026, 1, 4, tzinfo=UTC),
+    )
+    assert set(other["conflicts"]) == {"location", "time"}
+    assert other["status"] == "clarification"
+    exact = interpret(
+        "A person at East Wing and East Entrance",
+        *context,
+        window=window,
+        area={**area, "mode": "exact"},
+    )
+    assert exact["status"] == "ready"
+    assert exact["camera_scope"]["included_camera_ids"] == [lobby]

@@ -19,7 +19,7 @@ from sqlalchemy import text
 from app.api.runs import SessionDep
 from app.reid.registry import archive_identity
 from app.storage import archive
-from app.storage.discovery import DiscoveryError, channel_directories, safe_candidate
+from app.storage.discovery import DiscoveryError, check_channel_path, safe_candidate
 from app.storage.scheduler import MAX_SEGMENTS, inspect_scope, lease_one
 
 router = APIRouter(prefix="/v2", tags=["On-demand processing"])
@@ -135,13 +135,52 @@ def _preview_data(inspection):
     }
 
 
-def _inspect(db, site, scope):
+def _inspect(db, site, scope, **options):
     try:
-        return inspect_scope(db, site, scope)
+        return inspect_scope(db, site, scope, **options)
     except OverflowError as error:
         raise HTTPException(413, str(error)) from error
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+
+
+def inspect_index_snapshot(db, site, scope_data):
+    snapshot = scope_data.get("indexed_work")
+    scope = PlanRequest.model_validate(
+        {key: value for key, value in scope_data.items() if key != "indexed_work"}
+    )
+    return _inspect(
+        db, site, _scope(scope), indexed=snapshot is not None, snapshot=snapshot
+    )
+
+
+def make_indexed_plan(site, body, db):
+    import json
+
+    inspection = _inspect(db, site, _scope(body), indexed=True)
+    expires = datetime.now(UTC) + timedelta(minutes=10)
+    plan_id = db.scalar(
+        text("""INSERT INTO archive_processing_plans(site_id,scope,expires_at)
+                VALUES (:site,CAST(:scope AS jsonb),:expires) RETURNING id"""),
+        {
+            "site": site,
+            "scope": json.dumps(
+                {
+                    **body.model_dump(mode="json"),
+                    "indexed_work": inspection["indexed_work"],
+                }
+            ),
+            "expires": expires,
+        },
+    )
+    return {
+        "id": plan_id,
+        "expires_at": expires,
+        **_preview_data(inspection),
+        "can_submit": bool(inspection["segments"])
+        and not inspection["source_conflicts"],
+        "indexed_only": True,
+    }
 
 
 def attach_work(db, site, request_id, segments, features, queue_class):
@@ -227,7 +266,7 @@ def _request_status(db, site, request_id):
         db.execute(
             text(
                 """SELECT q.id,q.plan_id,q.state,q.created_at,q.finished_at,p.scope,
-                   p.original_prompt
+                   p.original_prompt, p.interpretation
             FROM archive_processing_requests q
             JOIN archive_processing_plans p ON p.site_id=q.site_id AND p.id=q.plan_id
             WHERE q.site_id=:site AND q.id=:request"""
@@ -289,27 +328,32 @@ def _request_status(db, site, request_id):
     failed = counts.get("failed", 0)
     blocked = counts.get("blocked", 0)
     status = request["state"]
+    inspection = inspect_index_snapshot(db, site, request["scope"])
+    coverage = inspection["coverage"]
+    indexed = request["scope"].get("indexed_work")
+    changed = indexed is not None and (
+        indexed != inspection["indexed_work"] or bool(inspection["source_conflicts"])
+    )
     if status not in {"paused", "cancelled"}:
-        scope = PlanRequest.model_validate(request["scope"])
-        inspection = _inspect(db, site, _scope(scope))
-        coverage = inspection["coverage"]
         has_gap = any(item["missing_seconds"] > 0 for item in coverage)
-        if failed or blocked:
+        if indexed is not None:
+            status = "partial" if has_gap or changed else "completed"
+            pending = leased = 0
+        elif failed or blocked:
             status = "partial" if completed or pending or leased else "failed"
         elif pending or leased:
             status = "running" if leased else "queued"
         else:
             status = "partial" if has_gap else "completed"
-    else:
-        scope = PlanRequest.model_validate(request["scope"])
-        inspection = _inspect(db, site, _scope(scope))
-        coverage = inspection["coverage"]
     return {
         "id": request["id"],
         "plan_id": request["plan_id"],
         "prompt": request["original_prompt"],
+        "interpretation": request["interpretation"],
         "status": status,
         "evicted": counts.get("evicted", 0),
+        "indexed_only": indexed is not None,
+        "index_changed": changed,
         "created_at": request["created_at"],
         "finished_at": request["finished_at"],
         "work": {
@@ -373,7 +417,7 @@ def submit_plan(
     plan_row = (
         db.execute(
             text(
-                """SELECT scope,expires_at FROM archive_processing_plans
+                """SELECT scope,expires_at,original_prompt FROM archive_processing_plans
             WHERE site_id=:site AND id=:plan FOR UPDATE"""
             ),
             {"site": site, "plan": plan},
@@ -383,6 +427,8 @@ def submit_plan(
     )
     if plan_row is None:
         raise HTTPException(404, "Unknown work plan")
+    if plan_row["original_prompt"] is not None or "indexed_work" in plan_row["scope"]:
+        raise HTTPException(409, "Submit prompt plans through Search")
     if plan_row["expires_at"] <= datetime.now(UTC):
         raise HTTPException(410, "Work plan expired; create a fresh plan")
     scope = PlanRequest.model_validate(plan_row["scope"])
@@ -434,6 +480,8 @@ def get_request(site: UUID, request: UUID, db: SessionDep):
 
 def _set_subscriber_state(site, request, db, state):
     current = _request_status(db, site, request)
+    if state == "queued" and current["prompt"] is not None:
+        raise HTTPException(409, "Review a fresh search of indexed footage")
     if state != "cancelled" and current["status"] in {
         "completed",
         "partial",
@@ -504,8 +552,7 @@ def claim_work(body: ClaimRequest, db: SessionDep):
             row["external_key"],
             os.getenv("ARCHIVE_ROOT", "/archive"),
         )
-        folders = channel_directories(root, settings.get("channel_paths", {}))
-        path.relative_to(folders[row["channel"]])
+        check_channel_path(root, path, row["channel"], settings)
         signature = path.stat()
         if (
             signature.st_size != row["file_bytes"]

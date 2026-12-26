@@ -92,6 +92,21 @@ def parse_filename_time(stem: str, time_format: str | None, timezone: str):
     return utc, None
 
 
+def check_channel_path(root: Path, path: Path, channel: str, settings: dict):
+    """Check logical camera keys or the physical folder used by older sources."""
+    folders = settings.get("channel_paths", {})
+    if channel not in folders:
+        raise DiscoveryError("Channel has no configured archive mapping")
+    if settings.get("guided_setup"):
+        from app.storage.guided_archive import camera_folder
+
+        if camera_folder(path.relative_to(root)) != channel:
+            raise DiscoveryError("File belongs to another camera folder")
+    else:
+        directory = channel_directories(root, {channel: folders[channel]})[channel]
+        path.relative_to(directory)
+
+
 def scan_folder(
     root: str,
     channel_paths: dict[str, str],

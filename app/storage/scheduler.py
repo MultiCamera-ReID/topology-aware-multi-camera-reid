@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from app.storage.discovery import (
     DiscoveryError,
-    channel_directories,
+    check_channel_path,
     safe_candidate,
 )
 
@@ -39,7 +39,7 @@ def _gaps(start, end, intervals):
     return result
 
 
-def inspect_scope(conn, site, scope):
+def inspect_scope(conn, site, scope, *, indexed=False, snapshot=None):
     """Return current segment work, coverage gaps, and source ambiguities."""
     start = scope["starts_at"].astimezone(UTC)
     end = scope["ends_at"].astimezone(UTC)
@@ -113,8 +113,7 @@ def inspect_scope(conn, site, scope):
                 row["external_key"],
                 os.getenv("ARCHIVE_ROOT", "/archive"),
             )
-            folders = channel_directories(root, settings.get("channel_paths", {}))
-            path.relative_to(folders[row["channel"]])
+            check_channel_path(root, path, row["channel"], settings)
             signature = path.stat()
             if (
                 row["file_bytes"] is None
@@ -232,8 +231,13 @@ def inspect_scope(conn, site, scope):
             conn.execute(
                 text(
                     f"""
-                    SELECT segment_id,stage,fingerprint,state,expires
-                    FROM archive_feature_work
+                    SELECT w.id,w.segment_id,w.stage,w.fingerprint,w.state,
+                           w.expires,w.attempt,
+                        ARRAY(SELECT d.prerequisite_work_id
+                              FROM archive_work_dependencies d
+                              WHERE d.site_id=w.site_id AND d.work_id=w.id)
+                            AS prerequisites
+                    FROM archive_feature_work w
                     WHERE site_id=:site AND segment_id=ANY(:segments)
                       AND ({" OR ".join(filters)})
                     """
@@ -246,6 +250,19 @@ def inspect_scope(conn, site, scope):
     work_by_key = {
         (row["segment_id"], row["stage"], row["fingerprint"]): row for row in work_rows
     }
+    if indexed:
+        return _indexed_coverage(
+            start,
+            end,
+            coverage,
+            segment_rows,
+            work_by_key,
+            features,
+            conflicts,
+            unavailable,
+            scope,
+            snapshot,
+        )
     counts = {"cached": 0, "shared": 0, "to_queue": 0}
     fresh_seconds = {stage: 0.0 for stage in features}
     for segment in segment_rows:
@@ -280,6 +297,97 @@ def inspect_scope(conn, site, scope):
         "segments": segment_rows,
         "work_counts": counts,
         "fresh_seconds": fresh_seconds,
+    }
+
+
+def _indexed_coverage(
+    start,
+    end,
+    registered,
+    segments,
+    jobs,
+    features,
+    conflicts,
+    unavailable,
+    scope,
+    snapshot,
+):
+    indexed = {row["camera_id"]: [] for row in registered}
+    gap_details = {camera: [] for camera in indexed}
+    selected = {}
+    ready = []
+    for segment in segments:
+        rows = [
+            jobs.get((segment["segment_id"], stage, key))
+            for stage, key in features.items()
+        ]
+        states = {row["state"] for row in rows if row}
+        tracking = jobs.get(
+            (segment["segment_id"], "tracking", features.get("tracking"))
+        )
+        members = {str(row["id"]): row["attempt"] for row in rows if row}
+        complete = (
+            len(members) == len(features)
+            and states == {"complete"}
+            and all(
+                row["stage"] == "tracking" or row["prerequisites"] == [tracking["id"]]
+                for row in rows
+            )
+        )
+        camera = str(segment["camera_id"])
+        low, high = segment["requested_start"], segment["requested_end"]
+        if complete and (
+            snapshot is None
+            or all(snapshot.get(key) == attempt for key, attempt in members.items())
+        ):
+            indexed[camera].append((low, high))
+            ready.append(segment)
+            selected.update(members)
+            continue
+        if snapshot is not None and not any(key in snapshot for key in members):
+            reason = "outside_review"
+        elif {"failed", "blocked"} & states:
+            reason = "failed"
+        elif {"partial", "evicted"} & states:
+            reason = "expired"
+        elif {"pending", "leased"} & states:
+            reason = "pending"
+        else:
+            reason = "unindexed" if snapshot is None else "index_changed"
+        gap_details[camera].append(
+            {"starts_at": low, "ends_at": high, "reason": reason}
+        )
+
+    coverage = []
+    for entry in registered:
+        camera = entry["camera_id"]
+        merged = _merge(indexed[camera])
+        seconds = sum((hi - lo).total_seconds() for lo, hi in merged)
+        coverage.append(
+            {
+                **entry,
+                "registered_seconds": entry["covered_seconds"],
+                "covered_seconds": seconds,
+                "missing_seconds": entry["requested_seconds"] - seconds,
+                "gaps": [
+                    {"starts_at": low, "ends_at": high}
+                    for low, high in _gaps(start, end, merged)
+                ],
+                "index_gaps": sorted(
+                    gap_details[camera]
+                    + [{**gap, "reason": "unavailable"} for gap in entry["gaps"]],
+                    key=lambda gap: gap["starts_at"],
+                ),
+            }
+        )
+    return {
+        "scope": scope,
+        "coverage": coverage,
+        "segments": ready,
+        "indexed_work": selected,
+        "source_conflicts": conflicts,
+        "unavailable_recordings": unavailable[:100],
+        "work_counts": {"cached": len(selected), "shared": 0, "to_queue": 0},
     }
 
 

@@ -2,7 +2,7 @@
 
 import json
 import os
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
@@ -23,6 +23,7 @@ from app.storage.discovery import (
     VIDEO_EXTENSIONS,
     DiscoveryError,
     channel_directories,
+    check_channel_path,
     configured_root,
     inspect_video,
     parse_filename_time,
@@ -30,6 +31,7 @@ from app.storage.discovery import (
     safe_candidate,
     scan_folder,
 )
+from app.storage.guided_archive import recording_time, scan_page
 
 router = APIRouter(
     prefix="/v2/sites/{site}/sources/{source}/discovery", tags=["Archive discovery"]
@@ -154,7 +156,9 @@ def prepare(settings, timezone):
     try:
         allowed_root = os.getenv("ARCHIVE_ROOT", "/archive")
         base = configured_root(root, allowed_root)
-        folders = channel_directories(base, paths)
+        folders = (
+            paths if settings.get("guided_setup") else channel_directories(base, paths)
+        )
     except DiscoveryError as error:
         raise HTTPException(422, str(error)) from error
     return root, paths, folders, allowed_root
@@ -166,16 +170,52 @@ def discover(site: UUID, source: UUID, body: Scan, db: SessionDep):
     settings, timezone = source_config(db, site, source)
     root, paths, _, allowed_root = prepare(settings, timezone)
     try:
-        result = scan_folder(
-            root,
-            paths,
-            timezone,
-            settings.get("filename_time_format"),
-            body.limit,
-            allowed_root,
-            body.after_channel,
-            body.after_path,
-        )
+        if settings.get("guided_setup"):
+            base = configured_root(root, allowed_root)
+            page, next_path, issues = scan_page(
+                base,
+                settings.get("filename_time_format", ""),
+                timezone,
+                body.after_path,
+                body.limit,
+            )
+            result = {
+                "candidate_count": len(page),
+                "truncated": next_path is not None,
+                "next_cursor": {"channel": "guided", "path": next_path}
+                if next_path
+                else None,
+                "candidates": [
+                    {
+                        "channel": item["folder"] or "(unmapped)",
+                        "relative_path": item["relative_path"],
+                        "bytes": item["observed_bytes"],
+                        "modified_ns": item["observed_modified_ns"],
+                        "starts_at": item["starts_at"],
+                        "time_issue": item["issue"],
+                    }
+                    for item in page
+                ],
+                "issues": [
+                    {
+                        "channel": "Archive",
+                        "file": item["path"],
+                        "reason": item["reason"],
+                    }
+                    for item in issues
+                ],
+            }
+        else:
+            result = scan_folder(
+                root,
+                paths,
+                timezone,
+                settings.get("filename_time_format"),
+                body.limit,
+                allowed_root,
+                body.after_channel,
+                body.after_path,
+            )
     except DiscoveryError as error:
         raise HTTPException(422, str(error)) from error
     mapped = set(
@@ -222,24 +262,33 @@ def discover(site: UUID, source: UUID, body: Scan, db: SessionDep):
 
 @router.post("/import")
 def import_candidate(site: UUID, source: UUID, body: ImportCandidate, db: SessionDep):
+    return register_candidate(site, source, body, db, commit=True)
+
+
+def register_candidate(site, source, body, db, *, commit=False):
     """Hash and probe one reviewed file, then register its confirmed interval."""
     settings, timezone = source_config(db, site, source)
     root, paths, folders, allowed_root = prepare(settings, timezone)
     if body.channel not in folders:
         raise HTTPException(422, "Channel has no configured archive folder")
     try:
-        _, path = safe_candidate(root, body.relative_path, allowed_root)
-        path.relative_to(folders[body.channel])
+        base, path = safe_candidate(root, body.relative_path, allowed_root)
+        check_channel_path(base, path, body.channel, settings)
         verify_observation(path, body)
         metadata = inspect_video(root, body.relative_path, allowed_root)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
-    except DiscoveryError as error:
+    except (DiscoveryError, OSError) as error:
         raise HTTPException(422, str(error)) from error
 
-    parsed, _ = parse_filename_time(
-        path.stem, settings.get("filename_time_format"), timezone
-    )
+    if settings.get("guided_setup"):
+        parsed, _ = recording_time(
+            path.relative_to(base), settings.get("filename_time_format", ""), timezone
+        )
+    else:
+        parsed, _ = parse_filename_time(
+            path.stem, settings.get("filename_time_format"), timezone
+        )
     start = body.starts_at or parsed
     if start is None:
         raise HTTPException(
@@ -264,6 +313,48 @@ def import_candidate(site: UUID, source: UUID, body: ImportCandidate, db: Sessio
     )
     if binding is None:
         raise HTTPException(422, "No channel assignment covers the recording interval")
+    if settings.get("guided_setup"):
+        if (metadata["bytes"], str(metadata["modified_ns"])) != (
+            body.observed_bytes,
+            body.observed_modified_ns,
+        ):
+            raise HTTPException(409, "Candidate changed after the scan; scan again")
+        if end > datetime.now(UTC):
+            raise HTTPException(
+                422, "Recording end is in the future. Check the recording time."
+            )
+        # Serialize imports for this camera before checking its current intervals.
+        camera = db.scalar(
+            text("""
+            SELECT c.id FROM archive_cameras c
+            JOIN archive_channel_bindings b ON b.site_id=c.site_id AND b.camera_id=c.id
+            WHERE b.site_id=:site AND b.id=:binding FOR UPDATE OF c
+        """),
+            {"site": site, "binding": binding},
+        )
+        conflict = db.scalar(
+            text("""
+            SELECT a.external_key FROM archive_recording_revisions r
+            JOIN archive_revision_status st
+                ON st.revision_id=r.id AND st.current_revision
+            JOIN archive_recordings a ON a.id=r.recording_id
+            JOIN archive_channel_bindings b ON b.id=r.binding_id
+            WHERE r.site_id=:site AND b.camera_id=:camera AND st.available
+              AND r.starts_at<:end AND r.ends_at>:start
+              AND (a.source_id<>:source OR a.external_key<>:path)
+            LIMIT 1
+        """),
+            {
+                "site": site,
+                "camera": camera,
+                "start": start,
+                "end": end,
+                "source": source,
+                "path": body.relative_path,
+            },
+        )
+        if conflict:
+            raise HTTPException(409, f"Recording overlaps {conflict} on this camera.")
 
     clock_revision = (
         body.clock_revision
@@ -338,7 +429,6 @@ def import_candidate(site: UUID, source: UUID, body: ImportCandidate, db: Sessio
             params,
         )
         if revision is None:
-            db.rollback()
             raise HTTPException(409, "Stale recording revision or changed metadata")
     else:
         activate_revision(db, site, revision)
@@ -362,7 +452,8 @@ def import_candidate(site: UUID, source: UUID, body: ImportCandidate, db: Sessio
             "revision": revision,
         },
     )
-    db.commit()
+    if commit:
+        db.commit()
     return {
         "recording_id": recording,
         "revision_id": revision,
@@ -459,8 +550,8 @@ def preview_candidate(site: UUID, source: UUID, body: Candidate, db: SessionDep)
     if body.channel not in folders:
         raise HTTPException(422, "Channel has no configured archive folder")
     try:
-        _, path = safe_candidate(root, body.relative_path, allowed_root)
-        path.relative_to(folders[body.channel])
+        base, path = safe_candidate(root, body.relative_path, allowed_root)
+        check_channel_path(base, path, body.channel, settings)
         verify_observation(path, body)
         return preview_video(root, body.relative_path, allowed_root)
     except ValueError as error:

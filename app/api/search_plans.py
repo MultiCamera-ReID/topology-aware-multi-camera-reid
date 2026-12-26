@@ -4,8 +4,9 @@ import hashlib
 import json
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import yaml
 from fastapi import APIRouter, HTTPException
@@ -14,14 +15,15 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    NaiveDatetime,
     StringConstraints,
     model_validator,
 )
 from sqlalchemy import text
 
-from app.api.on_demand import PlanRequest, make_plan
+from app.api.on_demand import PlanRequest, make_indexed_plan
 from app.api.runs import SessionDep
-from app.search.prompts import interpret
+from app.search.prompts import _local_time, interpret
 from app.search.refinement import merge_followup
 from app.storage.database import get_settings
 from app.storage.scheduler import inspect_scope
@@ -32,9 +34,55 @@ Prompt = Annotated[
 ]
 
 
+class LocalWindow(BaseModel):
+    start: NaiveDatetime
+    end: NaiveDatetime
+    timezone: str
+
+
+class Area(BaseModel):
+    mode: Literal["all", "exact", "nearby"]
+    ids: list[UUID]
+
+
 class PromptRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     prompt: Prompt
+    window: LocalWindow | None = None
+    area: Area | None = None
+    overrides: list[Literal["time", "location"]] = []
+
+
+def _filters(body, timezone, locations, previous=None):
+    window = None
+    if body.window:
+        if body.window.timezone != timezone:
+            raise HTTPException(422, "Site time zone changed. Reload the site.")
+        points = []
+        for value in (body.window.start, body.window.end):
+            local, error = _local_time(value.date(), value.time(), ZoneInfo(timezone))
+            if error:
+                raise HTTPException(422, error)
+            points.append(local.astimezone(ZoneInfo("UTC")))
+        if points[0] >= points[1]:
+            raise HTTPException(422, "Choose an end after the start.")
+        window = tuple(points)
+    area = body.area.model_dump(mode="json") if body.area else None
+    if area:
+        ids = set(area["ids"])
+        if (
+            bool(ids) == (area["mode"] == "all")
+            or len(ids) != len(area["ids"])
+            or not ids.issubset({str(row["id"]) for row in locations})
+        ):
+            raise HTTPException(422, "Choose site areas or all cameras.")
+    inherited = None
+    if previous and previous.get("time_range"):
+        inherited = tuple(
+            datetime.fromisoformat(previous["time_range"][key])
+            for key in ("starts_at", "ends_at")
+        )
+    return dict(window=window, area=area, overrides=body.overrides, inherited=inherited)
 
 
 class ScopeEdit(BaseModel):
@@ -199,6 +247,7 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
         locations,
         cameras,
         (topology["edges"] if topology else []),
+        **_filters(body, timezone, locations),
     )
     parsed["topology_revision"] = topology["revision"] if topology else 0
     if parsed["status"] != "ready":
@@ -333,7 +382,7 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
         ends_at=end,
         features=features,
     )
-    preview = make_plan(site, request, db)
+    preview = make_indexed_plan(site, request, db)
     conversation = [
         {"role": "user", "prompt": body.prompt},
         {"role": "assistant", "prompt": "Review the proposed scope and coverage."},
@@ -372,16 +421,18 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
         "interpretation": parsed,
         "conversation": conversation,
         "processing": {**preview, "plan_id": preview["id"]},
-        "execution_available": True,
-        "message": (
-            "Review the scope, then start archive search. Processing runs locally "
-            "against the selected archive files."
-        ),
+        "execution_available": preview["can_submit"],
+        "message": "Search uses the reviewed indexed intervals. "
+        "Set indexing schedules in Setup.",
     }
 
 
+class FollowUpRequest(PromptRequest):
+    preserve_cameras: bool = False
+
+
 @router.post("/{plan}/follow-up")
-def refine_prompt(site: UUID, plan: UUID, body: PromptRequest, db: SessionDep):
+def refine_prompt(site: UUID, plan: UUID, body: FollowUpRequest, db: SessionDep):
     previous_row = (
         db.execute(
             text(
@@ -407,10 +458,17 @@ def refine_prompt(site: UUID, plan: UUID, body: PromptRequest, db: SessionDep):
         locations,
         cameras,
         (topology["edges"] if topology else []),
+        **_filters(body, timezone, locations, previous_row["interpretation"]),
     )
     interpretation = merge_followup(
         dict(previous_row["interpretation"] or {}), parsed, body.prompt
     )
+    previous = previous_row["interpretation"] or {}
+    if (
+        body.preserve_cameras
+        and previous.get("camera_scope", {}).get("basis") == "user_reviewed"
+    ):
+        interpretation["camera_scope"] = previous["camera_scope"]
     interpretation["topology_revision"] = topology["revision"] if topology else 0
     if interpretation["status"] != "ready":
         details = interpretation.get("clarifications", []) + interpretation.get(
@@ -481,7 +539,7 @@ def refine_prompt(site: UUID, plan: UUID, body: PromptRequest, db: SessionDep):
         ends_at=ends_at,
         features=_features(),
     )
-    preview = make_plan(site, request, db)
+    preview = make_indexed_plan(site, request, db)
     conversation.append(
         {
             "role": "assistant",
@@ -521,7 +579,7 @@ def refine_prompt(site: UUID, plan: UUID, body: PromptRequest, db: SessionDep):
         "interpretation": interpretation,
         "conversation": conversation,
         "processing": {**preview, "plan_id": preview["id"]},
-        "execution_available": True,
+        "execution_available": preview["can_submit"],
         "message": "The follow-up created a new review plan. Confirm its scope "
         "before starting it.",
     }
@@ -585,7 +643,7 @@ def revise_scope(site: UUID, plan: UUID, body: ScopeEdit, db: SessionDep):
         ends_at=body.ends_at,
         features=_features(),
     )
-    preview = make_plan(site, request, db)
+    preview = make_indexed_plan(site, request, db)
     db.execute(
         text(
             "UPDATE archive_processing_plans SET original_prompt=:prompt, "
@@ -619,5 +677,5 @@ def revise_scope(site: UUID, plan: UUID, body: ScopeEdit, db: SessionDep):
         "conversation": original["prompt_turns"]
         or [{"role": "user", "prompt": original["original_prompt"]}],
         "processing": {"plan_id": preview["id"], **preview},
-        "execution_available": True,
+        "execution_available": preview["can_submit"],
     }

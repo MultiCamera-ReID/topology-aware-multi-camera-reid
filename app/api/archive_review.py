@@ -1,24 +1,27 @@
 """Browse registered archive intervals and render bounded browser media."""
 
 import io
+import json
 import os
+import re
 from datetime import date, datetime, timedelta
 from fractions import Fraction
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse
 from sqlalchemy import text
 
 from app.api.registry import require_site
 from app.api.runs import SessionDep
 from app.api.search_plans import _features
-from app.storage.discovery import channel_directories, safe_candidate
+from app.storage.discovery import check_channel_path, safe_candidate
 
 router = APIRouter(prefix="/v2/sites/{site}", tags=["Archive review"])
 
 SOURCE = """
-SELECT r.id,r.starts_at,r.ends_at,b.camera_id,b.channel,s.settings,s.adapter,
+SELECT r.id,r.starts_at,r.ends_at,r.raw_time,b.camera_id,b.channel,s.settings,s.adapter,
        a.external_key,f.file_bytes,f.modified_ns,r.fingerprint,f.fingerprint AS digest,
        st.available
 FROM archive_recording_revisions r
@@ -39,11 +42,7 @@ def source_path(row):
         base, path = safe_candidate(
             settings["root"], row["external_key"], os.getenv("ARCHIVE_ROOT", "/archive")
         )
-        channel = row["channel"]
-        folder = channel_directories(
-            base, {channel: settings["channel_paths"][channel]}
-        )
-        path.relative_to(folder[channel])
+        check_channel_path(base, path, row["channel"], settings)
         stat = path.stat()
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise HTTPException(
@@ -56,6 +55,18 @@ def source_path(row):
     ):
         raise HTTPException(409, "Recording changed or unverified. Scan it again.")
     return path
+
+
+def browser_ready(path, raw_time):
+    try:
+        metadata = json.loads(raw_time or "{}")
+    except (ValueError, TypeError):
+        return False
+    return (
+        path.suffix.lower() in {".mp4", ".m4v"}
+        and isinstance(metadata, dict)
+        and metadata.get("codec") == "h264"
+    )
 
 
 @router.get("/archive")
@@ -100,8 +111,10 @@ def archive_day(site: UUID, db: SessionDep, day: date | None = None):
     recordings = {}
     for row in sources:
         issue = None
+        native = False
         try:
-            source_path(row)
+            path = source_path(row)
+            native = browser_ready(path, row["raw_time"])
         except HTTPException as exc:
             issue = exc.detail
         recordings[row["id"]] = dict(
@@ -110,6 +123,7 @@ def archive_day(site: UUID, db: SessionDep, day: date | None = None):
             start=row["starts_at"],
             end=row["ends_at"],
             issue=issue,
+            native=native,
             segments=[],
         )
     if recordings:
@@ -158,7 +172,7 @@ def history(site: UUID, db: SessionDep, offset: int = Query(0, ge=0)):
     )
 
 
-def render(path, offset, length, poster):
+def render(path, offset, length, poster, max_width=960):
     """Seek from a keyframe and omit all preroll and audio."""
     import av
 
@@ -169,13 +183,16 @@ def render(path, offset, length, poster):
         if offset:
             src.seek(origin + int(offset / video.time_base), stream=video)
         rate = min(30, max(1, round(video.average_rate or 10)))
-        width = min(960, video.width) // 2 * 2
+        width = min(max_width, video.width) // 2 * 2
         height = min(1080, round(width * video.height / video.width)) // 2 * 2
         with av.open(data, "w", format="mp4") as out:
             stream = out.add_stream("libx264", rate=rate)
             stream.width, stream.height = width, height
             stream.pix_fmt = "yuv420p"
             stream.options = {"preset": "veryfast", "crf": "23"}
+            if max_width == 480:
+                stream.options = {"preset": "ultrafast", "crf": "25"}
+                stream.codec_context.thread_count = 1
             last = -1
             for index, frame in enumerate(src.decode(video)):
                 if index >= 12000:
@@ -197,6 +214,7 @@ def render(path, offset, length, poster):
                 if tick <= last:
                     continue
                 frame = frame.reformat(width, height, format="yuv420p")
+                frame.pict_type = av.video.frame.PictureType.NONE
                 frame.pts, frame.time_base = tick, Fraction(1, rate)
                 out.mux(stream.encode(frame))
                 last = tick
@@ -204,6 +222,42 @@ def render(path, offset, length, poster):
                 raise HTTPException(422, "No decodable frames in this interval")
             out.mux(stream.encode())
     return data.getvalue()
+
+
+def current_recording(site, revision, db):
+    row = (
+        db.execute(
+            text(SOURCE + " AND r.id=:revision"), dict(site=site, revision=revision)
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if not row:
+        raise HTTPException(404, "Recording no longer current. Refresh the archive.")
+    return row
+
+
+@router.get("/archive/{revision}/stream")
+def stream_recording(site: UUID, revision: UUID, request: Request, db: SessionDep):
+    """Serve registered browser-ready MP4s with byte ranges for native seeking."""
+    row = current_recording(site, revision, db)
+    path = source_path(row)
+    if not browser_ready(path, row["raw_time"]):
+        raise HTTPException(415, "This recording requires a converted preview.")
+    db.close()
+    # Release scarce HTTP/1.1 connections between reads on multi-camera walls.
+    requested = request.headers.get("range", "")
+    match = re.fullmatch(r"bytes=(\d{1,19})-", requested)
+    if match:
+        start = int(match[1])
+        end = start + 2 * 1024 * 1024 - 1
+        request.scope["headers"] = [
+            (key, f"bytes={start}-{end}".encode() if key == b"range" else value)
+            for key, value in request.scope["headers"]
+        ]
+    return FileResponse(
+        path, media_type="video/mp4", headers={"Cache-Control": "private, no-store"}
+    )
 
 
 @router.get("/archive/{revision}/playback")
@@ -214,25 +268,18 @@ def playback(
     offset: float = Query(0, ge=0, le=31536000),
     seconds: float = Query(15, gt=0, le=30),
     poster: bool = False,
+    preview: bool = False,
 ):
     import av
 
-    row = (
-        db.execute(
-            text(SOURCE + " AND r.id=:revision"), dict(site=site, revision=revision)
-        )
-        .mappings()
-        .one_or_none()
-    )
-    if not row:
-        raise HTTPException(404, "Recording no longer current. Refresh the archive.")
+    row = current_recording(site, revision, db)
     path = source_path(row)
     length = min(seconds, (row["ends_at"] - row["starts_at"]).total_seconds() - offset)
     if length <= 0:
         raise HTTPException(416, "Outside recording interval")
     db.close()
     try:
-        payload = render(path, offset, length, poster)
+        payload = render(path, offset, length, poster, 480 if preview else 960)
     except (av.FFmpegError, OSError, ValueError, IndexError, ZeroDivisionError) as exc:
         raise HTTPException(422, "Cannot decode this recording interval") from exc
     source_path(row)

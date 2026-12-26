@@ -20,7 +20,12 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
     )
     lower = prompt.lower()
 
-    if not updated_locations:
+    if updated.get("area") or any(
+        item.get("relation") == "near" for item in included_locations
+    ):
+        camera_ids = set(updated["camera_scope"]["included_camera_ids"])
+    elif not updated_locations:
+        result["area"] = previous.get("area")
         camera_ids = prior_camera_ids
         excluded_ids = set()
         result["location"] = previous.get("location", [])

@@ -13,6 +13,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Registry } from "./registry";
+import { CameraWall, type Place } from "./camera-wall";
 import { SearchPlan } from "./search-plan";
 import "./archive.css";
 
@@ -29,12 +30,13 @@ type Clip = {
   start: string;
   end: string;
   issue: string | null;
+  native: boolean;
   segments: Segment[];
 };
 type Day = { day: string; start: string; end: string; recordings: Clip[] };
 type Info = {
   cameras: (Entry & { location_id: string | null })[];
-  locations: Entry[];
+  locations: Place[];
   sources: { id: string; adapter: string }[];
 };
 const query = new URLSearchParams(location.search);
@@ -113,7 +115,7 @@ export function Archive() {
           <div className="arc">
             <aside>
               <a className="arcLogo" href={href("/")}>
-                <Aperture /> SCOUT
+                <Aperture /> PersonReId
               </a>
               <nav>
                 {links.map(([path, title, Icon]) => (
@@ -127,9 +129,6 @@ export function Archive() {
                   </a>
                 ))}
               </nav>
-              <a className="legacy" href="/legacy">
-                Legacy recordings ↗
-              </a>
             </aside>
             <div className="desk">
               <div className="bar">
@@ -175,7 +174,7 @@ export function Archive() {
                     <MapView site={site} />
                   ) : (
                     <Load<Info> url={base(site)}>
-                      {(info) => <Cameras info={info} site={current} />}
+                      {(info) => <Cameras key={current.id} info={info} site={current} />}
                     </Load>
                   )}
                 </section>
@@ -221,7 +220,8 @@ export function Watch({
   const [offset, set] = useState(0);
   const [error, fail] = useState(false);
   const [open, show] = useState(false);
-  const point = Math.max(0, (millis(at) - millis(start)) / 1000);
+  const [eventTime, setEventTime] = useState(at);
+  const point = Math.max(0, (millis(open ? eventTime : at) - millis(start)) / 1000);
   const duration = (millis(end) - millis(start)) / 1000;
   const [jump, move] = useState(0);
   const seek = (n: number) => {
@@ -234,6 +234,7 @@ export function Watch({
       <button
         className="watch"
         onClick={() => {
+          setEventTime(at);
           seek(point - 5);
           show(true);
           ref.current?.showModal();
@@ -244,7 +245,7 @@ export function Watch({
       <dialog ref={ref} onClose={() => show(false)} className="viewer">
         <div className="line">
           <strong>
-            {label} · {clock(at, zone)} · {zone}
+            {label} · {clock(eventTime, zone)} · {zone}
           </strong>
           <button
             aria-label="Close playback"
@@ -297,14 +298,18 @@ function Cameras({ site, info }: { site: Site; info: Info }) {
   const [filter, search] = useState("");
   const [expanded, expand] = useState<string[]>([]);
   const [minute, choose] = useState("");
+  const [locations, setLocations] = useState(info.locations);
+  const [assignments, setAssignments] = useState<Record<string, string | null>>({});
   const toggle = (id: string) =>
     expand((old) =>
       old.includes(id) ? old.filter((x) => x !== id) : [...old, id],
     );
   const coverage = route === "/coverage";
   const cameras = info.cameras.filter((c) =>
-    c.name.toLowerCase().includes(filter.toLowerCase()),
-  );
+    c.name.toLowerCase().includes(filter.trim().toLowerCase()),
+  ).map(camera => ({
+    ...camera, location_id: camera.id in assignments ? assignments[camera.id] : camera.location_id,
+  }));
   return (
     <>
       <div className="line">
@@ -352,8 +357,8 @@ function Cameras({ site, info }: { site: Site; info: Info }) {
                 />
                 <input
                   type="time"
-                  aria-label="Filter by minute"
-                  title="Show recordings overlapping this minute"
+                  aria-label={coverage ? "Filter by minute" : "Start playback at minute"}
+                  title={coverage ? "Show recordings overlapping this minute" : "Start the shared clock at this minute"}
                   value={minute}
                   onChange={(e) => choose(e.target.value)}
                 />
@@ -366,7 +371,7 @@ function Cameras({ site, info }: { site: Site; info: Info }) {
                   Latest
                 </button>
                 <span>
-                  {available.size} of {info.cameras.length} cameras with footage
+                  {available.size} of {info.cameras.length} cameras with footage{minute && !coverage ? " in this minute" : ""}
                 </span>
                 <input
                   type="search"
@@ -376,7 +381,7 @@ function Cameras({ site, info }: { site: Site; info: Info }) {
                   onChange={(e) => search(e.target.value)}
                 />
               </div>
-              {!clips.length && (
+              {!clips.length && (coverage || !data.recordings.length) && (
                 <p className="notice">
                   No recordings catalogued for this selection.{" "}
                   <a href={"/registry?site=" + site.id}>
@@ -424,13 +429,9 @@ function Cameras({ site, info }: { site: Site; info: Info }) {
                   Grey areas have no catalogued footage.
                 </p>
               )}
-              <div className={coverage ? "timeline" : "walls"}>
+              {coverage ? <div className="timeline">
                 {cameras.map((c) => {
                   const list = clips.filter((x) => x.camera === c.id);
-                  const first = list.find((x) => !x.issue);
-                  const place = info.locations.find(
-                    (l) => l.id === c.location_id,
-                  )?.name;
                   const intervals = expanded.includes(c.id)
                     ? list.map((x) => (
                         <div key={x.id} className="interval">
@@ -464,8 +465,7 @@ function Cameras({ site, info }: { site: Site; info: Info }) {
                         </div>
                       ))
                     : [];
-                  if (coverage)
-                    return (
+                  return (
                       <details
                         key={c.id}
                         className="panel"
@@ -513,62 +513,39 @@ function Cameras({ site, info }: { site: Site; info: Info }) {
                           : "No footage for this day"}
                       </details>
                     );
-                  return (
-                    <article key={c.id} className="cameraTile">
-                      <div className="still">
-                        {first ? (
-                          <img
-                            loading="lazy"
-                            src={media(site.id, first.id) + "?poster=true"}
-                            alt={c.name + " recording preview"}
-                            onError={(e) => {
-                              e.currentTarget.alt = "Preview unavailable";
-                            }}
-                          />
-                        ) : (
-                          <span>{list[0]?.issue || "No recording"}</span>
-                        )}
-                        {first && (
-                          <time>{clock(first.start, site.timezone)}</time>
-                        )}
-                      </div>
-                      <div className="tileInfo">
-                        <div className="line">
-                          <strong>{c.name}</strong>
-                          {first && (
-                            <Watch
-                              site={site.id}
-                              id={first.id}
-                              start={first.start}
-                              end={first.end}
-                              at={first.start}
-                              label={c.name}
-                              zone={site.timezone}
-                            />
-                          )}
-                        </div>
-                        <span>{place || "Location unassigned"}</span>
-                        {list.length > 0 && (
-                          <details
-                            onToggle={(e) => {
-                              if (
-                                e.currentTarget.open !== expanded.includes(c.id)
-                              )
-                                toggle(c.id);
-                            }}
-                          >
-                            <summary>
-                              {list.length} recording
-                              {list.length === 1 ? "" : "s"} · View intervals
-                            </summary>
-                            {intervals}
-                          </details>
-                        )}
-                      </div>
-                    </article>
-                  );
                 })}
-              </div>
+              </div> : <CameraWall key={data.day + ":" + minute}
+                site={site.id} zone={site.timezone} day={data} minute={minute}
+                cameras={cameras} locations={locations}
+                saveLocation={(camera, place, assignment) => {
+                  if (place) setLocations(old => old.some(item => item.id === place.id)
+                    ? old.map(item => item.id === place.id ? place : item)
+                    : [...old, place]);
+                  if (assignment !== undefined) setAssignments(old => ({ ...old, [camera]: assignment }));
+                }}
+                details={(camera, time) => {
+                  const list = data.recordings.filter(item => item.camera === camera.id);
+                  const current = list.find(item => !item.issue && millis(item.start) <= time && time < millis(item.end));
+                  const sample = current || list.find(item => !item.issue);
+                  return <>
+                    {sample && <Watch site={site.id} id={sample.id} start={sample.start}
+                      end={sample.end} at={current ? new Date(time).toISOString() : sample.start}
+                      label={camera.name} zone={site.timezone}/>}
+                    {list.length > 0 && <details>
+                      <summary>{list.length} {list.length === 1 ? "recording" : "recordings"} · View intervals</summary>
+                      {list.map(item => <div className="interval" key={item.id}>
+                        <b>{clock(item.start, site.timezone)} – {clock(item.end, site.timezone)}</b>
+                        {item.issue ? <p>{item.issue}</p> : <Watch site={site.id} id={item.id}
+                          start={item.start} end={item.end} at={item.start} label={camera.name} zone={site.timezone}/>}
+                        {item.segments.map(segment => <p key={segment.starts_at}>
+                          {clock(segment.starts_at, site.timezone)} – {clock(segment.ends_at, site.timezone)}
+                          {" · "}{state(segment)}
+                        </p>)}
+                      </div>)}
+                    </details>}
+                  </>;
+                }}/>
+              }
             </>
           );
         }}

@@ -16,7 +16,6 @@
 .arc .arcLogo {
   font-size: 21px;
   color: white;
-  letter-spacing: 3px;
   font-weight: 800;
   justify-content: flex-start;
   padding-left: 12px;
@@ -30,8 +29,7 @@
   display: grid;
   gap: 6px;
 }
-.arc nav a,
-.arc .legacy {
+.arc nav a {
   justify-content: flex-start;
   color: #bdd2d6;
   gap: 13px;
@@ -41,10 +39,6 @@
 .arc nav [aria-current] {
   color: #fff;
   background: #22505a;
-}
-.arc .legacy {
-  margin-top: auto;
-  font-size: 12px;
 }
 .arc .bar,
 .arc .line {
@@ -155,11 +149,78 @@
   color: white;
   padding: 14px;
 }
-.arc .still img {
+.arc .still img,
+.arc .still video {
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
+.arc .wallPanel {
+  background: white;
+  border: 1px solid #d8e3e4;
+  border-radius: 12px;
+  margin: 14px 0 18px;
+  padding: 14px;
+}
+.wallControls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.wallControls button:not(.action, .watch),
+.previewMessage button {
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid #d8e3e4;
+  color: #19383e;
+  background: white;
+}
+.wallControls label, .wallSeek, .cameraLocation label { font-size: 13px; }
+.wallControls select, .cameraLocation select, .cameraLocation input {
+  padding: 6px;
+  border: 1px solid #d8e3e4;
+  border-radius: 6px;
+  background: white;
+  max-width: 100%;
+}
+.wallClock { font-size: 19px; font-variant-numeric: tabular-nums; font-weight: 650; }
+.wallSeek { display: grid; gap: 6px; margin-top: 12px; }
+.wallSeek input { width: 100%; accent-color: #087468; }
+.arc .wallFocus,
+.arc .wallSingle { grid-template-columns: minmax(0, 1fr); }
+.arc .wallFocus .cameraTile, .arc .wallSingle .cameraTile { max-width: 1200px; width: 100%; }
+.arc .still video { position: absolute; inset: 0; }
+.arc .still .previewStatus { padding: 4px 8px; font-size: 12px; }
+.arc .wallControls button:disabled { opacity: .55; cursor: default; }
+.arc .wallControls button[hidden] { display: none; }
+.arc .wallControls label:first-of-type { margin-left: auto; }
+.arc .wallControls .action { min-width: 108px; justify-content: center; }
+.arc .wallControls button { cursor: pointer; }
+.arc .tileInfo strong { overflow-wrap: anywhere; }
+.arc .walls { gap: 12px; }
+.arc .cameraTile .tileInfo { padding: 12px 14px; }
+.arc .cameraTile .watch { display: inline-flex; gap: 6px; align-items: center; }
+.arc .cameraTile summary { margin-bottom: 0; }
+.arc .previewStatus {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  background: #071b22cf;
+  border-radius: 5px;
+  padding: 4px 8px;
+}
+.previewMessage { display: grid; justify-items: center; gap: 6px; }
+.arc .locationAction {
+  display: block;
+  margin: 8px 0;
+  color: #13665e;
+  text-decoration: underline;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.cameraLocation { display: grid; gap: 8px; margin: 9px 0; }
+.cameraLocation label { display: grid; gap: 4px; }
 .arc .still time {
   position: absolute;
   bottom: 10px;
@@ -279,11 +340,6 @@
   .arc nav a {
     white-space: nowrap;
     padding: 10px;
-  }
-  .arc .legacy {
-    position: absolute;
-    top: 4px;
-    right: 6px;
   }
   .arc .filters input[type="search"] {
     margin-left: 0;

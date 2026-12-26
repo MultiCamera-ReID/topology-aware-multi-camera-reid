@@ -1,5 +1,10 @@
 # Topology-Aware Multi-Camera Person Re-Identification
 
+## Current product review and revision
+
+- [Current Product Review](CURRENT_PRODUCT_REVIEW.md)
+- [Project V2 product revision log](EDIT.md)
+
 A final-year research and engineering project focused on building a practical multi-camera person Re-Identification system for campus surveillance settings.
 
 The goal is to detect and track people across multiple camera views, generate appearance embeddings, and link observations belonging to the same person across different cameras using a centralized cross-camera Re-ID framework.

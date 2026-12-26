@@ -9,7 +9,14 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -46,6 +53,18 @@ class Location(Name):
 
 class Camera(Name):
     location_id: UUID | None = None
+
+
+class CameraLocation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    location_id: UUID | None = None
+    new_location_name: Label | None = None
+
+    @model_validator(mode="after")
+    def one_location(self):
+        if self.location_id and self.new_location_name:
+            raise ValueError("Choose an existing location or create a new one")
+        return self
 
 
 class Binding(BaseModel):
@@ -200,13 +219,17 @@ def create_site(body: Site, db: SessionDep):
     except (ValueError, ZoneInfoNotFoundError) as error:
         raise HTTPException(422, "Choose an IANA time zone") from error
     try:
-        row = db.execute(
-            text(
-                "INSERT INTO archive_sites(name,timezone) "
-                "VALUES (:name,:timezone) RETURNING *"
-            ),
-            body.model_dump(),
-        ).mappings().one()
+        row = (
+            db.execute(
+                text(
+                    "INSERT INTO archive_sites(name,timezone) "
+                    "VALUES (:name,:timezone) RETURNING *"
+                ),
+                body.model_dump(),
+            )
+            .mappings()
+            .one()
+        )
         db.execute(
             text("INSERT INTO archive_cache_policies(site_id) VALUES (:site)"),
             {"site": row["id"]},
@@ -281,6 +304,58 @@ def edit_camera(site: UUID, camera: UUID, body: Camera, db: SessionDep):
         WHERE site_id=:site AND id=:camera RETURNING *""",
         dict(site=site, camera=camera, **body.model_dump()),
     )
+
+
+@router.put("/{site}/cameras/{camera}/location")
+def assign_camera_location(
+    site: UUID, camera: UUID, body: CameraLocation, db: SessionDep
+):
+    require_site(db, site, lock=True)
+    params = {"site": site, "camera": camera}
+    if (
+        db.scalar(
+            text("SELECT id FROM archive_cameras WHERE site_id=:site AND id=:camera"),
+            params,
+        )
+        is None
+    ):
+        raise HTTPException(404, "Unknown camera")
+
+    location = None
+    if body.new_location_name:
+        location = (
+            db.execute(
+                text("""
+            INSERT INTO archive_locations(site_id,name) VALUES(:site,:name)
+            RETURNING id,name,parent_id
+        """),
+                {**params, "name": body.new_location_name},
+            )
+            .mappings()
+            .one()
+        )
+    elif body.location_id:
+        location = (
+            db.execute(
+                text("""
+            SELECT id,name,parent_id FROM archive_locations
+            WHERE site_id=:site AND id=:id
+        """),
+                {**params, "id": body.location_id},
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if location is None:
+            raise HTTPException(422, "Choose a location from this site")
+
+    updated = save(
+        db,
+        """UPDATE archive_cameras SET location_id=:location
+        WHERE site_id=:site AND id=:camera RETURNING location_id""",
+        {**params, "location": location["id"] if location else None},
+    )
+    return {**updated, "location": dict(location) if location else None}
 
 
 @router.put("/{site}/sources/{source}")

@@ -1,6 +1,6 @@
 """Execute confirmed archive searches and retrieve ranked person evidence."""
 
-from pathlib import Path
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -10,14 +10,16 @@ from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 
 from app.api.images import infer
-from app.api.on_demand import get_request, submit_plan
+from app.api.on_demand import _existing_request, get_request, inspect_index_snapshot
+from app.api.registry import require_site
 from app.api.runs import SessionDep
+from app.api.search_plans import _features
 from app.association.archive import associate_results
+from app.core.archive_media import media_path
 from app.reid.registry import archive_identity
 from app.reid.semantic import MODEL
 
 router = APIRouter(prefix="/v2/sites/{site}", tags=["Archive search"])
-MEDIA_ROOT = Path("artifacts/v2_media").resolve()
 
 
 @router.post("/search-plans/{plan}/submit", status_code=202)
@@ -29,14 +31,73 @@ def submit_search(
         str, Header(alias="Idempotency-Key", pattern=r"^[a-zA-Z0-9_-]{1,100}$")
     ],
 ):
-    row = db.execute(
-        text("""SELECT id FROM archive_processing_plans
-        WHERE site_id=:site AND id=:plan AND original_prompt IS NOT NULL"""),
-        {"site": site, "plan": plan},
-    ).scalar_one_or_none()
+    params = {"site": site, "plan": plan, "key": idempotency_key}
+    row = (
+        db.execute(
+            text("""SELECT scope,expires_at FROM archive_processing_plans
+        WHERE site_id=:site AND id=:plan AND original_prompt IS NOT NULL
+        FOR UPDATE"""),
+            params,
+        )
+        .mappings()
+        .one_or_none()
+    )
     if row is None:
         raise HTTPException(404, "Unknown prompt search plan")
-    return submit_plan(site, plan, db, idempotency_key)
+    existing = _existing_request(db, site, idempotency_key)
+    if existing:
+        if existing["plan_id"] != plan:
+            raise HTTPException(409, "Idempotency key belongs to a different plan")
+        return get_request(site, existing["id"], db)
+    if row["expires_at"] <= datetime.now(UTC):
+        raise HTTPException(410, "Search review expired. Update the proposal.")
+    snapshot = row["scope"].get("indexed_work")
+    if snapshot is None or row["scope"]["features"] != _features():
+        raise HTTPException(409, "Search configuration changed. Update the proposal.")
+    if not snapshot:
+        raise HTTPException(409, "No indexed footage in the reviewed scope.")
+
+    # Serialize the short snapshot attachment with this site's cleanup.
+    require_site(db, site, lock=True)
+    ids = [UUID(key) for key in snapshot]
+    db.execute(
+        text("""SELECT id FROM archive_feature_work
+                WHERE site_id=:site AND id=ANY(:ids) ORDER BY id FOR UPDATE"""),
+        {"site": site, "ids": ids},
+    ).all()
+    inspection = inspect_index_snapshot(db, site, row["scope"])
+    if snapshot != inspection["indexed_work"] or inspection["source_conflicts"]:
+        raise HTTPException(409, "Indexed coverage changed. Update the proposal.")
+    state = (
+        "partial"
+        if any(gap["missing_seconds"] for gap in inspection["coverage"])
+        else "completed"
+    )
+    request_id = db.scalar(
+        text("""INSERT INTO archive_processing_requests(
+                    site_id,plan_id,idempotency_key,state,finished_at)
+                VALUES (:site,:plan,:key,:state,clock_timestamp())
+                ON CONFLICT (site_id,idempotency_key) DO NOTHING RETURNING id"""),
+        {**params, "state": state},
+    )
+    if request_id is None:
+        existing = _existing_request(db, site, idempotency_key)
+        if existing and existing["plan_id"] == plan:
+            return get_request(site, existing["id"], db)
+        raise HTTPException(409, "Idempotency key belongs to a different plan")
+    db.execute(
+        text("""INSERT INTO archive_request_work(site_id,request_id,work_id,active)
+                SELECT :site,:request,id,false FROM archive_feature_work
+                WHERE site_id=:site AND id=ANY(:ids)"""),
+        {"site": site, "request": request_id, "ids": ids},
+    )
+    db.execute(
+        text("""UPDATE archive_feature_work SET last_accessed=clock_timestamp()
+                WHERE site_id=:site AND id=ANY(:ids)"""),
+        {"site": site, "ids": ids},
+    )
+    db.commit()
+    return get_request(site, request_id, db)
 
 
 def query_description(interpretation):
@@ -50,12 +111,15 @@ def query_description(interpretation):
 @router.get("/search-requests/{request}/results")
 async def search_results(site: UUID, request: UUID, db: SessionDep):
     status = await run_in_threadpool(get_request, site, request, db)
+    if status["index_changed"]:
+        raise HTTPException(409, "Indexed evidence changed. Review the search again.")
     db.execute(
         text("""
         UPDATE archive_feature_work w SET last_accessed=clock_timestamp()
         FROM archive_request_work rw
         WHERE rw.site_id=:site AND rw.request_id=:request AND rw.work_id=w.id
           AND w.site_id=:site
+          AND w.last_accessed < clock_timestamp() - interval '5 minutes'
     """),
         {"site": site, "request": request},
     )
@@ -83,6 +147,8 @@ async def search_results(site: UUID, request: UUID, db: SessionDep):
     )
     if plan is None or not plan["original_prompt"]:
         raise HTTPException(404, "Unknown archive search request")
+    if status["indexed_only"] and plan["scope"]["features"] != _features():
+        raise HTTPException(409, "Search configuration changed. Review a new search.")
     description = query_description(plan["interpretation"])
     sort = plan["interpretation"].get("sort", "relevance")
     if sort not in {"relevance", "earliest", "latest"}:
@@ -95,6 +161,12 @@ async def search_results(site: UUID, request: UUID, db: SessionDep):
     vector = query.get("vector")
     if not isinstance(vector, list) or len(vector) != 512:
         raise HTTPException(502, "Semantic worker returned an invalid query vector")
+    if status["indexed_only"]:
+        latest = await run_in_threadpool(get_request, site, request, db)
+        if latest["index_changed"]:
+            raise HTTPException(
+                409, "Indexed evidence changed. Review the search again."
+            )
     rows = await run_in_threadpool(
         retrieve,
         db,
@@ -190,6 +262,9 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
                 AND mv.fingerprint=:model
             JOIN archive_recording_revisions recording ON recording.site_id=seg.site_id
                 AND recording.id=seg.revision_id
+            JOIN archive_revision_status current ON current.site_id=recording.site_id
+                AND current.revision_id=recording.id
+                AND current.current_revision AND current.available
             JOIN archive_channel_bindings binding ON binding.site_id=recording.site_id
                 AND binding.id=recording.binding_id
             JOIN archive_cameras cam ON cam.site_id=binding.site_id
@@ -203,6 +278,10 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
             LEFT JOIN archive_appearance_vectors av ON av.site_id=t.site_id
                 AND av.owner_id=t.id AND av.model_id=appearance_model.id
             WHERE q.site_id=:site AND q.id=:request
+              AND (NOT (p.scope ? 'indexed_work') OR (
+                  (p.scope->'indexed_work'->>semantic.id::text)::int=semantic.attempt
+                  AND (p.scope->'indexed_work'->>tracking.id::text)::int
+                      =tracking.attempt))
               AND cam.id=ANY(ARRAY(
                   SELECT jsonb_array_elements_text(p.scope->'camera_ids')::uuid))
               AND seg.starts_at + o.offset_us * interval '1 microsecond'
@@ -273,6 +352,7 @@ def result_image(site: UUID, request: UUID, media: UUID, db: SessionDep):
         FROM archive_request_work rw
         WHERE rw.site_id=:site AND rw.request_id=:request AND rw.work_id=w.id
           AND w.site_id=:site
+          AND w.last_accessed < clock_timestamp() - interval '5 minutes'
     """),
         {"site": site, "request": request},
     )
@@ -285,6 +365,9 @@ def result_image(site: UUID, request: UUID, media: UUID, db: SessionDep):
             AND tracking.id=t.work_id
         JOIN archive_segments seg ON seg.site_id=tracking.site_id
             AND seg.id=tracking.segment_id
+        JOIN archive_revision_status current ON current.site_id=seg.site_id
+            AND current.revision_id=seg.revision_id
+            AND current.current_revision AND current.available
         JOIN archive_feature_work semantic ON semantic.site_id=seg.site_id
             AND semantic.segment_id=seg.id AND semantic.stage='semantic'
         JOIN archive_work_dependencies dependency ON dependency.site_id=semantic.site_id
@@ -295,14 +378,34 @@ def result_image(site: UUID, request: UUID, media: UUID, db: SessionDep):
             AND requested_tracking.id=tracking.id
         JOIN archive_request_work rw ON rw.site_id=semantic.site_id
             AND rw.work_id=semantic.id
-        WHERE m.site_id=:site AND m.id=:media AND rw.request_id=:request"""),
+        JOIN archive_processing_requests q
+            ON q.site_id=rw.site_id AND q.id=rw.request_id
+        JOIN archive_processing_plans p ON p.site_id=q.site_id AND p.id=q.plan_id
+        WHERE m.site_id=:site AND m.id=:media AND rw.request_id=:request
+          AND (NOT (p.scope ? 'indexed_work') OR (
+            semantic.state='complete' AND tracking.state='complete'
+            AND (p.scope->'indexed_work'->>semantic.id::text)::int=semantic.attempt
+            AND (p.scope->'indexed_work'->>tracking.id::text)::int=tracking.attempt
+            AND seg.starts_at + o.offset_us * interval '1 microsecond'
+                >= (p.scope->>'starts_at')::timestamptz
+            AND seg.starts_at + o.offset_us * interval '1 microsecond'
+                < (p.scope->>'ends_at')::timestamptz
+            AND EXISTS (
+                SELECT 1 FROM archive_feature_work appearance
+                JOIN archive_request_work arw ON arw.site_id=appearance.site_id
+                    AND arw.work_id=appearance.id AND arw.request_id=q.id
+                WHERE appearance.site_id=seg.site_id AND appearance.segment_id=seg.id
+                  AND appearance.stage='appearance' AND appearance.state='complete'
+                  AND (p.scope->'indexed_work'->>appearance.id::text)::int
+                      =appearance.attempt
+            )
+          ))"""),
         {"site": site, "request": request, "media": media},
     ).scalar_one_or_none()
     if locator is None:
         raise HTTPException(404, "Unknown search evidence")
-    path = (Path("artifacts") / locator).resolve()
     try:
-        path.relative_to(MEDIA_ROOT)
+        path = media_path(locator, site)
     except ValueError as error:
         raise HTTPException(404, "Search evidence is unavailable") from error
     if not path.is_file():

@@ -225,7 +225,7 @@ def _edge_overlaps(edge, time_range):
     return True
 
 
-def _locations(prompt, locations, cameras, topology_edges, time_range):
+def _locations(prompt, locations, cameras, topology_edges, time_range, area=None):
     lower = prompt.lower()
     found = []
     for location in sorted(locations, key=lambda row: len(row["name"]), reverse=True):
@@ -236,7 +236,9 @@ def _locations(prompt, locations, cameras, topology_edges, time_range):
     found = list(unique.values())
     clarifications = []
     warnings = []
-    if len(found) > 1:
+    if area:
+        found = [row for row in locations if str(row["id"]) in area["ids"]]
+    elif len(found) > 1:
         clarifications.append(
             "The prompt names more than one registered place; "
             "choose which area to search."
@@ -272,6 +274,9 @@ def _locations(prompt, locations, cameras, topology_edges, time_range):
             re.search(r"\b(near|around|by)\s+(?:the\s+)?$", prefix)
             or re.search(r"^\s*(near|around|by)\b", suffix)
         )
+        if area:
+            excluded = False
+            near = area["mode"] == "nearby"
         area_ids = descendants(location["id"])
         local_cameras = {
             str(camera["id"])
@@ -348,7 +353,7 @@ def _locations(prompt, locations, cameras, topology_edges, time_range):
         place.group(1) not in LOCATION_WORDS_TO_IGNORE
         for place in unknown_postpositions
     )
-    if not found and unknown_named_place:
+    if not area and not found and unknown_named_place:
         clarifications.append(
             "I could not match that place to a registered location. Choose a location "
             "from this site's camera setup."
@@ -395,7 +400,19 @@ def _quantity(prompt):
     return min(amount, 100), order
 
 
-def interpret(prompt, timezone, locations, cameras, topology_edges, now=None):
+def interpret(
+    prompt,
+    timezone,
+    locations,
+    cameras,
+    topology_edges,
+    now=None,
+    *,
+    window=None,
+    area=None,
+    overrides=(),
+    inherited=None,
+):
     """Parse explicit supported fields; clarify instead of guessing."""
     current = now or datetime.now(UTC)
     if current.tzinfo is None or current.utcoffset() is None:
@@ -478,14 +495,51 @@ def interpret(prompt, timezone, locations, cameras, topology_edges, now=None):
         )
 
     time_range, time_clarifications = _time_window(normalized, timezone, current)
-    clarifications.extend(time_clarifications)
+    conflicts = []
+    if window:
+        if time_range and window != time_range and "time" not in overrides:
+            conflicts.append("time")
+            clarifications.append("Which time should I use, prompt or selection?")
+        time_range = window
+    else:
+        clarifications.extend(time_clarifications)
     if time_range and time_range[1] - time_range[0] > timedelta(days=31):
         clarifications.append(
             "One on-demand plan can cover at most 31 days; narrow the time window."
         )
     locations_found, camera_ids, excluded_ids, place_clarifications, place_warnings = (
-        _locations(normalized, locations, cameras, topology_edges, time_range)
+        _locations(
+            normalized, locations, cameras, topology_edges, time_range or inherited
+        )
     )
+    if area:
+        if len(locations_found) == 1 and "location" not in overrides:
+            named = locations_found[0]
+            if (
+                named["excluded"]
+                or area["ids"] != [str(named["id"])]
+                or (named["relation"] == "near") != (area["mode"] == "nearby")
+            ):
+                conflicts.append("location")
+                clarifications.append(
+                    "Which location should I use, prompt or selection?"
+                )
+        (
+            locations_found,
+            camera_ids,
+            excluded_ids,
+            place_clarifications,
+            place_warnings,
+        ) = _locations(
+            normalized,
+            locations,
+            cameras,
+            topology_edges,
+            time_range or inherited,
+            area,
+        )
+        if area["ids"] and not camera_ids:
+            place_clarifications.append("No cameras here. Choose another location.")
     clarifications.extend(place_clarifications)
     warnings.extend(place_warnings)
     quantity, sort = _quantity(normalized)
@@ -548,13 +602,15 @@ def interpret(prompt, timezone, locations, cameras, topology_edges, now=None):
             else None
         ),
         "attributes": _attributes(normalized) if intent == "person_search" else {},
+        "conflicts": conflicts,
+        "area": area,
         "location": locations_found,
         "time_range": (
             {
                 "starts_at": time_range[0],
                 "ends_at": time_range[1],
                 "timezone": timezone,
-                "source": "prompt",
+                "source": "selection" if window else "prompt",
             }
             if time_range
             else None
