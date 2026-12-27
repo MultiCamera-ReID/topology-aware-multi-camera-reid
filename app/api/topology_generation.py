@@ -50,6 +50,8 @@ SAMPLE_IDS = text("""
     WITH available AS (
       SELECT t.id,b.camera_id,w.id AS tracking,w.attempt AS track_attempt,
         a.id AS appearance,a.attempt AS appearance_attempt,
+        r.id AS revision_id,r.starts_at AS recording_start,r.ends_at AS recording_end,
+        s.starts_at+t.start_us*interval '1 microsecond' AS observed_at,
         count(*) OVER(PARTITION BY b.camera_id) AS total,
         ntile(:limit) OVER (
           PARTITION BY b.camera_id ORDER BY s.starts_at,t.start_us,t.id
@@ -70,7 +72,8 @@ SAMPLE_IDS = text("""
         AND s.starts_at+t.end_us*interval '1 microsecond'<:end
     )
     SELECT DISTINCT ON (camera_id,bucket)
-        id,camera_id,total,tracking,track_attempt,appearance,appearance_attempt
+        id,camera_id,total,tracking,track_attempt,appearance,appearance_attempt,
+        revision_id,recording_start,recording_end,observed_at
     FROM available ORDER BY camera_id,bucket,id
 """)
 
@@ -164,6 +167,7 @@ def prepare_generation(db, site, plan, timezone, clocks_verified, data=None):
     model, preprocessing = archive_identity(plan.features["appearance"])
     sample: dict[str, list[str]] = {str(camera): [] for camera in plan.camera_ids}
     counts = dict.fromkeys(sample, 0)
+    previews = {}
     versions = {camera: [] for camera in sample}
     indexed = data["indexed_work"]
     if indexed and not data["source_conflicts"]:
@@ -182,6 +186,10 @@ def prepare_generation(db, site, plan, timezone, clocks_verified, data=None):
             camera = str(row["camera_id"])
             sample[camera].append(str(row["id"]))
             counts[camera] = row["total"]
+            previews.setdefault(camera, {
+                key: row[key]
+                for key in ("revision_id", "recording_start", "recording_end", "observed_at")
+            })
             versions[camera].append(
                 (
                     str(row["id"]),
@@ -219,6 +227,7 @@ def prepare_generation(db, site, plan, timezone, clocks_verified, data=None):
             "ends_at": end,
             "track_counts": counts,
             "sample_counts": {key: len(values) for key, values in sample.items()},
+            "previews": previews,
             "comparisons": comparisons,
             "temporary_bytes": temporary,
             "retained_bytes": retained,

@@ -2,9 +2,12 @@ import { useWorkspaceActive } from "./workspace-active";
 import { useEffect, useState, type FormEvent } from "react";
 import { operationsApi } from "./indexing-panel";
 import {
-  SuggestionCard,
+  SuggestionQueue,
+  connectionKey,
+  suggestionProtected,
   type Camera,
-  type MapSuggestion,
+  type MapReviewPolicy,
+  type ReviewSuggestion,
   type Run,
 } from "./map-generation";
 
@@ -14,32 +17,28 @@ type Settings = {
   enabled: boolean;
   lookback_hours: number;
 };
-type Updates = Settings & {
-  rejected: string[];
+type Updates = Settings & MapReviewPolicy & {
   published_keys: string[];
   published_revision: number;
   run?: Run | null;
   status?: string | null;
+  last_checked_at?: string | null;
 };
-
-function edgeKey(edge: MapSuggestion) {
-  const endpoints = [edge.source_camera_id, edge.target_camera_id];
-  if (edge.relationship === "overlap") endpoints.sort();
-  return [edge.relationship, ...endpoints].join(":");
-}
 
 export function MapUpdates({
   site,
   zone,
   cameras,
-  disabled,
-  onDraft,
+  policy,
+  drafted,
+  onReview,
 }: {
   site: string;
   zone: string;
   cameras: Camera[];
-  disabled: boolean;
-  onDraft: (suggestion: MapSuggestion, run: string) => string;
+  policy: MapReviewPolicy;
+  drafted: string[];
+  onReview: ReviewSuggestion;
 }) {
   const url = `/v2/sites/${site}/topology/updates`;
   const [open, setOpen] = useState(false);
@@ -83,14 +82,14 @@ export function MapUpdates({
     };
   }, [open, busy, url, workspaceActive]);
 
-  async function save(path: string, body: object, confirmation: string) {
+  async function save(body: Settings, confirmation: string) {
     setBusy(true);
     setError("");
     setMessage("");
     try {
-      const updated = await operationsApi<Updates>(url + path, "PUT", body);
+      const updated = await operationsApi<Updates>(url, "PUT", body);
       setSaved(updated);
-      if (!path) setSettings(updated);
+      setSettings(updated);
       setMessage(confirmation);
     } catch (failure) {
       setError((failure as Error).message);
@@ -104,42 +103,34 @@ export function MapUpdates({
     if (!settings) return;
     const { enabled, camera_ids, clocks_verified, lookback_hours } = settings;
     void save(
-      "",
       { enabled, camera_ids, clocks_verified, lookback_hours },
-      "Map update settings saved.",
+      enabled ? "Automatic suggestions enabled." : "Automatic suggestions paused.",
     );
   }
 
-  function decision(key: string, rejected: boolean) {
-    const [relationship, source_camera_id, target_camera_id] = key.split(":");
-    void save(
-      "/decision",
-      { relationship, source_camera_id, target_camera_id, rejected },
-      rejected
-        ? "Suggestion rejected for future updates."
-        : "Suggestion restored for review.",
-    );
+  function pause() {
+    if (!saved) return;
+    const { camera_ids, clocks_verified, lookback_hours } = saved;
+    void save({ enabled: false, camera_ids, clocks_verified, lookback_hours }, "Automatic suggestions paused.");
   }
 
   const run = saved?.run;
   const reportId = run?.id;
   const reports = run?.result;
-  const suggestions =
-    reports?.suggestions.filter(
-      (edge) => !saved?.rejected.includes(edgeKey(edge)),
-    ) ?? [];
+  const pending = new Set(reports?.suggestions
+    .filter((edge) => !suggestionProtected(edge, policy))
+    .map(connectionKey).filter((key) => !policy.rejected.includes(key) &&
+      !saved?.published_keys.includes(key) && !drafted.includes(key)));
   return (
     <details
       className="site-map-history map-generation"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>Automatic map suggestions</summary>
+      <summary>Keep suggesting</summary>
       {open && (
         <div className="archive-ops">
           <p>
-            Keep a rolling set of suggestions current as the selected cameras
-            finish indexing. Review each connection before adding it to your map
-            draft.
+            Check again as selected cameras finish indexing. Suggestions wait for review before they reach your draft.
           </p>
           {settings && (
             <form className="ops-card" onSubmit={submit}>
@@ -159,7 +150,7 @@ export function MapUpdates({
                     })
                   }
                 />{" "}
-                Automatically update map suggestions
+                Keep suggesting as footage becomes searchable
               </label>
               <fieldset disabled={busy || !settings.enabled}>
                 <legend>Update scope</legend>
@@ -233,7 +224,7 @@ export function MapUpdates({
                       !settings.clocks_verified))
                 }
               >
-                Save map update settings
+                Save automatic check settings
               </button>
             </form>
           )}
@@ -244,7 +235,9 @@ export function MapUpdates({
           {message && <p role="status">{message}</p>}
           {saved && (
             <section className="ops-card">
-              <h3>Automatic updates {saved.enabled ? "on" : "off"}</h3>
+              <h3>Automatic suggestions {saved.enabled ? "on" : "off"}</h3>
+              {saved.last_checked_at && <p>Last checked {stamp(saved.last_checked_at)}</p>}
+              {saved.enabled && <button disabled={busy} onClick={pause}>Pause automatic suggestions</button>}
               {saved.status && <p role="status">{saved.status}</p>}
               {saved.enabled && !run && !saved.status && (
                 <p>Waiting for the next index check.</p>
@@ -268,81 +261,20 @@ export function MapUpdates({
                     pairs recalculated.
                   </p>
                   <p>
-                    Review against published revision {saved.published_revision}
-                    . {suggestions.length} experimental suggestions available.
+                    {pending.size} pending {pending.size === 1 ? "connection" : "connections"}.
+                    {saved.published_revision > 0 && ` Latest published revision ${saved.published_revision}.`}
                   </p>
                   {run.review.reason && <p>{run.review.reason}</p>}
                   {reports.changes?.withdrawn.map((edge) => (
-                    <p key={edgeKey(edge)}>
-                      Evidence no longer supports {label(edgeKey(edge))}.
-                      {saved.published_keys.includes(edgeKey(edge)) &&
+                    <p key={connectionKey(edge)}>
+                      Evidence no longer supports {label(connectionKey(edge))}.
+                      {saved.published_keys.includes(connectionKey(edge)) &&
                         " This connection is still on the published map."}
                     </p>
                   ))}
-                  {suggestions.map((edge) => {
-                    const key = edgeKey(edge);
-                    const published = saved.published_keys.includes(key);
-                    const change = reports.changes?.new.includes(key)
-                      ? "New suggestion"
-                      : reports.changes?.updated.includes(key)
-                        ? "Evidence updated"
-                        : "Previously suggested";
-                    return (
-                      <SuggestionCard
-                        key={key}
-                        site={site}
-                        zone={zone}
-                        name={name}
-                        runId={reportId}
-                        suggestion={edge}
-                      >
-                        <p>
-                          {change} ·{" "}
-                          {published
-                            ? "Connection on published map"
-                            : "Available to add to the draft"}
-                        </p>
-                        <div className="ops-line">
-                          <button
-                            disabled={
-                              disabled ||
-                              published ||
-                              Boolean(saved.status) ||
-                              Boolean(refreshError)
-                            }
-                            onClick={() => setMessage(onDraft(edge, reportId))}
-                          >
-                            Add to draft map
-                          </button>
-                          <button
-                            disabled={busy}
-                            onClick={() => decision(key, true)}
-                          >
-                            Reject automatic suggestion
-                          </button>
-                        </div>
-                      </SuggestionCard>
-                    );
-                  })}
+                  <SuggestionQueue suggestions={reports.suggestions} runId={reportId}
+                    name={name} policy={policy} published={saved.published_keys} drafted={drafted} onReview={onReview} />
                 </div>
-              )}
-              {saved.rejected.length > 0 && (
-                <details>
-                  <summary>
-                    Rejected connections ({saved.rejected.length})
-                  </summary>
-                  {saved.rejected.map((key) => (
-                    <div className="ops-line" key={key}>
-                      <span>{label(key)}</span>
-                      <button
-                        disabled={busy}
-                        onClick={() => decision(key, false)}
-                      >
-                        Restore for review
-                      </button>
-                    </div>
-                  ))}
-                </details>
               )}
             </section>
           )}

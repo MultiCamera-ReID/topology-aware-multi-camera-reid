@@ -23,6 +23,10 @@ export type MapSuggestion = {
   support: number;
   examples: { sightings: Sighting[]; gap: number | null; similarity: number }[];
 };
+export type MapReviewPolicy = { rejected: string[]; protected: string[] };
+export type ReviewSuggestion = (suggestion: MapSuggestion, run: string) => void;
+
+type Preview = Pick<Sighting, "revision_id" | "recording_start" | "recording_end" | "observed_at">;
 type Review = {
   coverage: {
     camera_id: string;
@@ -32,6 +36,7 @@ type Review = {
   }[];
   track_counts: Record<string, number>;
   sample_counts: Record<string, number>;
+  previews?: Record<string, Preview>;
   starts_at: string;
   ends_at: string;
   comparisons: number;
@@ -80,18 +85,67 @@ const gapLabels: Record<string, string> = {
   index_changed: "Index changed",
 };
 
+export function connectionKey(edge: Pick<MapSuggestion, "relationship" | "source_camera_id" | "target_camera_id">) {
+  const cameras = [edge.source_camera_id, edge.target_camera_id];
+  if (edge.relationship === "overlap") cameras.sort();
+  return [edge.relationship, ...cameras].join(":");
+}
+
+export function suggestionProtected(edge: MapSuggestion, policy: MapReviewPolicy) {
+  return policy.protected.some((key) => {
+    const [, a, b] = key.split(":");
+    return [edge.source_camera_id, edge.target_camera_id].includes(a) &&
+      [edge.source_camera_id, edge.target_camera_id].includes(b);
+  });
+}
+
+export function SuggestionQueue({
+  suggestions, runId, name, policy, published, drafted, onReview,
+}: {
+  suggestions: MapSuggestion[];
+  runId: string;
+  name: (id: string) => string;
+  policy: MapReviewPolicy;
+  published: string[];
+  drafted: string[];
+  onReview: ReviewSuggestion;
+}) {
+  const unique = new Map(suggestions.map((edge) => [connectionKey(edge), edge]));
+  const pending = [...unique].filter(([key]) => !policy.rejected.includes(key));
+  if (!pending.length) return <p>{unique.size ? "All proposed connections have been rejected." : "No suggestions in this check."}</p>;
+  return (
+    <ul className="map-suggestion-queue">
+      {pending.map(([key, edge]) => (
+        <li key={key}>
+          <button onClick={() => onReview(edge, runId)}>
+            Review {name(edge.source_camera_id)} {edge.relationship === "overlap" ? "↔" : "→"} {name(edge.target_camera_id)}
+          </button>
+          <small>{suggestionProtected(edge, policy) ? "Protected camera pair" :
+            published.includes(key) ? "Already on the published map" :
+            drafted.includes(key) ? "Already in the draft" :
+            `${edge.support} separate time windows`}</small>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function MapGeneration({
   site,
   zone,
   cameras,
-  disabled,
-  onDraft,
+  policy,
+  published,
+  drafted,
+  onReview,
 }: {
   site: string;
   zone: string;
   cameras: Camera[];
-  disabled: boolean;
-  onDraft: (suggestion: MapSuggestion, run: string) => string;
+  policy: MapReviewPolicy;
+  published: string[];
+  drafted: string[];
+  onReview: ReviewSuggestion;
 }) {
   const url = `/v2/sites/${site}/topology/generation`;
   const [opened, setOpened] = useState(false);
@@ -105,11 +159,12 @@ export function MapGeneration({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [pollError, setPollError] = useState("");
-  const [draftMessage, setDraftMessage] = useState("");
-  const [dismissed, setDismissed] = useState<number[]>([]);
+  const [readyCameras, setReadyCameras] = useState<Record<string, number>>();
   const workspaceActive = useWorkspaceActive();
   const working = Boolean(run && active(run));
   const review = run?.review;
+  const suggestions = [...new Map((run?.result?.suggestions ?? [])
+    .map((edge) => [connectionKey(edge), edge])).values()];
   const name = (id: string) =>
     cameras.find((camera) => camera.id === id)?.name ?? id;
   const stamp = (value: string) =>
@@ -122,17 +177,21 @@ export function MapGeneration({
       new Date(value)
         .toLocaleString("sv-SE", { timeZone: zone, hour12: false })
         .replace(" ", "T");
-    operationsApi<{
-      archive: { starts_at: string | null; ends_at: string | null };
-    }>(`/v2/sites/${site}/indexing-schedules/workspace`)
-      .then(({ archive }) => {
-        if (!current || !archive.starts_at || !archive.ends_at) return;
+    Promise.all([
+      operationsApi<{archive: { starts_at: string | null; ends_at: string | null }}>
+        (`/v2/sites/${site}/indexing-schedules/workspace`),
+      operationsApi<{cameras: {camera_id: string; searchable_seconds: number; latest_searchable: string | null}[]}>
+        (`/v2/sites/${site}/indexing-schedules/coverage`),
+    ])
+      .then(([{ archive }, { cameras: coverage }]) => {
+        if (!current) return;
+        setReadyCameras(Object.fromEntries(coverage.map((camera) => [camera.camera_id, camera.searchable_seconds])));
+        if (!archive.starts_at || !archive.ends_at) return;
         const first = Date.parse(archive.starts_at);
-        const last = Date.parse(archive.ends_at);
-        setStart((previous) => previous || local(first));
-        setEnd(
-          (previous) => previous || local(Math.min(last, first + 3600_000)),
-        );
+        const lastIndexed = Math.max(...coverage.map((camera) => Date.parse(camera.latest_searchable ?? "") || 0));
+        const last = lastIndexed || Math.min(Date.parse(archive.ends_at), first + 3600_000);
+        setStart((previous) => previous || local(Math.max(first, last - 3600_000)));
+        setEnd((previous) => previous || local(last));
       })
       .catch(() => {});
     operationsApi<Run[]>(url)
@@ -174,8 +233,6 @@ export function MapGeneration({
 
   function updateSelection() {
     setError("");
-    setDraftMessage("");
-    setDismissed([]);
     if (run?.state === "review") setRun(undefined);
   }
 
@@ -185,10 +242,6 @@ export function MapGeneration({
     setPollError("");
     try {
       setRun(await operationsApi<Run>(url + path, "POST", body));
-      if (body) {
-        setDismissed([]);
-        setDraftMessage("");
-      }
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -210,11 +263,11 @@ export function MapGeneration({
       className="site-map-history map-generation"
       onToggle={(event) => setOpened(event.currentTarget.open)}
     >
-      <summary>Generate camera map</summary>
+      <summary>Suggest once</summary>
       <div className="archive-ops">
         <p>
-          Suggest camera connections from footage that is already indexed.
-          Review the evidence before adding connections to your draft.
+          Check a time window for possible connections using searchable footage.
+          Review each suggestion before adding it to your draft.
         </p>
         <form className="ops-card" onSubmit={preview}>
           <fieldset disabled={busy || working}>
@@ -248,6 +301,9 @@ export function MapGeneration({
               </label>
             </div>
             <p>Choose 2 to 24 cameras.</p>
+            {readyCameras && selected.filter((id) => (readyCameras[id] ?? 0) > 0).length < 2 && (
+              <p>Fewer than two selected cameras have searchable footage. Select more cameras or check <a href={`/registry?site=${site}#indexing`}>background indexing</a>.</p>
+            )}
             <div className="ops-line">
               <button
                 type="button"
@@ -288,7 +344,7 @@ export function MapGeneration({
                       updateSelection();
                     }}
                   />{" "}
-                  {camera.name}
+                  {camera.name} {readyCameras && <small>{duration(readyCameras[camera.id] ?? 0)} searchable</small>}
                 </label>
               ))}
             </div>
@@ -313,7 +369,7 @@ export function MapGeneration({
             type="submit"
             disabled={busy || working || selected.length < 2}
           >
-            Review generation
+            Check coverage and cost
           </button>
         </form>
         {error && <p role="alert">{error}</p>}
@@ -347,11 +403,13 @@ export function MapGeneration({
                     {duration(camera.covered_seconds)} indexed ·{" "}
                     {duration(camera.missing_seconds)} missing
                   </p>
-                  <p>
-                    {review.sample_counts[camera.camera_id]} of{" "}
-                    {review.track_counts[camera.camera_id]} compatible tracks
-                    selected
-                  </p>
+                  <p>{review.sample_counts[camera.camera_id] ? "Ready to compare" : "No compatible tracks in this window"}</p>
+                  {review.previews?.[camera.camera_id] && (() => {
+                    const preview = review.previews[camera.camera_id];
+                    return <Watch site={site} id={preview.revision_id} start={preview.recording_start}
+                      end={preview.recording_end} at={preview.observed_at ?? preview.recording_start}
+                      label={`indexed footage from ${name(camera.camera_id)}`} zone={zone} />;
+                  })()}
                   {camera.index_gaps.length > 0 && (
                     <details>
                       <summary>See coverage gaps</summary>
@@ -376,7 +434,7 @@ export function MapGeneration({
                   disabled={busy}
                   onClick={() => void submit(`/${runId}/start`)}
                 >
-                  Generate suggestions
+                  Start one-time check
                 </button>
                 <button
                   disabled={busy}
@@ -391,7 +449,7 @@ export function MapGeneration({
         {run && run.state !== "review" && (
           <section className="ops-card">
             <h3>
-              Generation status <span className="ops-pill">{run.state}</span>
+              One-time check <span className="ops-pill">{run.state}</span>
             </h3>
             {run.state !== "cancelled" && (
               <p role="status">
@@ -399,6 +457,8 @@ export function MapGeneration({
                 {working && ". Controls take effect between camera pairs."}
               </p>
             )}
+            {working && <progress aria-label="Camera pairs compared" max={run.pairs_total} value={run.pairs_done} />}
+            {run.state === "cancelled" && <p>Check cancelled. Choose a window to run another check.</p>}
             {run.error && <p role="alert">{run.error}</p>}
             {pollError && (
               <p role="alert">Progress refresh failed. {pollError}</p>
@@ -424,7 +484,7 @@ export function MapGeneration({
                   disabled={busy}
                   onClick={() => void submit(`/${runId}/cancel`)}
                 >
-                  Cancel generation
+                  Cancel check
                 </button>
               </div>
             )}
@@ -432,49 +492,23 @@ export function MapGeneration({
         )}
         {run?.result && runId && (
           <section className="ops-card">
-            <h3>{run.result.suggestions.length} experimental connections</h3>
+            <h3>{suggestions.length} suggested {suggestions.length === 1 ? "connection" : "connections"}</h3>
+            {run.review.coverage.some((camera) => camera.missing_seconds > 0) &&
+              <p>This check used the searchable portions of the selected window. Review coverage gaps above.</p>}
             <p>
               {(run.result.metrics.comparisons ?? 0).toLocaleString()}{" "}
               comparisons across eligible tracks · {run.result.weak_routes}{" "}
               routes below the support threshold.
             </p>
-            {!run.result.suggestions.length && (
+            {!suggestions.length && (
               <p>
                 {run.review.clocks_verified
                   ? "No connection had enough independent evidence. Try a different indexed window or draw connections manually."
                   : "Clock synchronization was unverified. Review a new window after checking camera clocks to generate connections."}
               </p>
             )}
-            {draftMessage && <p role="status">{draftMessage}</p>}
-            {run.result.suggestions.map(
-              (suggestion, index) =>
-                !dismissed.includes(index) && (
-                  <SuggestionCard
-                    key={index}
-                    site={site}
-                    zone={zone}
-                    name={name}
-                    runId={runId}
-                    suggestion={suggestion}
-                  >
-                    <div className="ops-line">
-                      <button
-                        disabled={disabled}
-                        onClick={() =>
-                          setDraftMessage(onDraft(suggestion, runId))
-                        }
-                      >
-                        Add to draft map
-                      </button>
-                      <button
-                        onClick={() => setDismissed([...dismissed, index])}
-                      >
-                        Hide suggestion
-                      </button>
-                    </div>
-                  </SuggestionCard>
-                ),
-            )}
+            {suggestions.length > 0 && <SuggestionQueue suggestions={suggestions}
+              runId={runId} name={name} policy={policy} published={published} drafted={drafted} onReview={onReview} />}
           </section>
         )}
       </div>

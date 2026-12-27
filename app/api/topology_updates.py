@@ -45,7 +45,14 @@ class Decision(BaseModel):
     source_camera_id: UUID
     target_camera_id: UUID
     relationship: Literal["transition", "overlap"]
-    rejected: bool
+    rejected: bool | None = None
+    protected: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_action(self):
+        if (self.rejected is None) == (self.protected is None):
+            raise ValueError("Choose one review action.")
+        return self
 
 
 LATEST_INDEXED = text("""
@@ -116,8 +123,21 @@ def get_updates(site: UUID, db: SessionDep):
         else [],
     }
     if row is None:
-        return {**base, **Settings(enabled=False).model_dump(), "rejected": []}
-    run = _latest_run(db, site, row["revision"])
+        return {
+            **base, **Settings(enabled=False).model_dump(), "rejected": [],
+            "protected": [], "last_checked_at": None, "run": None,
+        }
+    run = _latest_run(db, site, row["revision"]) if row["enabled"] else None
+    if not row["enabled"]:
+        run = db.execute(
+            text("""SELECT * FROM archive_map_runs
+                    WHERE site_id=:site AND automatic_revision IS NOT NULL
+                      AND state='completed' AND expires_at>clock_timestamp()
+                      AND ARRAY(SELECT jsonb_array_elements_text(review->'camera_ids')::uuid
+                                ORDER BY 1)=CAST(:camera_ids AS uuid[])
+                    ORDER BY created_at DESC LIMIT 1"""),
+            {"site": site, "camera_ids": sorted(row["camera_ids"])},
+        ).mappings().one_or_none()
     return {
         **base,
         **{
@@ -128,7 +148,9 @@ def get_updates(site: UUID, db: SessionDep):
                 "lookback_hours",
                 "clocks_verified",
                 "rejected",
+                "protected",
                 "status",
+                "last_checked_at",
             )
         },
         "run": _public(run) if run else None,
@@ -190,18 +212,20 @@ def save_decision(site: UUID, body: Decision, db: SessionDep):
     require_site(db, site, lock=True)
     _verify_cameras(db, site, [body.source_camera_id, body.target_camera_id])
     key = connection_key(body.model_dump())
+    field = "rejected" if body.rejected is not None else "protected"
+    value = body.rejected if body.rejected is not None else body.protected
     db.execute(
-        text("""
-        INSERT INTO archive_map_updates(site_id,rejected)
-        VALUES (:site,CASE WHEN :rejected THEN ARRAY[CAST(:key AS text)]
-                           ELSE CAST('{}' AS text[]) END)
-        ON CONFLICT (site_id) DO UPDATE SET rejected=CASE
-            WHEN :rejected AND NOT :key=ANY(archive_map_updates.rejected)
-                THEN array_append(archive_map_updates.rejected,:key)
-            WHEN NOT :rejected THEN array_remove(archive_map_updates.rejected,:key)
-            ELSE archive_map_updates.rejected END
+        text(f"""
+        INSERT INTO archive_map_updates(site_id,{field})
+        VALUES (:site,CASE WHEN :value THEN ARRAY[CAST(:key AS text)]
+                           ELSE ARRAY[]::text[] END)
+        ON CONFLICT (site_id) DO UPDATE SET {field}=CASE
+            WHEN :value AND NOT :key=ANY(archive_map_updates.{field})
+                THEN array_append(archive_map_updates.{field},:key)
+            WHEN NOT :value THEN array_remove(archive_map_updates.{field},:key)
+            ELSE archive_map_updates.{field} END
     """),
-        {"site": site, "key": key, "rejected": body.rejected},
+        {"site": site, "key": key, "value": value},
     )
     db.commit()
     return get_updates(site, db)
@@ -211,6 +235,7 @@ def _status(db, site, message=None, *, delay=20):
     db.execute(
         text("""
         UPDATE archive_map_updates SET status=:status,
+            last_checked_at=clock_timestamp(),
             next_check_at=clock_timestamp()+:delay*interval '1 second'
         WHERE site_id=:site
     """),

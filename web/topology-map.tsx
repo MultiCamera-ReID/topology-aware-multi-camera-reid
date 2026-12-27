@@ -1,6 +1,7 @@
 import { useWorkspaceActive } from "./workspace-active";
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -8,8 +9,12 @@ import {
   type PointerEvent,
 } from "react";
 import { Camera, Minus, Plus, Redo2, Undo2 } from "lucide-react";
-import { MapGeneration, type MapSuggestion } from "./map-generation";
+import {
+  MapGeneration, SuggestionCard, connectionKey, suggestionProtected,
+  type MapReviewPolicy, type MapSuggestion,
+} from "./map-generation";
 import { MapUpdates } from "./map-updates";
+import { MapVersions } from "./map-versions";
 import "./topology-map.css";
 
 type Point = { x: number; y: number };
@@ -18,7 +23,7 @@ type Registry = {
   cameras: (Entry & { location_id: string | null })[];
   locations: (Entry & { parent_id: string | null })[];
 };
-type Edge = {
+export type Edge = {
   source_camera_id: string;
   target_camera_id: string;
   relationship: "transition" | "overlap";
@@ -31,11 +36,13 @@ type Edge = {
   effective_to: string | null;
 };
 type Content = { layout: Record<string, Point>; edges: Edge[] };
-type Revision = Content & { revision: number };
+export type Revision = Content & { revision: number };
+type EditSnapshot = { content: Content; base: number };
+type SuggestionReview = { original: MapSuggestion; edge: MapSuggestion; run: string };
 type SavedDraft = Content & { version: number; base_revision: number };
 type RecoveryDraft = { base: number; content: Content; version?: number };
 type SearchMap = { revision: number | null; version: number; available: boolean };
-type HistoryEntry = {
+export type HistoryEntry = {
   revision: number;
   created_at: string;
   edge_count: number;
@@ -226,24 +233,20 @@ function ConnectionForm({
             ))}
           </div>
         )}
-        <label>
-          Uncertainty
-          <select name="uncertainty" defaultValue={edge?.uncertainty ?? "high"}>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
-          </select>
-        </label>
-        <label>
-          Notes{" "}
-          <textarea
-            name="notes"
-            maxLength={1000}
-            defaultValue={edge?.notes ?? ""}
-          />
-        </label>
         <details>
-          <summary>Distance, provenance and effective dates</summary>
+          <summary>Advanced relationship details</summary>
+          <label>
+            Uncertainty
+            <select name="uncertainty" defaultValue={edge?.uncertainty ?? "high"}>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </label>
+          <label>
+            Notes{" "}
+            <textarea name="notes" maxLength={1000} defaultValue={edge?.notes ?? ""} />
+          </label>
           <label>
             Distance in metres
             <input
@@ -290,6 +293,7 @@ function ConnectionForm({
 
 export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   const url = "/v2/sites/" + site + "/topology";
+  const arrowId = useId();
   const storageKey = "personreid-map-draft:" + site;
   const [registry, setRegistry] = useState<Registry>();
   const workspaceActive = useWorkspaceActive();
@@ -302,12 +306,18 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [searchMap, setSearchMap] = useState<SearchMap>();
   const [searchRevision, setSearchRevision] = useState<number>();
-  const [undo, setUndo] = useState<Content[]>([]);
-  const [redo, setRedo] = useState<Content[]>([]);
+  const [undo, setUndo] = useState<EditSnapshot[]>([]);
+  const [redo, setRedo] = useState<EditSnapshot[]>([]);
   const [selectedCamera, selectCamera] = useState("");
   const [selectedEdge, selectEdge] = useState<number>();
   const [formVersion, setFormVersion] = useState(0);
   const [review, setReview] = useState<Validation>();
+  const [policy, setPolicy] = useState<MapReviewPolicy>({ rejected: [], protected: [] });
+  const [suggestion, setSuggestion] = useState<SuggestionReview>();
+  const [cameraQuery, setCameraQuery] = useState("");
+  const [neighbourFocus, setNeighbourFocus] = useState("");
+  const [listOnly, setListOnly] = useState(false);
+  const inspector = useRef<HTMLElement>(null);
   const [zoom, setZoom] = useState(0.8);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -403,8 +413,9 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
       request<HistoryEntry[]>(url + "/history"),
       request<SavedDraft | null>(url + "/draft"),
       request<SearchMap>(url + "/search"),
+      request<MapReviewPolicy>(url + "/updates"),
     ])
-      .then(([info, revision, revisions, saved, preference]) => {
+      .then(([info, revision, revisions, saved, preference, reviewPolicy]) => {
         if (abort.cancelled) return;
         loaded.current = true;
         setRegistry(info);
@@ -412,6 +423,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
         setHistory(revisions);
         setSavedDraft(saved);
         setSearchMap(preference);
+        setPolicy(reviewPolicy);
         let recovery: RecoveryDraft | null = null;
         try {
           recovery = JSON.parse(
@@ -460,13 +472,15 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
       request<HistoryEntry[]>(url + "/history"),
       request<Registry>("/v2/sites/" + site),
       request<SearchMap>(url + "/search"),
+      request<MapReviewPolicy>(url + "/updates"),
     ])
-      .then(([revision, revisions, info, preference]) => {
+      .then(([revision, revisions, info, preference, reviewPolicy]) => {
         if (!live) return;
         setRegistry(info);
         setPublished(previous => previous && previous.revision > revision.revision ? previous : revision);
         setHistory(previous => previous.length > revisions.length ? previous : revisions);
         setSearchMap(previous => previous && previous.version > preference.version ? previous : preference);
+        setPolicy(reviewPolicy);
       })
       .catch(reason => { if (live) setError(String(reason)); });
     return () => { live = false; };
@@ -485,10 +499,17 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   const draft = content;
   const cameras = registry.cameras;
   const currentRevision = published;
-  const name = (id: string) =>
-    cameras.find((camera) => camera.id === id)?.name ?? "Unknown camera";
   const placeName = (id: string | null) =>
     registry.locations.find((place) => place.id === id)?.name ?? "Unassigned";
+  const labelledCameras = cameras.map((camera) => {
+    const peers = cameras.filter((other) => other.name === camera.name);
+    if (peers.length < 2) return camera;
+    const place = placeName(camera.location_id);
+    const duplicateLocation = peers.filter((other) => placeName(other.location_id) === place).length > 1;
+    return {...camera, name: `${camera.name} · ${place}${duplicateLocation ? ` · ${camera.id.slice(0, 8)}` : ""}`};
+  });
+  const name = (id: string) =>
+    labelledCameras.find((camera) => camera.id === id)?.name ?? "Unknown camera";
   const stale = base !== currentRevision.revision;
   const targetRevision = searchRevision ?? currentRevision.revision;
   const matchesSaved = Boolean(
@@ -497,10 +518,11 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   );
   const draftConflict = draftVersion !== (savedDraft?.version ?? 0);
   const changes = contentKey(draft) !== contentKey(currentRevision);
+  const hasUnsaved = !matchesSaved && (changes || savedDraft !== null);
   const requestBody = { expected_revision: base, edges: draft.edges, layout: draft.layout };
 
   function edit(next: Content) {
-    setUndo((previous) => [...previous.slice(-49), draft]);
+    setUndo((previous) => [...previous.slice(-49), {content: draft, base}]);
     setRedo([]);
     setContent(next);
     setReview(undefined);
@@ -509,6 +531,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   }
 
   function resetSelection() {
+    setSuggestion(undefined);
     selectEdge(undefined);
     setFormVersion((version) => version + 1);
     setReview(undefined);
@@ -564,7 +587,8 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
     setFormVersion((version) => version + 1);
   }
 
-  function addSuggestion(suggestion: MapSuggestion, run: string) {
+  function addSuggestion(reviewed: SuggestionReview) {
+    const { edge: suggestion, original, run } = reviewed;
     const {
       source_camera_id,
       target_camera_id,
@@ -572,19 +596,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
       travel_seconds,
       support,
     } = suggestion;
-    if (
-      draft.edges.some(
-        (edge) =>
-          edge.relationship === relationship &&
-          ((edge.source_camera_id === source_camera_id &&
-            edge.target_camera_id === target_camera_id) ||
-            (relationship === "overlap" &&
-              edge.source_camera_id === target_camera_id &&
-              edge.target_camera_id === source_camera_id)),
-      )
-    ) {
-      return "This connection is already in the draft.";
-    }
+    if (draft.edges.some((edge) => connectionKey(edge) === connectionKey(suggestion))) return;
     const layout = { ...draft.layout };
     layout[source_camera_id] ??= openPosition(layout);
     layout[target_camera_id] ??= openPosition(layout);
@@ -595,15 +607,67 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
       travel_seconds,
       uncertainty: "high",
       provenance: "indexed archive suggestion",
-      notes: `Experimental map generation run ${run} · ${support} separate time windows.`,
+      notes: `Suggestion check ${run} · ${support} separate time windows.` +
+        (suggestion.source_camera_id !== original.source_camera_id ? " Direction corrected by operator." : ""),
       distance_m: null,
       effective_from: null,
       effective_to: null,
     };
     edit({ layout, edges: [...draft.edges, edge] });
+    setSuggestion(undefined);
     selectEdge(draft.edges.length);
     setFormVersion((version) => version + 1);
-    return "Connection added to the draft. Review changes to publish the map.";
+    setMessage("Connection added to the draft.");
+  }
+
+  function focusArea(points: Point[]) {
+    if (!points.length) return;
+    requestAnimationFrame(() => {
+      const view = viewport.current;
+      if (!view?.clientWidth) return;
+      const left = Math.min(...points.map((point) => point.x));
+      const top = Math.min(...points.map((point) => point.y));
+      const right = Math.max(...points.map((point) => point.x)) + 148;
+      const bottom = Math.max(...points.map((point) => point.y)) + 56;
+      const scale = clampZoom(Math.min(
+        MAX_ZOOM, (view.clientWidth - 48) / (right - left),
+        (view.clientHeight - 48) / (bottom - top),
+      ));
+      const anchor = { x: (left + right) / 2, y: (top + bottom) / 2 };
+      const cursor = { x: view.clientWidth / 2, y: view.clientHeight / 2 };
+      if (scale === renderedZoom.current) {
+        view.scrollTo(anchor.x * scale - cursor.x, anchor.y * scale - cursor.y);
+      } else {
+        pinch.current = { scale, anchor, cursor };
+        setZoom(scale);
+      }
+    });
+  }
+
+  function evidencePositions(edge: MapSuggestion) {
+    const layout = { ...draft.layout };
+    for (const id of [edge.source_camera_id, edge.target_camera_id]) layout[id] ??= openPosition(layout);
+    return layout;
+  }
+
+  function reviewSuggestion(edge: MapSuggestion, run: string) {
+    selectEdge(undefined);
+    setSuggestion({ original: edge, edge, run });
+    setListOnly(false);
+    setNeighbourFocus("");
+    const layout = evidencePositions(edge);
+    focusArea([layout[edge.source_camera_id], layout[edge.target_camera_id]]);
+    requestAnimationFrame(() => {
+      inspector.current?.focus({ preventScroll: true });
+      inspector.current?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  async function setDecision(key: string, kind: "rejected" | "protected", value: boolean) {
+    const [relationship, source_camera_id, target_camera_id] = key.split(":");
+    setPolicy(await request<MapReviewPolicy>(url + "/updates/decision",
+      { relationship, source_camera_id, target_camera_id, [kind]: value }, "PUT"));
+    if (kind === "rejected" && value) setSuggestion(undefined);
   }
 
   function loadContent(next: Content, revision: number) {
@@ -686,8 +750,19 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
 
   const chosen =
     selectedEdge === undefined ? undefined : draft.edges[selectedEdge];
+  const evidenceLayout = suggestion ? evidencePositions(suggestion.edge) : {};
   const shownPoint = (id: string) =>
-    dragged?.id === id ? dragged.point : draft.layout[id];
+    dragged?.id === id ? dragged.point : draft.layout[id] ?? evidenceLayout[id];
+  const visibleCameras = cameras.filter((camera) => {
+    const value = `${camera.name} ${placeName(camera.location_id)}`.toLowerCase();
+    return value.includes(cameraQuery.trim().toLowerCase());
+  });
+  const nearbyIds = new Set(neighbourFocus ? [
+    neighbourFocus,
+    ...draft.edges.flatMap((edge) => edge.source_camera_id === neighbourFocus
+      ? [edge.target_camera_id]
+      : edge.target_camera_id === neighbourFocus ? [edge.source_camera_id] : []),
+  ] : []);
   const groups = [...new Set(cameras.map((camera) => camera.location_id))].sort(
     (a, b) => placeName(a).localeCompare(placeName(b)),
   );
@@ -695,6 +770,14 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
     name(edge.source_camera_id) +
     (edge.relationship === "overlap" ? " ↔ " : " → ") +
     name(edge.target_camera_id);
+  const protectedSuggestion = suggestion && suggestionProtected(suggestion.edge, policy);
+  const duplicateSuggestion = suggestion && draft.edges.some((edge) => connectionKey(edge) === connectionKey(suggestion.edge));
+  const overlappingSuggestion = suggestion && draft.edges.filter((edge) =>
+    [edge.source_camera_id, edge.target_camera_id].includes(suggestion.edge.source_camera_id) &&
+    [edge.source_camera_id, edge.target_camera_id].includes(suggestion.edge.target_camera_id));
+  const reversedSuggestion = suggestion && suggestion.edge.source_camera_id !== suggestion.original.source_camera_id;
+  const publishedKeys = currentRevision.edges.map(connectionKey);
+  const draftedKeys = draft.edges.map(connectionKey);
 
   return (
     <div className="site-map">
@@ -702,8 +785,8 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
         <div>
           <h1>Camera map</h1>
           <p>
-            Published revision {currentRevision.revision} · {draft.edges.length}{" "}
-            connections in draft
+            {currentRevision.revision ? `Published revision ${currentRevision.revision}` : "No published map"} ·{" "}
+            {draft.edges.length} connections in draft
           </p>
           <p>
             {draftConflict
@@ -735,8 +818,10 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
           <button
             disabled={busy || !undo.length}
             onClick={() => {
-              setRedo((previous) => [draft, ...previous]);
-              setContent(undo.at(-1));
+              const previous = undo.at(-1)!;
+              setRedo((entries) => [{content: draft, base}, ...entries]);
+              setContent(previous.content);
+              setBase(previous.base);
               setUndo(undo.slice(0, -1));
               resetSelection();
             }}
@@ -746,8 +831,9 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
           <button
             disabled={busy || !redo.length}
             onClick={() => {
-              setUndo((previous) => [...previous, draft]);
-              setContent(redo[0]);
+              setUndo((previous) => [...previous, {content: draft, base}]);
+              setContent(redo[0].content);
+              setBase(redo[0].base);
               setRedo(redo.slice(1));
               resetSelection();
             }}
@@ -829,53 +915,52 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
       <MapGeneration
         site={site}
         zone={zone}
-        cameras={registry.cameras}
-        disabled={busy || stale}
-        onDraft={addSuggestion}
+        cameras={labelledCameras}
+        policy={policy}
+        published={publishedKeys}
+        drafted={draftedKeys}
+        onReview={reviewSuggestion}
       />
       <MapUpdates
         site={site}
         zone={zone}
-        cameras={registry.cameras}
-        disabled={busy || stale}
-        onDraft={addSuggestion}
+        cameras={labelledCameras}
+        policy={policy}
+        drafted={draftedKeys}
+        onReview={reviewSuggestion}
       />
-      <details className="site-map-history">
-        <summary>Published revisions</summary>
-        {history.map((version) => (
-          <p key={version.revision}>
-            Revision {version.revision} · {version.edge_count} connections{" "}
-            <button
-              disabled={busy || stale}
-              onClick={() =>
-                void perform(async () => {
-                  const old = await request<Revision>(
-                    url + "/revisions/" + version.revision,
-                  );
-                  edit(initialContent(old));
-                  resetSelection();
-                  setMessage(
-                    "Revision " + version.revision + " loaded as a draft.",
-                  );
-                })
-              }
-            >
-              Load as draft
-            </button>
-          </p>
-        ))}
-        {!history.length && <p>No map published yet.</p>}
-        <button
-          disabled={busy}
-          onClick={() => {
-            if (!matchesSaved && changes &&
-              !window.confirm("Replace your unsaved changes with the published map?")) return;
-            void perform(reloadLatest);
-          }}
-        >
-          Load latest published map
-        </button>
-      </details>
+      {(policy.protected.length > 0 || policy.rejected.length > 0) && (
+        <details className="site-map-history">
+          <summary>Suggestion decisions</summary>
+          {(["protected", "rejected"] as const).flatMap((kind) => policy[kind].map((key) => {
+            const [relationship, from, to] = key.split(":");
+            return <p key={kind + key}>
+              {name(from)} {relationship === "overlap" ? "↔" : "→"} {name(to)}{" "}
+              <span className="ops-pill">{kind === "protected" ? "Protected" : "Rejected"}</span>{" "}
+              <button disabled={busy} onClick={() => void perform(() => setDecision(key, kind, false))}>
+                {kind === "protected" ? "Remove protection" : "Restore for review"}
+              </button>
+            </p>;
+          }))}
+        </details>
+      )}
+      <MapVersions
+        history={history} latest={currentRevision} active={searchMap?.revision ?? null}
+        zone={zone} busy={busy} formatEdge={formatEdge} name={name}
+        read={(revision) => request<Revision>(url + "/revisions/" + revision)}
+        restore={(revision) => {
+          if (hasUnsaved && !window.confirm("Replace your unsaved draft changes with this published revision? You can undo the restore.")) return;
+          edit(initialContent(revision));
+          setBase(currentRevision.revision);
+          setNeighbourFocus("");
+          resetSelection();
+          setMessage(`Revision ${revision.revision} restored into the draft.`);
+        }}
+        loadLatest={() => {
+          if (hasUnsaved && !window.confirm("Replace your unsaved changes with the latest published map?")) return;
+          void perform(reloadLatest);
+        }}
+      />
       {review && (
         <section className="site-map-review" aria-label="Publication preview">
           <h2>Publish map</h2>
@@ -937,13 +1022,42 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
           </div>
         </section>
       )}
+      <div className="map-navigation site-map-actions" aria-label="Map navigation">
+        <button aria-pressed={!listOnly} onClick={() => setListOnly(false)}>Diagram view</button>
+        <button aria-pressed={listOnly} onClick={() => setListOnly(true)}>List view</button>
+        <button disabled={!Object.keys(draft.layout).length || listOnly}
+          onClick={() => {
+            setNeighbourFocus("");
+            focusArea(Object.values(draft.layout));
+          }}>Fit map to view</button>
+        <button disabled={!selectedCamera || !draft.layout[selectedCamera] || listOnly}
+          aria-pressed={Boolean(neighbourFocus)}
+          onClick={() => {
+            if (neighbourFocus) {
+              setNeighbourFocus("");
+              focusArea(Object.values(draft.layout));
+              return;
+            }
+            const neighbours = draft.edges.flatMap((edge) => edge.source_camera_id === selectedCamera
+              ? [edge.target_camera_id] : edge.target_camera_id === selectedCamera ? [edge.source_camera_id] : []);
+            setNeighbourFocus(selectedCamera);
+            focusArea([selectedCamera, ...neighbours].map((id) => draft.layout[id]).filter(Boolean));
+          }}>
+          {neighbourFocus ? "Show all cameras" : "Focus neighbours"}
+        </button>
+      </div>
       <div className="site-map-workspace">
         <aside className="site-map-cameras" aria-label="Camera locations">
           <h2>Cameras</h2>
+          <label className="map-camera-finder">Find a camera
+            <input type="search" value={cameraQuery} placeholder="Camera or location"
+              onChange={(event) => setCameraQuery(event.target.value)} />
+          </label>
           {groups.map((location) => (
+            visibleCameras.some((camera) => camera.location_id === location) &&
             <section key={location ?? "unassigned"}>
               <h3>{placeName(location)}</h3>
-              {cameras
+              {visibleCameras
                 .filter((camera) => camera.location_id === location)
                 .map((camera) => (
                   <button
@@ -973,8 +1087,9 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
             </section>
           ))}
           {!cameras.length && <p>Add cameras in Setup to draw a map.</p>}
+          {cameras.length > 0 && !visibleCameras.length && <p>No matching cameras.</p>}
         </aside>
-        <section className="site-map-canvas" aria-label="Camera layout">
+        <section className="site-map-canvas" aria-label="Camera layout" hidden={listOnly}>
           <div className="site-map-canvas-bar">
             <p>
               Drag the background to pan or pinch to zoom. Drag a camera or use
@@ -1051,7 +1166,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
                 >
                   <defs>
                     <marker
-                      id="site-map-arrow"
+                      id={arrowId}
                       markerUnits="userSpaceOnUse"
                       markerWidth="18"
                       markerHeight="18"
@@ -1065,7 +1180,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
                       />
                     </marker>
                   </defs>
-                  {draft.edges.map((edge, index) => {
+                  {[...draft.edges, ...(suggestion ? [suggestion.edge] : [])].map((edge, index) => {
                     const a = shownPoint(edge.source_camera_id),
                       b = shownPoint(edge.target_camera_id);
                     if (!a || !b || (a.x === b.x && a.y === b.y)) return null;
@@ -1080,9 +1195,11 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
                     const x = 74 - (dy / length) * offset,
                       y = 28 + (dx / length) * offset;
                     const transition = edge.relationship === "transition";
+                    const overlay = index === draft.edges.length;
+                    const faded = nearbyIds.size > 0 && !(nearbyIds.has(edge.source_camera_id) && nearbyIds.has(edge.target_camera_id));
                     const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
                     return (
-                      <g key={index}>
+                      <g key={index} className={overlay ? "map-evidence-arrow" : faded ? "map-dimmed" : undefined}>
                         <line
                           x1={a.x + x + t * dx}
                           y1={a.y + y + t * dy}
@@ -1093,9 +1210,9 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
                               ? "selected"
                               : edge.relationship
                           }
-                          strokeDasharray={transition ? undefined : "7 5"}
+                          strokeDasharray={transition && !overlay ? undefined : "7 5"}
                           markerEnd={
-                            transition ? "url(#site-map-arrow)" : undefined
+                            transition ? `url(#${arrowId})` : undefined
                           }
                         />
                         {transition && (
@@ -1111,6 +1228,13 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
                     );
                   })}
                 </svg>
+                {suggestion && [suggestion.edge.source_camera_id, suggestion.edge.target_camera_id]
+                  .filter((id) => !draft.layout[id]).map((id) => (
+                    <div className="map-evidence-camera" key={id}
+                      style={{left: evidenceLayout[id].x, top: evidenceLayout[id].y}}>
+                      <Camera size={17} /> {name(id)}
+                    </div>
+                  ))}
                 {cameras
                   .filter((camera) => draft.layout[camera.id])
                   .map((camera) => {
@@ -1126,7 +1250,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
                     return (
                       <button
                         key={camera.id}
-                        className="site-map-node"
+                        className={`site-map-node${nearbyIds.size && !nearbyIds.has(camera.id) ? " map-dimmed" : ""}`}
                         aria-pressed={selectedCamera === camera.id}
                         style={{ left: point.x, top: point.y }}
                         disabled={busy}
@@ -1204,9 +1328,49 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
           <p className="site-map-legend">
             Solid arrows show directed transitions. Dashed lines show
             overlapping views. Diagram positions have no physical scale.
+            {suggestion && " The highlighted arrow shows the suggestion under review."}
           </p>
         </section>
-        <aside className="site-map-inspector">
+        <aside className="site-map-inspector" ref={inspector} tabIndex={-1}
+          aria-label={suggestion ? "Review suggestion" : "Map connections"}>
+          {suggestion && (
+            <section className="map-suggestion-review" aria-label="Selected suggestion">
+              <h2>Review suggestion</h2>
+              <SuggestionCard site={site} zone={zone} name={name} runId={suggestion.run} suggestion={suggestion.original}>
+                {reversedSuggestion && <p>Proposed direction {name(suggestion.edge.source_camera_id)} → {name(suggestion.edge.target_camera_id)}. Enter travel times in the draft if you have evidence for this direction.</p>}
+                {protectedSuggestion && <p>This camera pair has a protected manual connection.</p>}
+                {duplicateSuggestion && <p>This connection is already in the draft.</p>}
+                {!duplicateSuggestion && !protectedSuggestion && Boolean(overlappingSuggestion?.length) &&
+                  <p>{overlappingSuggestion!.length} existing connection(s) between these cameras. Accepting adds a separate connection.</p>}
+                <div className="site-map-actions">
+                  {suggestion.edge.relationship === "transition" && (
+                    <button disabled={busy} onClick={() => {
+                      const next = reversedSuggestion ? suggestion.original : {
+                        ...suggestion.edge,
+                        source_camera_id: suggestion.edge.target_camera_id,
+                        target_camera_id: suggestion.edge.source_camera_id,
+                        travel_seconds: null,
+                      };
+                      setSuggestion({ ...suggestion, edge: next });
+                    }}>{reversedSuggestion ? "Use suggested direction" : "Reverse direction"}</button>
+                  )}
+                  <button className="site-map-primary" disabled={busy || stale || protectedSuggestion || duplicateSuggestion}
+                    onClick={() => void perform(async () => {
+                      const currentPolicy = await request<MapReviewPolicy>(url + "/updates");
+                      setPolicy(currentPolicy);
+                      if (suggestionProtected(suggestion.edge, currentPolicy) ||
+                          currentPolicy.rejected.includes(connectionKey(suggestion.original))) {
+                        throw new Error("This suggestion is protected or rejected. Review the current decisions.");
+                      }
+                      addSuggestion(suggestion);
+                    })}>Accept into draft</button>
+                  <button disabled={busy} onClick={() => void perform(() =>
+                    setDecision(connectionKey(suggestion.original), "rejected", true))}>Reject suggestion</button>
+                  <button onClick={() => setSuggestion(undefined)}>Close review</button>
+                </div>
+              </SuggestionCard>
+            </section>
+          )}
           <h2>Connections</h2>
           <div className="site-map-connection-list">
             {draft.edges.map((edge, index) => (
@@ -1216,6 +1380,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
                 disabled={busy}
                 onClick={() => {
                   selectEdge(index);
+                  setSuggestion(undefined);
                   setFormVersion((version) => version + 1);
                 }}
               >
@@ -1232,6 +1397,13 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
           </div>
           {chosen && (
             <div className="site-map-actions">
+              {chosen.provenance !== "indexed archive suggestion" && (
+                <button disabled={busy} aria-pressed={policy.protected.includes(connectionKey(chosen))}
+                  onClick={() => void perform(() => setDecision(connectionKey(chosen), "protected",
+                    !policy.protected.includes(connectionKey(chosen))))}>
+                  {policy.protected.includes(connectionKey(chosen)) ? "Remove protection" : "Protect manual link"}
+                </button>
+              )}
               <button disabled={busy} onClick={resetSelection}>
                 New connection
               </button>
@@ -1251,10 +1423,10 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
               </button>
             </div>
           )}
-          {cameras.length >= 2 && (
+          {!suggestion && cameras.length >= 2 && (
             <ConnectionForm
               key={formVersion}
-              cameras={cameras}
+              cameras={labelledCameras}
               first={selectedCamera}
               edge={chosen}
               onApply={applyConnection}

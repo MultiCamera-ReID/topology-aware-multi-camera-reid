@@ -261,6 +261,96 @@
 }
 .site-map summary {
   cursor: pointer;
+  font-weight: 650;
+}
+.map-navigation {
+  justify-content: flex-start;
+}
+.map-camera-finder {
+  display: grid;
+  gap: 4px;
+  margin-block: 10px;
+  font-size: 0.83rem;
+}
+.map-camera-finder input,
+.map-version-comparison select {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--map-edge);
+  border-radius: 6px;
+  padding: 6px;
+}
+.map-version-list,
+.map-suggestion-queue {
+  list-style: none;
+  padding: 0;
+  margin-block: 12px;
+  display: grid;
+  gap: 8px;
+}
+.map-version-list li,
+.map-suggestion-queue li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.map-version-list li > span {
+  color: var(--map-muted);
+  font-size: 0.82rem;
+}
+.map-version-preview {
+  width: min(100%, 240px);
+  height: auto;
+  border: 1px solid var(--map-edge);
+  border-radius: 8px;
+  background-color: #fbfefd;
+}
+.map-version-comparison {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block-start: 12px;
+}
+.site-map-inspector:focus-visible {
+  outline: 2px solid var(--map-accent);
+}
+.map-suggestion-review {
+  margin-block-end: 16px;
+}
+.map-suggestion-review .ops-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.site-map-lines .map-evidence-arrow line {
+  stroke: #8a4a10;
+  stroke-width: 5;
+}
+.site-map-lines .map-evidence-arrow .site-map-direction circle {
+  fill: #8a4a10;
+}
+.map-evidence-camera {
+  position: absolute;
+  width: 148px;
+  height: 56px;
+  border: 2px dashed #a7631e;
+  border-radius: 9px;
+  background: #fff8e9;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.map-dimmed {
+  opacity: 0.35;
+}
+.site-map-workspace:has(.site-map-canvas[hidden]) {
+  grid-template-columns: minmax(130px, 1fr) minmax(0, 3fr);
+}
+.site-map-workspace:has(.site-map-canvas[hidden]) .site-map-inspector {
+  grid-column: auto;
 }
 @media (max-width: 1150px) {
   .site-map-workspace {
@@ -271,7 +361,8 @@
   }
 }
 @media (max-width: 650px) {
-  .site-map-workspace {
+  .site-map-workspace,
+  .site-map-workspace:has(.site-map-canvas[hidden]) {
     grid-template-columns: minmax(0, 1fr);
   }
   .site-map-viewport {

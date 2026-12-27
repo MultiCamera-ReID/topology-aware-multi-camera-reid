@@ -91,7 +91,7 @@ def check_workspace(page, url, site):
     expect(page.get_by_text("R8a simulated failure", exact=False).filter(visible=True)).to_be_visible()
 
     tab("Camera map")
-    page.get_by_text("Generate camera map", exact=True).click()
+    page.get_by_text("Suggest once", exact=True).click()
     tab("Coverage")
     tab("Camera map")
     expect(page.get_by_text("Camera coverage to compare")).to_be_visible()

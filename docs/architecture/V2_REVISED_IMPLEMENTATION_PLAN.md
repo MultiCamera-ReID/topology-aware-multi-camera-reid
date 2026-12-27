@@ -204,7 +204,7 @@ Request synchronized Sequence 2 MP4s and their conversion manifest at R7, or ret
 
 ## R8 Operator experience and archive controls
 
-The [operator review](../guides/EDIT.md#operator-experience-after-r7e) defines the requested behaviour. R8a through R8e are closed for the local preview.
+The [operator review](../guides/EDIT.md#operator-experience-after-r7e) defines the requested behaviour. R8a through R8f are closed for the local preview.
 
 ### Sequence and dependencies
 
@@ -330,6 +330,12 @@ Browser checks verified activation, switching revisions, stale setting conflicts
 
 **Build.** Rework `web/map-generation.tsx`, `web/map-updates.tsx` and the editor around **Suggest once**, **Keep suggesting** and **Version history**. Show searchable coverage, estimated cost, status and evidence beside highlighted arrows. Keep suggestions separate from accepted changes. Add version comparison, restore into draft, fit-to-view, camera finder, neighbour focus and list navigation.
 
+**Local implementation.** The one-time check reviews indexed coverage, a sampled clip for each ready camera, the time and storage estimate, and progress. Rolling suggestions show their most recent check and retain a completed report when paused for the same cameras. Both workflows open evidence beside the camera map. Operators can reverse a proposed direction, accept it into the draft, reject it or protect a manual camera pair. Migration 0027 adds durable manual protection and the last automatic check time. Duplicate proposals share a queue entry. A corrected direction starts without inferred travel times. Draft acceptance and revision restore require a separate publish action and leave the search preference pinned.
+
+Version history previews a revision and compares its connections and camera positions with another revision. Latest and Used for search are separate badges. Restoring with unsaved edits asks for confirmation and supports undo and redo. Camera names include their locations when names repeat.
+
+**Local checks.** Isolated SCOUT footage exercised zero, one and multiple ready cameras, missing coverage, cancellation, a completed check without usable suggestions, and automatic check and pause. The API retained a completed report and repeated reject and protect requests recorded each decision once. A synthetic transition with two real SCOUT evidence links tested the positive review workflow in the browser. The browser verified footage playback, a protected link, direction correction, draft acceptance, rejection, and that publishing and search activation stayed unchanged. It also verified comparison, cancelled and accepted restore, undo and redo, arrows, trackpad zoom, camera finder, list navigation, neighbour focus, and the narrow empty-map layout.
+
 **Acceptance tests**
 
 1. Exercise zero, one and multiple ready cameras, partial coverage, cancellation and no useful suggestions. A one-time run never enables automatic updates. Turning updates off retains accepted edits.
@@ -411,7 +417,7 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next implementation session.** Start R8f with the map suggestions workflow and clearer version history. Existing local footage is sufficient.
+**Next implementation session.** Start R8g with the locked-person review workspace, synchronized map and timeline, and journey export. Existing local footage is sufficient.
 
 ### R7b local playback evidence
 

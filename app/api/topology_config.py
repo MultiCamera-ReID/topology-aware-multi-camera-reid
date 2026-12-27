@@ -286,9 +286,20 @@ def topology_history(site: UUID, db: SessionDep):
     return (
         db.execute(
             text(
-                """SELECT revision,created_at,jsonb_array_length(edges) AS edge_count
-            FROM archive_topology_revisions WHERE site_id=:site
-            ORDER BY revision DESC LIMIT 100"""
+                """WITH recent AS (
+                    SELECT revision,created_at,edges FROM archive_topology_revisions
+                    WHERE site_id=:site ORDER BY revision DESC LIMIT 100
+                ), active AS (
+                    SELECT r.revision,r.created_at,r.edges FROM archive_topology_revisions r
+                    JOIN archive_map_search pref ON pref.site_id=r.site_id AND pref.revision=r.revision
+                    WHERE r.site_id=:site AND NOT EXISTS (
+                        SELECT 1 FROM recent WHERE recent.revision=r.revision
+                    )
+                )
+                SELECT revision,created_at,jsonb_array_length(edges) AS edge_count FROM recent
+                UNION ALL
+                SELECT revision,created_at,jsonb_array_length(edges) AS edge_count FROM active
+                ORDER BY revision DESC"""
             ),
             {"site": site},
         )
