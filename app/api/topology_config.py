@@ -17,6 +17,7 @@ from pydantic import (
 )
 from sqlalchemy import text
 
+from app.api.registry import require_site
 from app.api.runs import SessionDep
 
 router = APIRouter(prefix="/v2/sites/{site}/topology", tags=["Site topology"])
@@ -75,6 +76,23 @@ class Publish(BaseModel):
     expected_revision: int = Field(ge=0)
     edges: list[Edge] = Field(max_length=5000)
     layout: dict[UUID, Position] | None = Field(default=None, max_length=2000)
+
+
+class SaveDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(ge=0)
+    base_revision: int = Field(ge=0)
+    edges: list[Edge] = Field(max_length=5000)
+    layout: dict[UUID, Position] = Field(max_length=2000)
+
+
+def draft_row(db, site):
+    row = db.execute(
+        text("""SELECT version,base_revision,edges,layout,updated_at
+                FROM archive_topology_drafts WHERE site_id=:site"""),
+        {"site": site},
+    ).mappings().one_or_none()
+    return dict(row) if row is not None else None
 
 
 def current(db, site):
@@ -255,8 +273,6 @@ def topology_revision(site: UUID, revision: int, db: SessionDep):
 
 @router.post("/validate")
 def validate_topology(site: UUID, body: Publish, db: SessionDep):
-    from app.api.registry import require_site
-
     require_site(db, site)
     previous = current(db, site)
     revision = previous["revision"] if previous else 0
@@ -266,16 +282,46 @@ def validate_topology(site: UUID, body: Publish, db: SessionDep):
     return report(body.edges, unconnected)
 
 
+@router.get("/draft")
+def get_draft(site: UUID, db: SessionDep):
+    require_site(db, site)
+    return draft_row(db, site)
+
+
+@router.put("/draft")
+def save_draft(site: UUID, body: SaveDraft, db: SessionDep):
+    require_site(db, site, lock=True)
+    saved = draft_row(db, site)
+    if body.expected_version != (saved["version"] if saved else 0):
+        raise HTTPException(
+            409, "Someone saved a newer draft. Load the saved draft before replacing it."
+        )
+    if body.base_revision and not db.scalar(
+        text("""SELECT revision FROM archive_topology_revisions
+                WHERE site_id=:site AND revision=:base"""),
+        {"site": site, "base": body.base_revision},
+    ):
+        raise HTTPException(422, "That published revision does not exist at this site.")
+    validate_site_edges(db, site, body.edges, body.layout)
+    content = body.model_dump(mode="json")
+    row = db.execute(
+        text("""INSERT INTO archive_topology_drafts(site_id,version,base_revision,edges,layout)
+                VALUES (:site,1,:base,CAST(:edges AS jsonb),CAST(:layout AS jsonb))
+                ON CONFLICT (site_id) DO UPDATE SET
+                    version=archive_topology_drafts.version+1,
+                    base_revision=EXCLUDED.base_revision,edges=EXCLUDED.edges,
+                    layout=EXCLUDED.layout,updated_at=clock_timestamp()
+                RETURNING version,base_revision,edges,layout,updated_at"""),
+        {"site": site, "base": body.base_revision,
+         "edges": json.dumps(content["edges"]), "layout": json.dumps(content["layout"])},
+    ).mappings().one()
+    db.commit()
+    return dict(row)
+
+
 @router.post("")
 def publish_topology(site: UUID, body: Publish, db: SessionDep):
-    if (
-        db.scalar(
-            text("SELECT id FROM archive_sites WHERE id=:site FOR UPDATE"),
-            {"site": site},
-        )
-        is None
-    ):
-        raise HTTPException(404, "Unknown site")
+    require_site(db, site, lock=True)
     previous = current(db, site)
     revision = previous["revision"] if previous else 0
     if revision != body.expected_revision:
@@ -291,20 +337,24 @@ def publish_topology(site: UUID, body: Publish, db: SessionDep):
         else {}
     )
     next_revision = revision + 1
+    edges = [edge.model_dump(mode="json") for edge in body.edges]
+    params = {"site": site, "revision": next_revision, "base": revision,
+              "layout": json.dumps(layout), "edges": json.dumps(edges)}
     db.execute(
         text("""INSERT INTO archive_topology_revisions(site_id,revision,edges,layout)
         VALUES (:site,:revision,CAST(:edges AS jsonb),CAST(:layout AS jsonb))"""),
-        {
-            "site": site,
-            "revision": next_revision,
-            "layout": json.dumps(layout),
-            "edges": json.dumps([edge.model_dump(mode="json") for edge in body.edges]),
-        },
+        params,
+    )
+    db.execute(
+        text("""UPDATE archive_topology_drafts SET base_revision=:revision,version=version+1
+                WHERE site_id=:site AND base_revision=:base
+                  AND edges=CAST(:edges AS jsonb) AND layout=CAST(:layout AS jsonb)"""),
+        params,
     )
     db.commit()
     return {
         "revision": next_revision,
         "layout": layout,
-        "edges": [edge.model_dump(mode="json") for edge in body.edges],
+        "edges": edges,
         "validation": report(body.edges, unconnected),
     }

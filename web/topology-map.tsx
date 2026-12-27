@@ -32,6 +32,8 @@ type Edge = {
 };
 type Content = { layout: Record<string, Point>; edges: Edge[] };
 type Revision = Content & { revision: number };
+type SavedDraft = Content & { version: number; base_revision: number };
+type RecoveryDraft = { base: number; content: Content; version?: number };
 type HistoryEntry = {
   revision: number;
   created_at: string;
@@ -77,11 +79,11 @@ function openPosition(layout: Content["layout"]): Point {
   );
 }
 
-async function request<T>(url: string, body?: object): Promise<T> {
+async function request<T>(url: string, body?: object, method = "POST"): Promise<T> {
   const response = await fetch(
     url,
     body && {
-      method: "POST",
+      method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     },
@@ -97,6 +99,14 @@ async function request<T>(url: string, body?: object): Promise<T> {
     );
   }
   return data;
+}
+
+function contentKey(content: Content) {
+  return JSON.stringify([content.layout, content.edges], (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]))
+      : value,
+  );
 }
 
 function ConnectionForm({
@@ -286,6 +296,8 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   const [published, setPublished] = useState<Revision>();
   const [base, setBase] = useState(0);
   const [content, setContent] = useState<Content>();
+  const [savedDraft, setSavedDraft] = useState<SavedDraft | null>(null);
+  const [draftVersion, setDraftVersion] = useState(0);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [undo, setUndo] = useState<Content[]>([]);
   const [redo, setRedo] = useState<Content[]>([]);
@@ -386,21 +398,29 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
       request<Registry>("/v2/sites/" + site),
       request<Revision>(url),
       request<HistoryEntry[]>(url + "/history"),
+      request<SavedDraft | null>(url + "/draft"),
     ])
-      .then(([info, revision, revisions]) => {
+      .then(([info, revision, revisions, saved]) => {
         if (abort.cancelled) return;
         loaded.current = true;
         setRegistry(info);
         setPublished(revision);
         setHistory(revisions);
-        let saved: { base: number; content: Content } | null = null;
+        setSavedDraft(saved);
+        let recovery: RecoveryDraft | null = null;
         try {
-          saved = JSON.parse(window.localStorage.getItem(storageKey) ?? "null");
+          recovery = JSON.parse(
+            window.sessionStorage.getItem(storageKey) ??
+              (!saved ? window.localStorage.getItem(storageKey) : null) ??
+              "null",
+          );
         } catch {
           setMessage("The local draft could not be loaded.");
         }
-        setBase(saved?.base ?? revision.revision);
-        setContent(saved?.content ?? initialContent(revision));
+        setDraftVersion(recovery?.version ?? saved?.version ?? 0);
+        setBase(recovery?.base ?? saved?.base_revision ?? revision.revision);
+        setContent(recovery?.content ??
+          (saved ? { edges: saved.edges, layout: saved.layout } : initialContent(revision)));
       })
       .catch((reason) => {
         if (!abort.cancelled) setError(String(reason));
@@ -413,14 +433,19 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   useEffect(() => {
     if (!content || !published) return;
     try {
-      window.localStorage.setItem(
+      if (savedDraft?.version === draftVersion && savedDraft.base_revision === base &&
+          contentKey(savedDraft) === contentKey(content)) {
+        window.sessionStorage.removeItem(storageKey);
+        return;
+      }
+      window.sessionStorage.setItem(
         storageKey,
-        JSON.stringify({ base, content }),
+        JSON.stringify({ base, content, version: draftVersion }),
       );
     } catch {
       setMessage("This browser cannot save the draft locally.");
     }
-  }, [base, content, published, storageKey]);
+  }, [base, content, draftVersion, published, savedDraft, storageKey]);
 
   useEffect(() => {
     if (!workspaceActive || !loaded.current) return;
@@ -458,10 +483,13 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   const placeName = (id: string | null) =>
     registry.locations.find((place) => place.id === id)?.name ?? "Unassigned";
   const stale = base !== currentRevision.revision;
-  const changes =
-    JSON.stringify(draft) !== JSON.stringify(initialContent(currentRevision)) ||
-    JSON.stringify(draft.layout) !== JSON.stringify(currentRevision.layout);
-  const requestBody = { expected_revision: base, ...draft };
+  const matchesSaved = Boolean(
+    savedDraft && savedDraft.base_revision === base &&
+    contentKey(savedDraft) === contentKey(draft),
+  );
+  const draftConflict = draftVersion !== (savedDraft?.version ?? 0);
+  const changes = contentKey(draft) !== contentKey(currentRevision);
+  const requestBody = { expected_revision: base, edges: draft.edges, layout: draft.layout };
 
   function edit(next: Content) {
     setUndo((previous) => [...previous.slice(-49), draft]);
@@ -570,18 +598,53 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
     return "Connection added to the draft. Review changes to publish the map.";
   }
 
-  async function reloadLatest() {
-    const [revision, revisions] = await Promise.all([
-      request<Revision>(url),
-      request<HistoryEntry[]>(url + "/history"),
-    ]);
-    setPublished(revision);
-    setBase(revision.revision);
-    setContent(initialContent(revision));
+  function loadContent(next: Content, revision: number) {
+    setBase(revision);
+    setContent({ edges: next.edges, layout: next.layout });
     setUndo([]);
     setRedo([]);
-    setHistory(revisions);
     resetSelection();
+  }
+
+  async function reloadLatest() {
+    const [revision, revisions, saved] = await Promise.all([
+      request<Revision>(url),
+      request<HistoryEntry[]>(url + "/history"),
+      request<SavedDraft | null>(url + "/draft"),
+    ]);
+    setPublished(revision);
+    loadContent(initialContent(revision), revision.revision);
+    setHistory(revisions);
+    setSavedDraft(saved);
+    setDraftVersion(saved?.version ?? 0);
+  }
+
+  async function saveMap() {
+    const saved = await request<SavedDraft>(
+      url + "/draft",
+      {
+        expected_version: draftVersion,
+        base_revision: base,
+        edges: draft.edges,
+        layout: draft.layout,
+      },
+      "PUT",
+    );
+    setSavedDraft(saved);
+    setDraftVersion(saved.version);
+    setMessage("Map draft saved.");
+  }
+
+  async function loadSavedDraft() {
+    const saved = await request<SavedDraft | null>(url + "/draft");
+    if (!saved) {
+      setMessage("There is no saved map draft for this site.");
+      return;
+    }
+    setSavedDraft(saved);
+    setDraftVersion(saved.version);
+    loadContent(saved, saved.base_revision);
+    setMessage("Saved map draft loaded.");
   }
 
   async function perform(action: () => Promise<void>) {
@@ -618,8 +681,33 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
             Published revision {currentRevision.revision} · {draft.edges.length}{" "}
             connections in draft
           </p>
+          <p>
+            {draftConflict
+              ? "A newer saved draft is available."
+              : matchesSaved
+                ? "Draft saved"
+                : changes || savedDraft
+                  ? "Draft changes are unsaved"
+                  : "No draft changes"}
+          </p>
         </div>
         <div className="site-map-actions">
+          <button
+            disabled={busy || matchesSaved || draftConflict}
+            onClick={() => void perform(saveMap)}
+          >
+            Save map
+          </button>
+          <button
+            disabled={busy}
+            onClick={() => {
+              if (!matchesSaved && (changes || savedDraft) &&
+                !window.confirm("Replace your current editor changes with the saved draft?")) return;
+              void perform(loadSavedDraft);
+            }}
+          >
+            Load saved draft
+          </button>
           <button
             disabled={busy || !undo.length}
             onClick={() => {
@@ -706,8 +794,15 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
           </p>
         ))}
         {!history.length && <p>No map published yet.</p>}
-        <button disabled={busy} onClick={() => void perform(reloadLatest)}>
-          Discard draft and load latest
+        <button
+          disabled={busy}
+          onClick={() => {
+            if (!matchesSaved && changes &&
+              !window.confirm("Replace your unsaved changes with the published map?")) return;
+            void perform(reloadLatest);
+          }}
+        >
+          Load latest published map
         </button>
       </details>
       {review && (

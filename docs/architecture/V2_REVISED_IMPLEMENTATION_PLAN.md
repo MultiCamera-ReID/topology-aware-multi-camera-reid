@@ -204,7 +204,7 @@ Request synchronized Sequence 2 MP4s and their conversion manifest at R7, or ret
 
 ## R8 Operator experience and archive controls
 
-The [operator review](../guides/EDIT.md#operator-experience-after-r7e) defines the requested behaviour. R8a through R8c are closed for the local preview. R8d is in local verification.
+The [operator review](../guides/EDIT.md#operator-experience-after-r7e) defines the requested behaviour. R8a through R8d are closed for the local preview. R8e is in progress.
 
 ### Sequence and dependencies
 
@@ -295,7 +295,7 @@ Migration 0024 records a reset hold per camera. Clear revokes active leases, ret
 
 After restarting the isolated worker and lifting the site pause, the selected camera rebuilt all 36 eligible seconds. The standard local preview also passed opening camera reset from Background indexing, reviewing both types of cleanup and cancelling the camera review.
 
-**Remaining acceptance.** Verify saved decisions and published map revisions on a populated reset fixture. The preview uses existing local site access rules. Operator authentication and role-based control of storage actions still need deployment-level verification.
+**Populated fixture.** An indexed search against two copied SCOUT clips produced a saved journey with an accepted sighting and a published map. After clearing, restarting and rebuilding one camera, the saved decision and published revision matched the originals, the source checksum matched and the other camera's evidence and indexed coverage stayed available. The cleared crop returned HTTP 410, and rebuilding restored 36 searchable seconds. A separate journey extended beyond its original search camera. Saving that review increased the selected camera's impact count and invalidated the earlier reset confirmation. Operator access checks remain part of M16 deployment verification.
 
 **Build.** In `web/storage-panel.tsx`, separate original recordings, managed search data, shared disk capacity and saved reviews. Lead with whether indexing can continue. Explain retention in days and storage in readable units. Add one shared impact preview for cleanup, **Clear index** and **Clear and rebuild** from Storage and camera controls. Enforce scope, permissions and confirmation on the server. Block stale previews, drain old work and reject late writes. Keep a durable record of the affected scope so restart or rescanning cannot undo the operator's choice.
 
@@ -308,7 +308,11 @@ After restarting the isolated worker and lifting the site pause, the selected ca
 
 ### R8e — Separate saving, publishing and using a map
 
-**Build.** Add **Save map** and visible save status in `web/map-editor.tsx`. Persist drafts with conflict detection. Keep published versions immutable. Store a site-level **Use this map for search** choice and pinned version separately. Default new sites to off. Show existing sites their previous behaviour and require explicit opt-in before applying a map to new searches. Keep historical runs reproducible.
+**First increment.** The archive camera map in `web/topology-map.tsx` now saves drafts per site with version checks. A conflicting save keeps the editor open. Operators can load the latest saved draft or load the published map. Migration 0025 creates the draft table. Publishing a draft carries its saved copy forward when its content matches exactly. Published history stays available.
+
+Two browser sessions on the isolated SCOUT site verified draft reload, retry after a failed save, rejection of a stale write, and recovery by loading the saved draft. Publishing created a new revision and left the earlier revision intact.
+
+**Next increment.** Store a site-level **Use this map for search** choice and pinned version separately. Default new sites to off. Show existing sites their previous behaviour and require explicit opt-in before applying a map to new searches. Keep historical runs reproducible.
 
 Propagate the effective choice through search planning, execution, grouping, reranking and journey comparison. Record it with each request. Revalidate a changed plan before submission. With the map off, allow explicit filters and observed sightings without graph inference.
 
@@ -403,7 +407,7 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next implementation session.** Finish R8d verification with saved review and map fixtures. Existing local footage is sufficient.
+**Next implementation session.** Wire the R8e search opt-in and pinned map revision through planning, results and journeys. Existing local footage is sufficient.
 
 ### R7b local playback evidence
 

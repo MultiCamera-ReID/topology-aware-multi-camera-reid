@@ -571,12 +571,13 @@ def _camera_reset_scope(site, body, db, *, lock=False):
         ORDER BY q.id
     """), params).all()
     reviews = db.scalar(text("""
-        WITH selected AS (""" + CAMERA_SEGMENTS + """)
         SELECT count(*) FROM archive_journeys j
         WHERE j.site_id=:site AND j.reviewed_at IS NOT NULL
-          AND EXISTS (
-            SELECT 1 FROM archive_request_work rw JOIN archive_feature_work w ON w.id=rw.work_id
-            JOIN selected ON selected.id=w.segment_id WHERE rw.request_id=j.request_id)
+          AND (
+            j.result->'reference'->>'camera_id'=CAST(:camera AS text)
+            OR j.result->'candidates' @> jsonb_build_array(
+                jsonb_build_object('camera_id', CAST(:camera AS text)))
+          )
     """), params)
     policy = db.execute(text("""
         SELECT rolling_days,updated_at FROM archive_cache_policies WHERE site_id=:site

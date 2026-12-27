@@ -421,6 +421,7 @@ def get_journey(site: UUID, request: UUID, journey: UUID, db: SessionDep):
 
 @router.put("/search-requests/{request}/journeys/{journey}/review")
 def save_review(site: UUID, request: UUID, journey: UUID, body: Review, db: SessionDep):
+    require_site(db, site, lock=True)
     row = _journey(db, site, request, journey, lock=True)
     if row["result"] is None or row["version"] != body.version:
         raise HTTPException(
