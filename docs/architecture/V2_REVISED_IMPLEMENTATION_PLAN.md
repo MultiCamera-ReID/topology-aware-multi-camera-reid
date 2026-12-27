@@ -25,11 +25,13 @@ R5 demonstrates the complete investigation on indexed development footage. R7 pr
 | R4 | Draw, edit and publish a camera map | 008, 004 | R3 exit checks |
 | R5 | Lock a sighting, investigate, correct and export a journey | 011, 010 | R2–R4 |
 | R6 | Manage indexing and storage, qualify continuous service and add optional map suggestions | 009, 010 and capacity decision | R3 and R5 retention rules |
-| R7 | Prepare the full showcase and rehearse with the base encoder | 001, 002–011 | R5, R6a demo checks and verified Sequence 2 footage |
+| R7 | Prepare the full showcase and rehearse with the base encoder | 001, 002–011 | R5 and R6a demo checks. Full Sequence 2 footage for final acceptance |
 | M16 | Package, secure and recover the installation | Original M16 plus revised setup | R7 for final acceptance |
 | M17 | Fine-tune and integrate CLIP-ReID, then evaluate the frozen system | EDIT-001 and original M17 plus revised features | R0 protocol, M16 release candidate and verified Sequence 1 partitions |
 
 Use the base encoder through M16. Optional map automation and building qualification can run alongside showcase preparation after the demo checks pass.
+
+Develop R7a through R7e with available clips. If the upload is pending after rehearsal, proceed with M16 installation and recovery work. Complete full R7 acceptance before M16 sign-off and M17.
 
 ## R0 — Preserve the current product and define the revision
 
@@ -152,18 +154,50 @@ Add an independent opt-in switch. Update affected evidence after indexing finish
 
 ## R7 — Full showcase with the base encoder
 
+### R7a ? Video conversion
+
+Convert available folders one camera at a time. Keep source hashes, video checksums and per-frame capture times. Check decoded counts and resume after interruption. [Conversion guide](../guides/V2_SCOUT_VIDEO_CONVERSION.md)
+
+### R7b ? Archive readiness
+
+Run the read-only audit from the repository root with FFprobe on PATH.
+
+```powershell
+python -m scripts.data.audit_scout_archive artifacts/r7a-sequence-2-preview/sequence_2
+```
+
+Review JSON for hashes, resolution, duration, frame count, playback rate, source gaps and decoded presentation times. Local mode allows subsets. Add `--full` for the complete roster and Sequence 2 frames 0?11959 per camera. Exit 1 indicates a failed audit. Compare capture clocks at shared frame numbers. A null spread requires more cameras. Review duplicate stamps and jumps over 250 ms. The initial 250 ms cross-camera limit is provisional. Confirm alignment visually using shared events.
+
+Use `--mib-per-hour` to replace the initial 64.3 MiB per camera-hour estimate with R7c measurements. Free space refers to the video volume. Check database and evidence volumes separately. In Setup, preview discovery and review channel assignments and recording starts using a common demonstration date and each first source frame divided by 10 as the offset. Check playback against the sidecars.
+
+### R7c — Scheduled indexing and capacity
+
+The [local eight-camera run](V2_R7C_CAPACITY.md) completed with 24 cached jobs after worker restart. Use the same interval for R7d.
+
+Register the reviewed interval in an isolated demo site. Run fixed pre-indexing with the base encoder. Measure elapsed time, camera-hours, failed intervals and growth of database, evidence and temporary files. Repeat after restart and check reuse.
+
+### R7d ? Search and investigation
+
+Measure warm search latency and video job counts. Review evidence timestamps, lock a sighting, follow its journey across cameras, correct links and check exported visits against playback.
+
+### R7e ? Rehearsal and reporting
+
+Save the archive report, model version, map revision, prompt timings, gaps and recovery observations. Rehearse locally, then repeat R7b through R7e on the full archive for the exit evidence below.
+
+The [local Sequence 1 rehearsal](V2_R7E_REHEARSAL.md) verified the browser workflow through export and history replay. The report contains the full Sequence 2 acceptance checklist.
+
 | Data | Planned use |
 |---|---|
-| Sequence 1 training | Fine-tune CLIP-ReID using labelled person crops. Exclude identities spanning reserved boundaries. |
-| Sequence 1 validation and development | Select checkpoints, tune thresholds and debug workflows. Mark previously inspected examples as development evidence. |
-| Sequence 1 held-out test | Final scoring after freezing models, map rules, evaluation protocol and release build. |
-| Sequence 2 | Separate academic showcase using the verified roster and intervals. Planning target is 24 cameras at 20 minutes each. |
+| Sequence 1 training | Use 17,851 crops for the same 301 pilot IDs. The expanded 25-camera crop pool is a separate experiment. |
+| Sequence 1 validation and development | Select checkpoints on 42 validation IDs. Record prior use of the eight-camera development footage. |
+| Sequence 1 held-out test | Score the frozen model on the 48-ID labelled crop test. Keep 10 faculty fallback IDs reserved. |
+| Sequence 2 | Separate academic showcase and system evaluation. The local annotation and timestamp roster covers 22 cameras at about 19 minutes 56 seconds each. |
 
-Keep original frames unchanged. Record camera, sequence, timestamps, frame ranges, identity exclusions, purpose and checksums in a versioned manifest. The current eight-camera pilot is a starting point. Recheck boundaries across additional cameras before expanding training. The previous inventory found 25 camera folders for Sequence 1 and 22 for Sequence 2. The local Sequence 2 extraction contains about two minutes each for eight cameras. Verify the supplied corpus before promising full coverage.
+Keep original frames unchanged and preserve frame-to-video timing. The [SCOUT data plan](../guides/V2_SCOUT_DATA_PLAN.md) documents the audited camera roster, the identity splits and the exact inputs for R7, M16 and M17. Verify the full Sequence 2 source folders against this roster before conversion.
 
-Develop the timestamp-aware converter on development footage early. Preserve source timing and gaps and map each output file to source frames. Use a documented demonstration calendar when absolute dates are unavailable. Run the full showcase archive through the same installer as an ordinary folder. Avoid hard-coded camera names, counts and paths.
+Use the R7a converter to preserve source frame order, capture-timestamp provenance and source-frame gaps. Because source timestamp files can contain duplicate timestamps, playback is sequenced at the verified 10 fps frame cadence; the sidecar retains each original capture timestamp for indexing. Use a documented demonstration calendar when absolute dates are unavailable. Run the full showcase archive through the same installer as an ordinary folder. Avoid hard-coded camera names, counts and paths.
 
-Request the specific Sequence 2 showcase files at R7. Check footage duration, synchronization and disk space from the actual files. Schedule the full archive offline. Eight camera-hours are expected at the planning target. Allow roughly 6.6 to 12.9 hours of processing and 0.5 to 1 GiB of derived data before overhead. These are estimates. Reserve a day plus a separate rehearsal, then record the actual numbers.
+Request synchronized Sequence 2 MP4s and their conversion manifest at R7, or retrieve the source frames one camera at a time. Check footage duration, synchronization and disk space from the actual files. The timestamp roster represents about 7.31 camera-hours. Reserve a day plus a separate rehearsal, then record actual indexing time and storage growth.
 
 **Exit evidence.** Account for all available footage and explain every gap. Verify evidence and saved vectors after restart. Rehearse at least 30 representative warm prompts with zero new video jobs and a proposed p95 below five seconds to the first visible results. Demonstrate person lock, camera map and reviewed export with the base encoder. Include generated suggestions if ready.
 
@@ -179,7 +213,7 @@ Demonstrate offline startup with required files already installed, an interrupte
 
 ### M17a — Fine-tune and integrate CLIP-ReID
 
-Begin after M16 acceptance. Request the specific Sequence 1 training and validation files at this point. Verify the manifest and identity boundaries before creating crops. Fine-tune the appearance encoder on training crops, choose the checkpoint on validation data and verify that it reloads in the application. Register it as a distinct model version and retain the base encoder for comparison and rollback.
+Begin after M16 acceptance. Follow the [V2 CLIP-ReID fine-tuning guide](../guides/V2_CLIP_REID_FINETUNING.md) to build the primary package from the local Sequence 1 crop archives and fixed validation set. Verify the manifests and identity boundaries before training. Fine-tune the appearance encoder on training crops, choose the checkpoint on validation data and verify that it reloads in the application. Register it as a distinct model version and retain the base encoder for comparison and rollback.
 
 Schedule appearance re-indexing and recompute dependent associations under the new model version before evaluating it. Reuse compatible tracking and semantic data. Verify that the tuned encoder can run the investigation and export workflow. Freeze the base and tuned configurations and the scoring protocol before opening the held-out test partition.
 
@@ -215,4 +249,41 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next implementation session.** Start R3b with the existing eight-camera Sequence 1 footage. Fix media access and benchmark a short fixed ingest while completing the R3a checks. Finish R3c before the visual map. Request Sequence 2 when R7 starts and the specific training and test partitions at M17.
+**Next implementation session.** Begin M16 installation and recovery work if the full Sequence 2 archive is pending. Repeat R7 acceptance on the full archive when available.
+
+### R7b local playback evidence
+
+Edge at localhost port 5177 opened the registered SCOUT Sequence 1 eight-camera site. All eight players advanced at 4.62–4.64 seconds. The middle seek buffered beyond 2.8 seconds. A repeat waiting for decoded frames showed all eight advancing at 607.41–607.56 seconds after seeking to 598 seconds and at 1195.98 seconds after seeking to 1190 seconds.
+
+Sequence 2 cameras 0 and 2 shared 1,200 frames. Camera 0 minus camera 2 ranged from −448 to +451 ms with a median of −2 ms. Nine frames exceeded 250 ms and the largest difference occurred at frame 11594. Retain the clock review flag pending visual confirmation. Use Sequence 1 for local capacity measurements.
+
+### R7d local API run
+
+Run from the repository root with the preview API and text worker active.
+
+~~~powershell
+.venv-main/Scripts/python.exe -m scripts.processing.r7d_search 1c239d67-8175-4d63-a8c0-9b4db5de2f4a "a person wearing a jacket" "a person wearing a red shirt" "a person carrying a backpack" --review
+~~~
+
+The optional review writes a synthetic rejection to a new investigation for each successful search. Treat this as workflow evidence only. The December 25 interval from 12:55 to 12:57 Asia/Kolkata covered all eight cameras. Jacket and red shirt searches returned 20 results each in 1.063 and 1.985 seconds including planning. JPEG downloads finished at 1.141 and 2.063 seconds. Both returned 30 candidates across six additional cameras. Saved reviews reopened with identical content and stale edits returned HTTP 409. Site feature work held at 96 rows and 61 cumulative attempts across the run. Backpack requests returned the planner's object detector limitation.
+
+### R7d local browser and investigation results
+
+Local validation completed on the preview site. Run `python -m scripts.processing.r7d_browser` with Playwright and Edge installed, the web preview on 5177 and the text worker active. The script creates search history entries and saves timings and first-result screenshots under a dated artifacts/r7d directory. Allow one warm-up, then measure from the search click through first-image decoding and two animation callbacks. Planning and operator review precede the timer.
+
+Each of 30 searches returned 20 results. Median time was 2.112 seconds and nearest-rank p95 was 4.699 seconds, within the proposed five-second target. The site kept 96 feature jobs and 61 cumulative attempts throughout the browser and journey checks. This sample covers clothing prompts in one two-minute window. Repeat with broader prompts during showcase rehearsal.
+
+| Colour | Shirt (s) | Jacket | Hoodie | Sweater | Coat |
+|---|---:|---:|---:|---:|---:|
+| Red | 2.267 | 2.621 | 5.065 | 3.165 | 1.914 |
+| Blue | 1.963 | 2.066 | 2.689 | 1.588 | 2.765 |
+| Black | 3.145 | 2.794 | 3.387 | 4.699 | 1.256 |
+| White | 3.089 | 2.041 | 1.877 | 1.111 | 2.100 |
+| Green | 2.300 | 1.912 | 2.123 | 2.265 | 1.990 |
+| Yellow | 1.344 | 2.410 | 1.454 | 1.089 | 1.454 |
+
+Visual review of the 30 top crops found repeated results across garment types. All five green prompts returned the same green upper garment. Several blue prompts highlighted a blue backpack, and white prompts often matched light trousers. None of the five yellow results clearly showed the requested yellow garment. Treat garment and colour as retrieval cues requiring operator review. Labelled evaluation belongs to M17.
+
+In Edge, the red shirt investigation locked Camera 1 at 12:56:07 IST. A trial acceptance added Camera 2 at 12:56:08 and a rejection excluded another suggestion. The saved timeline and PNG showed exactly these two visits in order. The PDF map matched the PNG pixel for pixel. Its coverage page showed 120 seconds indexed and zero missing for each camera. The trial decisions exercise export behaviour only. Exclude them from identity evaluation.
+
+The preview used published revision 0. Replaying the same 30 candidates with rank_reference and a temporary directed Camera 1 to Camera 2 edge (low uncertainty, 30/45/60 second travel bounds) changed the first candidate from rank 1 at 0.9574 to rank 30 at 0.8721 with travel_prior and timing enabled. This checks scoring sensitivity. Validate real travel times and ranking accuracy against independently reviewed routes before drawing conclusions about the site.
