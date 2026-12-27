@@ -257,7 +257,6 @@ def associate_results(rows, camera_ids, topology_edges, topology_revision, reque
         row.pop("appearance_vector", None)
         row.pop("track_start", None)
         row.pop("track_end", None)
-        row.pop("camera_id", None)
         row.pop("clock_revision", None)
     links = [
         {

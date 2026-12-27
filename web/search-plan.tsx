@@ -2,7 +2,7 @@ import { useId } from "react";
 import { useWorkspaceActive } from "./workspace-active";
 import { Watch } from "./archive";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowLeft, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, LockKeyhole, Search, SlidersHorizontal } from "lucide-react";
 import {
   JourneyReview,
   SavedJourneys,
@@ -117,6 +117,7 @@ type Match = {
   track_key: string;
   media_id: string;
   camera: string;
+  camera_id?: string;
   observed_at: string;
   similarity: number;
   evidence: { box?: number[]; confidence?: number };
@@ -279,11 +280,16 @@ export function SearchPlan({
     journeyId?: string;
   }>();
   const [journeysReload, setJourneysReload] = useState(0);
+  const [journeyOpen, setJourneyOpen] = useState(false);
+  const [reviewDirty, setReviewDirty] = useState(false);
+  const [journeyInstance, setJourneyInstance] = useState(0);
   const lockKey = `personreid-locked:${siteId}:${requestId}`;
   const activeLock = lock?.key === lockKey ? lock : undefined;
   const locked = activeLock?.reference;
   useEffect(() => {
     if (!siteId || !requestId) return;
+    setJourneyOpen(false);
+    setReviewDirty(false);
     try {
       const stored = sessionStorage.getItem(lockKey);
       if (stored) {
@@ -293,14 +299,22 @@ export function SearchPlan({
           reference: data.reference ?? data,
           journeyId: data.journeyId,
         });
+        setJourneyOpen(true);
       }
     } catch {
       // The visible lock still works when browser storage is unavailable.
     }
   }, [lockKey, siteId, requestId]);
 
-  function lockSighting(match?: JourneyEvidence, journeyId?: string) {
+  function lockSighting(match?: JourneyEvidence, journeyId?: string, focus = true) {
+    if (focus && match && activeLock && reviewDirty &&
+        !window.confirm("Open a different review and discard unsaved decisions?")) return;
     setLock(match ? { key: lockKey, reference: match, journeyId } : undefined);
+    if (focus) {
+      setJourneyOpen(Boolean(match));
+      setReviewDirty(false);
+      setJourneyInstance((value) => value + 1);
+    }
     try {
       if (match)
         sessionStorage.setItem(
@@ -311,12 +325,23 @@ export function SearchPlan({
     } catch {
       // Keep the in-page reference usable if storage is blocked.
     }
-    if (match)
+    if (match && focus)
       requestAnimationFrame(() => {
         const panel = document.getElementById(fieldId + "-locked-person");
         panel?.focus({ preventScroll: true });
-        panel?.scrollIntoView({ block: "nearest" });
+        panel?.scrollIntoView({ block: "start" });
       });
+  }
+
+  function returnToResults(changeReference = false) {
+    setJourneyOpen(false);
+    requestAnimationFrame(() => {
+      const match = changeReference ? searchResults?.results.find((row) => row.media_id !== locked?.media_id) : locked;
+      const row = match && document.getElementById(fieldId + "-hit-" + match.media_id);
+      const target = row || document.getElementById(fieldId + "-resume-journey");
+      target?.focus({preventScroll: true});
+      target?.scrollIntoView({block: "nearest"});
+    });
   }
   const [reviewTitle, title] = useState("");
   const [phase, setPhase] = useState("");
@@ -479,6 +504,13 @@ export function SearchPlan({
     () => new Map(cameras.map((item) => [item.id, item.name])),
     [cameras],
   );
+  const cameraLocations = useMemo(() => {
+    const names = new Map(locations.map((place) => [place.id, place.name]));
+    return new Map(cameras.flatMap((camera) => {
+      const location = camera.location_id && names.get(camera.location_id);
+      return location ? [[camera.id, location] as const] : [];
+    }));
+  }, [cameras, locations]);
 
   useEffect(() => {
     api<Site[]>("/v2/sites")
@@ -513,6 +545,7 @@ export function SearchPlan({
     event.preventDefault();
     if (!siteId || busy) return;
     if (context && pending) return refine(event, pending, context);
+    if (!canReplaceReview()) return;
     setBusy(true);
     setError("");
     setResult(undefined);
@@ -536,8 +569,13 @@ export function SearchPlan({
       setBusy(false);
     }
   }
+  function canReplaceReview() {
+    return !reviewDirty || window.confirm("Plan another search and discard unsaved journey decisions?");
+  }
+
   async function revise() {
     if (!siteId || !result?.processing?.plan_id || dirty) return;
+    if (!canReplaceReview()) return;
     setBusy(true);
     setError("");
     setRequestId("");
@@ -569,6 +607,7 @@ export function SearchPlan({
     const plan =
       prior || result?.processing?.plan_id || result?.context_plan_id;
     if (!siteId || !plan || !message.trim()) return;
+    if (!canReplaceReview()) return;
     setBusy(true);
     setError("");
     setRequestId("");
@@ -632,6 +671,10 @@ export function SearchPlan({
         );
       setRequestId(data.id);
       setRequestUrl(data.id);
+      requestAnimationFrame(() => {
+        const results = document.getElementById(fieldId + "-results");
+        if (results?.getClientRects().length) results.scrollIntoView({ block: "start" });
+      });
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -1246,7 +1289,7 @@ export function SearchPlan({
         </section>
       )}
       {requestId && (
-        <section className="plan-result live-results" aria-live="polite">
+        <section id={fieldId + "-results"} className="plan-result live-results" aria-live="polite">
           <div className="result-title">
             <div>
               <p className="eyebrow">ARCHIVE SEARCH</p>
@@ -1433,26 +1476,42 @@ export function SearchPlan({
                 scope. Check coverage gaps and processing status.
               </p>
             )}
-          {indexedOnly && (
+          {indexedOnly && !journeyOpen && (
             <SavedJourneys
               site={siteId}
               request={requestId}
               reload={journeysReload}
+              zone={zone}
               open={(item) => lockSighting(item.reference, item.id)}
             />
+          )}
+          {locked && indexedOnly && !journeyOpen && (
+            <button className="watch" id={fieldId + "-resume-journey"} onClick={() => {
+              setJourneyOpen(true);
+              requestAnimationFrame(() => {
+                const panel = document.getElementById(fieldId + "-locked-person");
+                panel?.focus({preventScroll: true});
+                panel?.scrollIntoView({block: "start"});
+              });
+            }}>Resume locked journey</button>
           )}
           {locked &&
             indexedOnly &&
             (activeLock?.journeyId ||
               (searchResults && searchResults.status !== "processing")) && (
-              <JourneyReview
+              <div hidden={!journeyOpen}>
+                <JourneyReview
                 panelId={fieldId + "-locked-person"}
-                key={locked.media_id}
+                key={requestId + ":" + locked.media_id + ":" + journeyInstance}
                 site={siteId}
                 request={requestId}
                 reference={locked}
                 zone={zone}
                 cameraNames={cameraNames}
+                cameraLocations={cameraLocations}
+                active={journeyOpen}
+                onDirty={setReviewDirty}
+                backToResults={returnToResults}
                 savedId={activeLock?.journeyId}
                 originalScope={
                   saved?.time_range && saved.camera_scope
@@ -1464,17 +1523,26 @@ export function SearchPlan({
                     : undefined
                 }
                 onSaved={(id) => {
-                  lockSighting(locked, id);
+                  lockSighting(locked, id, false);
                   setJourneysReload((value) => value + 1);
                 }}
-                unlock={() => lockSighting()}
-              />
+                unlock={() => { lockSighting(); returnToResults(); }}
+                />
+              </div>
             )}
-          {searchResults?.results.map((match) => (
+          {!journeyOpen && indexedOnly && !!searchResults?.results.length &&
+            searchResults.status !== "processing" && !locked && (
+              <div className="journey-start">
+                <h3>Follow a person across cameras</h3>
+                <p>Check the footage, then choose <strong>Lock person</strong> on a match. You can review other sightings and print the route.</p>
+              </div>
+            )}
+          {!journeyOpen && searchResults?.results.map((match) => (
             <article
               id={fieldId + "-hit-" + match.media_id}
               className="match-card"
               key={match.media_id}
+              tabIndex={-1}
             >
               <img
                 src={`/v2/sites/${siteId}/search-requests/${requestId}/results/${match.media_id}/image`}
@@ -1494,11 +1562,12 @@ export function SearchPlan({
                 />
                 {indexedOnly && searchResults.status !== "processing" && (
                   <button
-                    className="watch"
+                    className="watch journey-primary"
                     type="button"
                     disabled={locked?.media_id === match.media_id}
                     onClick={() => lockSighting(match)}
                   >
+                    <LockKeyhole size={16} aria-hidden="true" />
                     {locked?.media_id === match.media_id
                       ? "Person locked"
                       : locked
@@ -1507,6 +1576,8 @@ export function SearchPlan({
                   </button>
                 )}
                 <span>{stamp(match.observed_at, zone)}</span>
+                <details>
+                <summary>Match details</summary>
                 <span>Cosine similarity {match.similarity.toFixed(3)}</span>
                 <span>
                   Detection confidence{" "}
@@ -1517,6 +1588,7 @@ export function SearchPlan({
                   {match.appearance_group?.slice(-6) ?? "unavailable"}
                   {match.topology_group && ` · Topology group ${match.topology_group.slice(-6)}`}
                 </span>
+                </details>
               </div>
             </article>
           ))}

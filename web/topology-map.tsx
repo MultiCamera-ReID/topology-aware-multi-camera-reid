@@ -784,6 +784,11 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
       <header className="site-map-header">
         <div>
           <h1>Camera map</h1>
+          {searchMap && <strong role="status">
+            {!searchMap.available ? "Search map unavailable"
+              : searchMap.revision ? `Active search map · Version ${searchMap.revision}`
+              : "Search map off"}
+          </strong>}
           <p>
             {currentRevision.revision ? `Published revision ${currentRevision.revision}` : "No published map"} ·{" "}
             {draft.edges.length} connections in draft

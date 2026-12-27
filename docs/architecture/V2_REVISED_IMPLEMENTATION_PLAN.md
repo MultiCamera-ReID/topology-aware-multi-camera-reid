@@ -1,8 +1,8 @@
 # PersonReId revised implementation plan
 
-**Current roadmap for projectV2 · 27 December 2026** — [R8 operator experience and archive controls](#r8-operator-experience-and-archive-controls) is the next implementation phase. It covers EDIT-012 through EDIT-019 and supersedes earlier interface and default-setting guidance where they differ.
+**Current roadmap for projectV2 · 28 December 2026** — [R8h-local](V2_R8H_LOCAL.md) is accepted. Begin the [dedicated R9 plan](V2_R9_IMPLEMENTATION_PLAN.md) for EDIT-020 through EDIT-024 before starting M16.
 
-Keep R0 through R7 as the implementation baseline. Add R8 before M16 installation and recovery. M17 remains the final fine-tuning and evaluation milestone. The original M0 through M15 records describe the earlier implementation.
+Keep R0 through R7 as the implementation baseline. R8 and R9 refine the operator workflow before installation and recovery. M17 remains the final fine-tuning and evaluation milestone. The original M0 through M15 records describe the earlier implementation.
 
 **Product decision.** All video processing happens on a schedule before search. Use a fixed range for an offline showcase and continuous indexing of finalized recordings for a building. Search, follow-ups, History replay and person journeys use saved features and create zero video-processing jobs. Original footage stays on the recorder or mounted archive. PostgreSQL with pgvector stores the searchable features on the analysis server. [Capacity decision and evidence](../decisions/solution.md)
 
@@ -27,12 +27,13 @@ R5 demonstrates the complete investigation on indexed development footage. R7 pr
 | R6 | Manage indexing and storage, qualify continuous service and add optional map suggestions | 009, 010 and capacity decision | R3 and R5 retention rules |
 | R7 | Prepare the full showcase and rehearse with the base encoder | 001, 002–011 | R5 and R6a demo checks. Full Sequence 2 footage for final acceptance |
 | R8 | Simplify everyday operation and validate the 22-camera workflow | 012–019 | Local R7e rehearsal to start. Full R7 evidence for final acceptance |
-| M16 | Package, secure and recover the installation | Original M16 plus revised setup | R8 local acceptance to start. Full R7 and R8 acceptance for sign-off |
+| [R9](V2_R9_IMPLEMENTATION_PLAN.md) | Search by photo, text or both and simplify all seven tabs | 020–024 | R8h-local. Complete R9a–R9h before M16 |
+| M16 | Package, secure and recover the installation | Original M16 plus revised setup and search | R9h local acceptance to start. Full R7, R8h-full and R9 full-site regression for sign-off |
 | M17 | Fine-tune and integrate CLIP-ReID, then evaluate the frozen system | EDIT-001 and original M17 plus revised features | R0 protocol, M16 release candidate and verified Sequence 1 partitions |
 
 Use the base encoder through M16. Optional map automation and building qualification can run alongside showcase preparation after the demo checks pass.
 
-Use the existing eight-camera clips for R8a through R8h-local. If the upload is still pending after these checks, start M16 development. When the archive is ready, run full R7 and R8h-full together on the revised build before signing off M16 or starting M17.
+Use the existing eight-camera clips for R8h-local and R9. M16 development can begin after R9h while the upload is pending. Run full R7, R8h-full and the R9 full-site regression together on the revised build before signing off M16 or starting M17.
 
 ## R0 — Preserve the current product and define the revision
 
@@ -204,7 +205,7 @@ Request synchronized Sequence 2 MP4s and their conversion manifest at R7, or ret
 
 ## R8 Operator experience and archive controls
 
-The [operator review](../guides/EDIT.md#operator-experience-after-r7e) defines the requested behaviour. R8a through R8f are closed for the local preview.
+The [operator review](../guides/EDIT.md#operator-experience-after-r7e) defines the requested behaviour. R8a through R8h-local are closed for the local preview.
 
 ### Sequence and dependencies
 
@@ -344,6 +345,10 @@ Version history previews a revision and compares its connections and camera posi
 
 ### R8g — Review and export a locked person's journey
 
+**Local implementation.** Locking a result opens a review with a persistent reference and a selected clip. The reference and accepted sightings form the numbered route. Possible and rejected sightings have separate layers. Selecting a marker, timeline entry or previous/next button changes the selected footage. The site editor and its search preference are independent of review. Use the investigation scope to check coverage before looking for more sightings. Saved reviews retain camera labels and location where available. A missing image or clip leaves the timeline accessible.
+
+**Local checks.** The [R8g browser rehearsal](../../scripts/processing/r8g_browser.py) used existing indexed SCOUT clips on an isolated site. It exercised repeated visits at a camera, a second camera, an unassigned location, partial coverage, pinned and disabled maps, route fitting and navigation. It verified playback, decision undo after a Storage detour, returning to results, changing the reference, saving and reopening through History. A 390-pixel view exercised single-visit fallback, a simulated missing clip and successful retry. The report check compared time zone, review status, gaps, order, locations and reference labels, verified PNG and PDF downloads and compared the published map and search preference before and after. This checks the operator workflow only. Candidate decisions in the rehearsal are test inputs.
+
 **Build.** Update `web/journey-review.tsx`, `web/person-map.tsx` and `web/journey-export.tsx`. Keep the reference visible, distinguish a comparison from verified identity and synchronize numbered map visits, timeline and clips. Separate reviewed sightings from suggestions. Provide previous/next, fit route, change reference, accept, reject, undo, save, export and return to results.
 
 **Acceptance tests**
@@ -353,6 +358,8 @@ Version history previews a revision and compares its connections and camera posi
 3. Export PNG and PDF. Compare labels, time zone, selected scope, visit order, gaps and review status with the saved review. Exclude unreviewed candidates by default and verify the site map is unchanged.
 
 ### R8h — Validate the complete operator workflow
+
+**R8h-local accepted · 28 December 2026.** [Local rehearsal results and operator corrections](V2_R8H_LOCAL.md) record the eight-camera runs, simulated 22-channel checks and the four tasks that required assistance. The guided lock and print flow passed browser and A4 print-layout checks. The owner confirmed the operator completed the revised flow independently.
 
 **Local gate.** Use real Sequence 1 playback and an isolated 22-channel interface fixture with IDs 0, 2 and 5–24. Clearly label simulated data. Do not infer throughput or synchronization from duplicated footage.
 
@@ -367,9 +374,15 @@ Version history previews a revision and compares its connections and camera posi
 3. Measure first visible results during backlog and after completion separately. Repeat the R7 warm benchmark with at least 30 representative prompts. Report median and p95, hardware, model, map setting and coverage. Proposed warm target is p95 below five seconds. Record any miss and investigate before claiming the target. Confirm zero video jobs attributable to searches.
 4. Check coverage of all eligible camera pairs, up to 231 unordered pairs, and review conflicting suggestions. Export a crowded journey and reopen it after restart. Record the actual number of simultaneous previews tested. A 22-camera archive test does not qualify 22 concurrent video decoders or continuous building-scale service.
 
-**Handoff.** R8h-local unlocks M16 development. R8h-full and the full R7 exit evidence are required for M16 sign-off. Include camera preferences, pauses, draft and active map versions, rebuild recovery and retained journey references in M16 backup and restore tests. M17 stays last.
+**Handoff.** R8h-local unlocks R9a. Carry the operator findings and timing baseline into R9. Include camera preferences, pauses, draft and active map versions, rebuild recovery and retained journey references in M16 backup and restore tests.
+
+## R9 — First-time use and image search
+
+Follow the [R9 implementation plan](V2_R9_IMPLEMENTATION_PLAN.md). R9a–R9c add indexed image and combined search. R9d–R9g simplify Setup, map tools, Storage and investigation workflows. R9h repeats the integrated rehearsal and first-time operator checks. Record results before starting M16.
 
 ## M16 — Installation, access and recovery
+
+Start after R9h. Include the local photo encoder, temporary reference expiry, sign-out, site isolation and History replay after restore in release checks. Complete the [R9 release checks](V2_R9_IMPLEMENTATION_PLAN.md#release-checks) alongside full R7 and R8h-full before sign-off.
 
 Package the supported local deployment with pinned dependencies, model files, database upgrades, worker startup, source access checks and health diagnostics. Exercise first-run setup and upgrades separately. Enforce permissions for setup, searches, map publication, storage changes and export in both UI and API. Protect worker access. Record consequential actions.
 
@@ -417,7 +430,7 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next implementation session.** Start R8g with the locked-person review workspace, synchronized map and timeline, and journey export. Existing local footage is sufficient.
+**Next implementation session.** Start [R9a](V2_R9_IMPLEMENTATION_PLAN.md#r9a--define-temporary-image-input) with temporary photo handling and support for text, image and combined requests in the V2 planner. Reserve the full Sequence 2 archive for the full-site checks.
 
 ### R7b local playback evidence
 

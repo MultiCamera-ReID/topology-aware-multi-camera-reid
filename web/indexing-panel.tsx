@@ -393,16 +393,14 @@ export function IndexingPanel({
         <h2>Background indexing</h2>
         <a href={`/storage?site=${site}`}>Storage and retention</a>
       </div>
-      <p>
-        Index recordings to make them searchable. Search uses the parts already
-        indexed. You can watch registered video while indexing runs.
-      </p>
       <div className="ops-card index-overview">
         <div className="ops-line">
           <div>
             <h3>{!coverage ? "Checking coverage" : !eligibleSeconds ? (workspace?.registering ? "Registering recordings" : "Waiting for recordings") :
               percent(searchableSeconds, eligibleSeconds) + "% searchable"}</h3>
-            {eligibleSeconds > 0 && <p>{duration(searchableSeconds)} ready of {duration(eligibleSeconds)} of recordings</p>}
+            {eligibleSeconds > 0 && <p>Ready for search · {duration(searchableSeconds)} out of {duration(eligibleSeconds)}</p>}
+            {eligibleSeconds > searchableSeconds && <p>You can play available recordings while indexing runs. Search skips times that are still waiting for indexing.</p>}
+            {eligibleSeconds > 0 && <a href={"/coverage?site=" + site}>See searchable times by camera</a>}
           </div>
           {workspace && <button type="button" disabled={!!action}
             onClick={() => changePause(!workspace.paused)}>

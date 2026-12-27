@@ -1,6 +1,8 @@
 # Project V2 product revision log
 
-**Latest review · 27 December 2026** — [Operator experience after R7e](#operator-experience-after-r7e) covers EDIT-012 through EDIT-019. These requests take precedence where the earlier entries differ, particularly manual indexing, map updates and using a published map during search. The earlier order below applies only to EDIT-001 through EDIT-011. This is a requirements review. Scheduling and implementation are separate.
+**Latest review · 28 December 2026** — [First-time use and image search](#first-time-use-and-image-search) covers EDIT-020 through EDIT-024. These are requests for the next plan. The new Setup layout replaces the shortcut instructions in EDIT-013. The new search inputs extend EDIT-007. The underlying indexing, map approval, storage and journey controls remain in scope.
+
+[Operator experience after R7e](#operator-experience-after-r7e) covers EDIT-012 through EDIT-019. Those decisions still take precedence over earlier entries on manual indexing, map updates and using a published map during search. The earlier order below applies only to EDIT-001 through EDIT-011.
 
 See the [R8 implementation plan](../architecture/V2_REVISED_IMPLEMENTATION_PLAN.md#r8-operator-experience-and-archive-controls) for EDIT-012 through EDIT-019. The [full roadmap](../architecture/V2_REVISED_IMPLEMENTATION_PLAN.md) also covers EDIT-001 through EDIT-011 and the final milestones.
 
@@ -360,6 +362,113 @@ After **Lock person**, keep the reference image, camera, location, time and **Ch
 
 **Full-site acceptance scenario, pending footage** — Connect all verified channels, compare each preview and timestamp to its source, assign locations in bulk, select cameras across pages and check synchronized playback while processing. Pause selected cameras, disconnect and reconnect a source, and verify restart recovery. Measure CPU, memory, disk peaks, backlog, failed intervals, time to first searchable footage and completion. Compare indexed search latency during and after processing. Review suggestions across up to 231 unordered camera pairs, inspect a crowded route and export it. Check that no camera silently disappears from selection, progress, results or the map. Record actual measurements before claiming full-site readiness.
 
+## First-time use and image search
+
+**28 December 2026 · [Dedicated R9 implementation plan](../architecture/V2_R9_IMPLEMENTATION_PLAN.md).** A first-time operator should be able to tell what is happening, what to do next and whether an action will change anything. The **Request** lines capture the owner's feedback. Layouts, defaults and additional improvements below are recommendations for review. These entries do not mark implementation or R8h acceptance complete.
+
+**Review evidence.** Compared the supplied Setup screenshots with the running eight-camera Sequence 1 site in Edge at 1366 × 768 and 390 × 844. Visited all seven V2 tabs, expanded a coverage interval and the three map tools, opened the date picker, followed History into a saved journey and checked a site without a connected archive. Reviewed the corresponding components and search endpoints. This walkthrough did not change the archive, submit a search, edit a map or run cleanup. A first-time operator still needs to try the revised flows.
+
+### EDIT-020 | Search by image, description or both
+
+**Request.** Add **Share image** beside the prompt in Search. An operator with a photo and dates can search with the text box empty. An operator with a description can search without a photo. They can also use both in the same search.
+
+| What the operator provides | Expected behaviour |
+|---|---|
+| Image and selected day or time range | Review the selected person and search by appearance. Never request a description. |
+| Description with dates in the prompt or picker | Keep the existing English text flow. Never request an image. |
+| Image and “near the lobby yesterday morning” | Use the image for appearance and the text for place and time. Clarify any ambiguous scope. |
+| Image and “wearing a red jacket” with a time range | Use both visual and clothing evidence. Show both inputs in the review. |
+| Image or description without a usable time | Ask for the missing date or time inline. Retain the image, crop, text and location. |
+| Only dates or an empty person search | Say “Add a photo or describe the person.” Preserve existing coverage questions. |
+
+**Suggested interaction**
+
+1. Keep one form with **Share image**, **Set date and time**, **Set location** and **Plan this search**. Offer **Choose file**, paste and drop. Say “Used only on this PersonReId server.” Show a thumbnail with **Change**, **Crop** and **Remove**. Start with one reference photo per search. Multi-photo matching is a separate decision.
+2. For a group photo, ask “Which person?” and let the operator select a person or crop manually. If detection fails, offer cropping or another photo. Explain unsupported, damaged or oversized files next to the image. Preserve the remaining form on failure or cancellation.
+3. Show one compact proposal with the reference, description, resolved dates in site time, cameras, map status and searchable coverage. Offer a full local day when only a date is chosen and show its bounds. Resolve conflicting dates or locations before submission. Changing any input invalidates the old proposal.
+4. Search only after confirmation. Show **Possible matches** with the camera, time, clip and **Lock person**. Only an actual archive sighting can start a journey. An uploaded image supplies no verified camera or observation time. Never infer a route from the photo alone.
+
+**Why this requires backend work.** The [V2 form](../../web/search-plan.tsx) and [planner](../../app/api/search_plans.py) require text. [Archive retrieval](../../app/api/archive_search.py) expects an original prompt and ranks semantic matches. The [old image picker](../../web/image-query.tsx) and [image API](../../app/api/images.py) target V1 runs. Reuse suitable selection and validation behaviour. V2 needs its own site-scoped image input, planning, retrieval, follow-up and History handling without filler prompts.
+
+- Encode the selected crop locally with the appearance model and preprocessing used by the indexed tracks. Compare compatible appearance vectors within the reviewed scope. For mixed queries, combine the appearance and descriptive rankings explicitly. Keep time and location as filters. Test that changing either input can affect the result. If a model is unavailable or incompatible, explain which input cannot be used and ask before continuing with fewer inputs.
+- Keep the indexed-only rule. Encoding the query photo must never start video indexing. Distinguish **No searchable footage**, **Partial coverage** and **No matches**. Respect the selected map revision and existing site boundaries.
+- Keep the photo in memory across in-app tab changes. Validate file type, size and decoded dimensions on the server. Limit temporary references to the current site and session, expire abandoned queries and clear replaced or removed images. Keep photo bytes out of URLs, logs, persistent browser drafts and History. Save the search type, scope and result references under existing retention rules. Reopening saved results should work without the original photo while evidence remains available. Ask for the image again to rerun an expired query.
+
+**Check** — Exercise every row above, a group photo, an invalid file, an expired reference, a tab detour, a site switch and a model mismatch. Verify no new archive jobs. Reopen an image-only result from History, play the clip, lock a sighting and review the journey. Repeat a text-only search as a regression check.
+
+### EDIT-021 | Give Setup one clear starting point
+
+**Request.** Redesign everything above **Background indexing**. Remove **Site settings** and both shortcut lists entirely. Do not replace them with another checklist or move them into a dropdown.
+
+| Remove from Setup | Current entries |
+|---|---|
+| [Archive setup steps](../../web/registry.tsx) | Connect recordings, Manage cameras, Check camera playback, Prepare footage for search, Review storage |
+| [Finish setup](../../web/archive-setup.tsx) | Prepare footage for search, Review storage and retention, Check playback in Cameras |
+
+**Observed.** All eight links inherited the pale sidebar colour from [archive.css](../../web/archive.css) on a light surface. On the connected site the folder heading began around 606 px down the desktop page and Background indexing around 1,433 px. On mobile indexing began around 1,576 px. A returning user sees connection instructions even when the folder is already connected.
+
+**Suggested layout**
+
+| State | Show first | Reveal only when needed |
+|---|---|---|
+| No folder | **Connect an archive folder** and **Choose folder**. “Your recordings stay where they are.” | Browse permitted server folders, with **Paste path** as an alternative. Explain a missing mount or web-only recorder when relevant. |
+| Folder selected | Folder name, **Scan folder** and **Change**. Show scan progress in place. | Full path, filename rules and time corrections. |
+| Scan completed | “8 cameras found · 1 needs review.” Preview exceptions first. **Connect and start indexing** with a short disk and processing notice. | Per-camera preview, mapping, location and time correction. Keep ambiguous files out until resolved. |
+| Connected | A compact folder row with status, camera count, last scan and **Add folder**. Put **Background indexing** immediately below. | Folder details, rescan, automatic discovery, registration history and access checks. Surface active failures with a recovery action. |
+| Folder unavailable | Name the affected folder, last successful scan and **Retry**. | Diagnostic details. Preserve mappings, indexed work and intentional pauses. |
+
+Keep the existing site selector in the header. Move site creation and **Edit site** out of routine Setup into first-run or administration, preserving a way to create the first site and confirm its time zone. Keep camera naming, location assignment, bulk editing and indexing switches available together under **Cameras**. Retain playback in Cameras and space controls in Storage. Limit sidebar styles to the sidebar.
+
+**Check** — On a fresh installation a person can connect a folder without knowing server terminology. On a healthy connected eight-camera site, the indexing summary is visible without scrolling at both review sizes. Verify the removed links and settings are absent, the folder wizard stays closed on return, and one ambiguous channel does not block verified cameras. Rescanning preserves camera identities and pauses.
+
+### EDIT-022 | Keep the camera map visible while using its tools
+
+**Request.** Replace the long **Suggest once**, **Keep suggesting** and **Version history** dropdowns with simple controls. Opening any of them currently adds a form or history above the editor.
+
+**Suggested design.** Put three labelled controls beside the map toolbar. Open one side panel at a time on desktop and a dismissible sheet on mobile. Keep the current zoom, selection and unsaved draft when closing. Use one sentence of help and one primary action per step.
+
+| Control | First view | Next action |
+|---|---|---|
+| **Suggest once** | Selected cameras, dates and searchable coverage | **Check coverage** → review cost and clock checks → **Find connections**. Show progress, cancellation and candidate arrows. |
+| **Keep suggesting** | On/off state, last check and pending count | **Configure** or **Pause**. Show camera scope, time window and clock checks when configuring. Keep previous decisions. |
+| **Version history** | Dated changes with **Latest** and **Used for search** badges | **Compare** or **Restore to draft**. Warn about unsaved edits. Hide unavailable actions when no versions exist. |
+
+**Check** — A user can run a one-time check without enabling recurring checks, inspect a suggested arrow and return to the same map position. Accepting a suggestion or restoring a version changes only the draft. Keep **Save map**, publish and **Use this map for search** independent. Verify with no published map and with an older version active for search.
+
+### EDIT-023 | Make Storage readable at a glance
+
+**Request.** Keep the existing Storage functionality and simplify its presentation. The current screen shows four technical breakdowns, retention fields, cleanup and camera index controls together.
+
+**Suggested first view** — Answer “Can indexing continue?” first. Show one labelled search-data usage bar, server space available above the reserve and one relevant action if space is low. Say “Your original videos stay in the archive.” Keep the site limit and shared disk separate. Never add their free-space figures together.
+
+- **Space details** opens the breakdown of previews, search features, saved journeys, maps, original recordings, database usage and any reliable forecast.
+- **How long to keep data** opens readable size and day settings with an example of which footage would expire. Preserve the distinction between recording age and time since last use.
+- **Free up space** previews affected cameras, dates, estimated savings and lost search coverage. Keep **Clear camera index** and **Rebuild** separate. Show the consequence for linked evidence before confirmation and allow cancellation.
+
+**Check** — Test healthy, low site budget, low server disk and unavailable readings. An operator can name the limiting factor, tell whether original video is safe, preview cleanup and cancel without changing anything. Unknown capacity must never display as healthy.
+
+### EDIT-024 | Make every tab understandable on first use
+
+**Request.** Apply the first-look principle across the application. The following findings and suggested refinements are proposals for the next review. Preserve the existing Coverage and History workflows from EDIT-006.
+
+| Area | Finding | Recommended refinement |
+|---|---|---|
+| Navigation | The header refresh can discard work and “Open camera registry” points to Setup. | Use the visible tab names everywhere. Refresh current data in place when possible. Keep unsaved work, focus and scroll position across tab changes. |
+| Cameras | The wall shows a shared clock, page size and playback controls. “8 of 8 cameras with footage” describes availability only. | Keep the clock and playback controls together. Label **Can play** and **Ready to search** separately. Show the visible range and total across pages. |
+| Coverage | A short clip is hard to see on a 24-hour bar. Expanded rows list tracking, semantic and appearance stages. | Show exact playable and searchable times with a labelled gap key. Put technical stages under **Details**. Offer **Search this interval** with the camera and time prefilled for review. |
+| Search and results | The form repeats indexed-only guidance. Match cards expose cosine scores, detection confidence and group IDs. | Give one readiness message. Lead with the image, place, time and clip. Put scores under **Why this result?** and explain uncertainty. |
+| History | Repeated prompts look alike. Job counts compete with the date and outcome. | Label **Image**, **Text** or **Image + text**. Show time range, status and **Open saved journey** when available. Keep job counts under details. |
+| Locked journey | The saved view offers Back, Change and Unlock together, plus three sighting lists. | Keep the reference and selected visit visible. Prioritize **Review next** and **Save**. Show what will be exported, including gaps and unsaved changes. Preserve timeline, clip and map selection on mobile. |
+| Camera map | Several editing controls precede the diagram. A new user must infer the difference between saved and active. | Keep the diagram in view with a persistent **Search map off** or **Using version …** label. Show a single first action on an empty map. |
+| Setup and indexing | Some partially indexed cameras show **On** and **No Active Schedule** together. Registration counts have literal question marks between them. | Separate permission to index from actual progress. Show **Preparing**, **Waiting**, **Paused**, **Up to date** or **Needs attention** with a reason and a useful next action. Fix separators and singular/plural labels. |
+| Storage | A healthy site still exposes detailed settings and destructive controls. | Show the limiting resource first and open only the relevant action from EDIT-023. |
+
+**Cross-page checks for the next plan**
+
+- At desktop and phone widths, verify readable contrast, visible keyboard focus, labelled icons, touch targets and status text that works without colour. Test loading, empty, partial, disconnected and retry states. Keep warnings visible when technical details are closed.
+- With the local eight cameras and a separately labelled 22-channel UI fixture, verify page selection, hidden cameras, long names, unassigned locations, late starts and tab detours. Simulated channels cannot establish real throughput or playback timing.
+- Ask a first-time operator to connect a test folder, identify searchable footage, pause one camera, run each search mode, reopen a journey, find the active map and preview cleanup without coaching. Record hesitation, wrong turns and requests for help. Fix and repeat affected tasks before claiming first-use success.
+
 ## Recommended implementation order for EDIT-001 through EDIT-011
 
 1. Apply the branding and navigation change. Establish the shared camera, location and recording-time model in installation and Setup.
@@ -379,7 +488,8 @@ Add new items below as the product review continues. Use `Proposed` until the us
 | Topic | Question or proposed change | Status |
 |---|---|---|
 | Synchronized preview | Start at the first covered instant of the selected day and show gaps on a shared clock. Measure the practical number of simultaneous previews. | Proposed default |
-| Automatic map updates | Refresh the editable draft automatically and publish after operator review. | Proposed default |
+| Automatic map updates | Keep suggestions separate until accepted into the draft. Publishing and enabling map use remain independent under EDIT-015, EDIT-016 and EDIT-022. | Supersedes earlier proposal |
+| Reference photos | Start with one photo and one selected person per search. Keep the query temporary and require reattachment for an expired rerun. Decide whether multiple photos are needed later. | Proposed default |
 | Journey retention | Decide whether locks survive browser restarts and how long reviewed journeys and supporting images should remain available. | Open |
 | Export | Start with PNG and PDF. Decide whether structured exports and optional images are needed. | Proposed default |
 
@@ -391,3 +501,4 @@ Add new items below as the product review continues. Use `Proposed` until the us
 | EDIT-002 to EDIT-006 | Record branding, archive installation, camera administration, synchronized previews and the decision to preserve Coverage and History. | 2026-12-26 |
 | EDIT-007 to EDIT-011 | Record structured search controls, visual map editing, optional graph generation and updates, clearer storage management and exportable person journeys. | 2026-12-26 |
 | EDIT-012 to EDIT-019 | Record the post-R7e operator walkthrough, tab continuity, automatic indexing, map controls, storage, journey review and 22-camera requirements. | 2026-12-27 |
+| EDIT-020 to EDIT-024 | Record image and text search, the simplified Setup, map tools and Storage, and first-time usability findings across all seven tabs. | 2026-12-28 |

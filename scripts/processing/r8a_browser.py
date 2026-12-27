@@ -152,8 +152,14 @@ def check_workspace(page, url, site):
 def check_saved_journey(page, url, site, request):
     page.goto(f"{url.rstrip('/')}/investigate?site={site}&request={request}")
     page.get_by_text("Open journey", exact=False).first.click()
+    expect(page.get_by_text("Locked sighting", exact=True)).to_be_visible()
+    views = page.get_by_role("group", name="Journey view")
+    if views.is_visible():
+        views.get_by_role("button", name="Timeline", exact=True).click()
     expect(page.get_by_text("Reviewed timeline", exact=True)).to_be_visible()
     start = page.locator('.journey-review input[type="datetime-local"]').first
+    if not start.is_visible():
+        page.locator(".journey-review details > summary").filter(has_text="Investigation scope").first.click()
     start.fill("2026-12-25T12:55:01")
     page.get_by_role("navigation").get_by_role("link", name="Storage").click()
     page.get_by_role("navigation").get_by_role("link", name="Search").click()

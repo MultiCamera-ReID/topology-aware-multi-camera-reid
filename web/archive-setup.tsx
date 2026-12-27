@@ -252,12 +252,11 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
 
   return <section className="guidedArchive">
     <h2 id="archive-folder">Connect an archive folder</h2>
-    <p>Choose the folder that holds your camera recordings. PersonReId checks the folder and leaves your videos where they are.</p>
-    <ol className="archiveSteps" aria-label="Connection steps">
+    {(sources.length === 0 || showConnection || !!scan || !!root) && <ol className="archiveSteps" aria-label="Connection steps">
       <li aria-current={!scan ? "step" : undefined}>Choose folder</li>
       <li aria-current={scan && !queued && !completed.size ? "step" : undefined}>Check recordings</li>
       <li aria-current={queued || completed.size ? "step" : undefined}>Connect</li>
-    </ol>
+    </ol>}
     {sources.length > 0 && !showConnection && !scan && !root && !busy && <>
       <p>{sources.length} {sources.length === 1 ? "folder connected" : "folders connected"}. Rescan a connected folder below or add another.</p>
       <button type="button" className="setupSecondary" onClick={() => setShowConnection(true)}>Add another folder</button>
@@ -265,18 +264,15 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
     {(sources.length === 0 || showConnection || !!scan || !!root || busy) &&
       <form aria-label="Choose folder" className="archiveFolderForm"
         onSubmit={event => { event.preventDefault(); void inspect(); }}>
-        <label>Folder path on the PersonReId server
-          <input required maxLength={500} disabled={busy || !!queued} value={root}
-            placeholder="/archive/recordings" onChange={event => choosePath(event.target.value)}/>
-        </label>
+        <p>Choose the folder containing all camera folders. Your videos stay where they are.</p>
         <div className="setupActions">
-          <button type="button" className="setupSecondary" disabled={busy || browsing || !!queued}
+          <button type="button" className={root ? "setupSecondary" : undefined} disabled={busy || browsing || !!queued}
             onClick={() => folderPage ? setFolderPage(undefined) : void browse()}>
             {folderPage ? "Close folder browser" : "Browse server folders"}
           </button>
           {browsing && <span role="status">Loading folders…</span>}
         </div>
-        {folderError && <p role="alert">{folderError} You can also paste a folder path above.</p>}
+        {folderError && <p role="alert">{folderError} You can also paste a folder path below.</p>}
         {folderPage && <div className="setupFolderBrowser" aria-label="Server folders" aria-busy={browsing}>
           <strong>{folderPage.path}</strong>
           <div className="setupActions">
@@ -292,7 +288,14 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
           </li>)}</ul>
           {folderPage.truncated && <small>Showing the first 250 folders. Paste a path to open a folder outside this list.</small>}
         </div>}
-        <small>Use a folder on the server or a shared folder mounted on it. Each camera should have its own folder.</small>
+        <label>Folder path on the PersonReId server
+          <input required maxLength={500} disabled={busy || !!queued} value={root}
+            placeholder="Or paste a path such as /archive/recordings" onChange={event => choosePath(event.target.value)}/>
+        </label>
+        <div className="setupActions">
+          <button disabled={busy || !!queued || !root.trim()}>Scan folder</button>
+          {busy && !scan && <span role="status">Checking the archive folder…</span>}
+        </div>
         <details className="setupHelp">
           <summary>Where do I find this folder?</summary>
           <p>A typical recording lives at <code>/archive/recordings/camera-01/2026-12-25/090000.mp4</code>. Enter the top-level recordings folder once.</p>
@@ -308,10 +311,6 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
           </label>
           <small>Auto detects common names like 20261225_090000.mp4. Enter a pattern such as %Y%m%d_%H%M%S if the times are wrong.</small>
         </details>
-        <div className="setupActions">
-          <button disabled={busy || !!queued || !root.trim()}>Scan folder</button>
-          {busy && !scan && <span role="status">Checking the archive folder…</span>}
-        </div>
       </form>}
     {error && <p role="alert">{error}</p>}
     {scan && <form onSubmit={register}>
@@ -407,7 +406,7 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
       {jobs.map(job => {
         const failed = Object.entries(job.failures);
         return <details key={job.id} open={job.id === queued?.id || (jobs[0].id === job.id && failed.length > 0)}>
-          <summary>{job.done - failed.length} registered ? {job.item_count - job.done} waiting ? {failed.length} need attention</summary>
+          <summary>{job.done - failed.length} registered · {job.item_count - job.done} waiting · {failed.length} need attention</summary>
           <progress value={job.done} max={job.item_count}/>
           {job.waiting_reason && <p role="status">{job.waiting_reason}</p>}
           {failed.map(([name, error]) => <p key={name}>{name} ? {error}</p>)}
@@ -450,10 +449,5 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
             "The worker could not read the same file. Check its archive mount."}</small>}
       </div>)}
     </section>}
-    {(sources.length > 0 || completed.size > 0) && <nav className="registryBar" aria-label="Finish setup">
-      <a href="#indexing">Prepare footage for search</a>
-      <a href={"/storage?site=" + site}>Review storage and retention</a>
-      <a href={"/?site=" + site}>Check playback in Cameras</a>
-    </nav>}
   </section>;
 }

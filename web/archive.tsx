@@ -299,7 +299,7 @@ function state(segment: Segment) {
   if (values.includes("pending")) return "Queued";
   if (values.includes("evicted")) return "Expired";
   if (values.length === 3 && values.every((x) => x === "complete"))
-    return "Indexed";
+    return "Searchable";
   return values.length ? "Partial" : "Unprocessed";
 }
 const media = (site: string, id: string) =>
@@ -415,6 +415,7 @@ export function Watch({
 function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info; coverage: boolean; initialDay: string }) {
   const [date, set] = useState(initialDay);
   const [filter, search] = useState("");
+  const [locationFilter, setLocationFilter] = useState("");
   const [expanded, expand] = useState<string[]>([]);
   const [minute, choose] = useState("");
   const [locations, setLocations] = useState(info.locations);
@@ -427,11 +428,12 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
     expand((old) =>
       old.includes(id) ? old.filter((x) => x !== id) : [...old, id],
     );
-  const cameras = info.cameras.filter((c) =>
-    c.name.toLowerCase().includes(filter.trim().toLowerCase()),
-  ).map(camera => ({
+  const cameras = info.cameras.map(camera => ({
     ...camera, location_id: camera.id in assignments ? assignments[camera.id] : camera.location_id,
-  }));
+  })).filter(camera =>
+    camera.name.toLowerCase().includes(filter.trim().toLowerCase()) &&
+    (!locationFilter || (camera.location_id ?? "unassigned") === locationFilter)
+  );
   return (
     <>
       <div className="line">
@@ -502,6 +504,12 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
                   value={filter}
                   onChange={(e) => search(e.target.value)}
                 />
+                <select aria-label="Filter by location" value={locationFilter}
+                  onChange={event => setLocationFilter(event.target.value)}>
+                  <option value="">All locations</option>
+                  <option value="unassigned">Unassigned</option>
+                  {locations.map(place => <option key={place.id} value={place.id}>{place.name}</option>)}
+                </select>
               </div>
               {!clips.length && (coverage || !data.recordings.length) && (
                 <p className="notice">
@@ -547,8 +555,7 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
                 ))}
               {coverage && (
                 <p>
-                  Open a camera to see exact intervals and processing stages.
-                  Grey areas have no catalogued footage.
+                  Open a camera to see which times are searchable. Grey areas have no recorded footage in the catalogue.
                 </p>
               )}
               {coverage ? <div className="timeline">

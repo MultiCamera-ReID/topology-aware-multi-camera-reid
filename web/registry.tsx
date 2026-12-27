@@ -1,5 +1,5 @@
 import {useEffect,useState,type FormEvent} from "react";
-import { ArrowLeft, Camera, Plus } from "lucide-react";
+import { Camera, Plus } from "lucide-react";
 import { ArchiveSetup } from "./archive-setup";
 import { IndexingPanel } from "./indexing-panel";
 import "./registry.css";
@@ -229,18 +229,15 @@ export function Registry({initial,switchSite}:{initial:string;switchSite:(id:str
     finally{setBusy(false)}
   }
   return <main className="registryPage">
-    <a href="/"><ArrowLeft size={16}/> Cameras</a>
     <h1>Archive setup</h1>
-    <p>Connect a recording folder and check that each camera is named and assigned to the right location.</p>
-    {site && <nav className="registryBar" aria-label="Archive setup steps">
-      <a href="#archive-folder">Connect recordings</a>
-      {!!data?.cameras.length && <a href="#setup-cameras">Manage cameras</a>}
-      <a href={"/?site="+site}>Check camera playback</a>
-      <a href="#indexing">Prepare footage for search</a>
-      <a href={"/storage?site="+site}>Review storage</a>
-    </nav>}
     {error&&<p role="alert">{error}</p>}
     <fieldset disabled={busy}>
+      {data&&current&&<ArchiveSetup key={"archive-"+site} site={site} locations={data.locations} cameras={data.cameras} refresh={async()=>{
+        setData(await request<Snapshot>("/"+site));
+      }}/>}
+      {data&&current&&<IndexingPanel key={site+current.timezone} site={site} zone={current.timezone}
+        cameras={data.cameras.filter(camera=>data.bindings.some(binding=>binding.camera_id===camera.id &&
+          data.sources.some(source=>source.id===binding.source_id && source.adapter==="local-folder")))}/>}
       <details className="setupHelp">
         <summary>Site settings</summary>
         <div className="registryBar">
@@ -256,12 +253,6 @@ export function Registry({initial,switchSite}:{initial:string;switchSite:(id:str
         <label>Time zone<input name="timezone" required defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone}/></label>
         <button>Create site</button>
       </form>}
-      {data&&current&&<ArchiveSetup key={"archive-"+site} site={site} locations={data.locations} cameras={data.cameras} refresh={async()=>{
-        setData(await request<Snapshot>("/"+site));
-      }}/>}
-      {data&&current&&<IndexingPanel key={site+current.timezone} site={site} zone={current.timezone}
-        cameras={data.cameras.filter(camera=>data.bindings.some(binding=>binding.camera_id===camera.id &&
-          data.sources.some(source=>source.id===binding.source_id && source.adapter==="local-folder")))}/>}
       {data&&current&&<div className="registryGrid">
         <section>
           <h2 id="setup-cameras">Manage cameras</h2>

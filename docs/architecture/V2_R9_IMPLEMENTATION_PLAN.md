@@ -1,0 +1,132 @@
+# R9 implementation plan — First-time use and image search
+
+**Planned · 28 December 2026 · projectV2**
+[Requirements for EDIT-020 through EDIT-024](../guides/EDIT.md#first-time-use-and-image-search) · [Project roadmap](V2_REVISED_IMPLEMENTATION_PLAN.md)
+
+An operator should be able to connect a recording folder, see which footage is searchable, find someone from a photo or description, review the actual clips and reopen a saved investigation. The first screen of each task should answer what is happening and what to do next.
+
+**Start after R8h-local.** Keep its eight-camera timings, browser checks and first-time operator findings as the baseline. Use the existing Sequence 1 development clips, approved query photos and a separate simulated 22-channel interface fixture. Keep held-out identities out of development. No external drive, Sequence 2 download or model training is needed for R9a–R9h.
+
+**Finish before M16 development.** All eight stages below require recorded local acceptance. The real 22-camera check is part of M16 release verification. M17 remains last.
+
+## Delivery order
+
+Work in table order for a single developer. Dependencies identify which changes must work together. All stages are pending.
+
+| Stage | Deliverable | Requirements | Depends on |
+|---|---|---|---|
+| R9a | Temporary photo input and V2 search contract | 020 | R8h-local |
+| R9b | Indexed image and combined retrieval | 020 | R9a |
+| R9c | Share image, results and History replay | 020, 024 | R9b |
+| R9d | Simple folder connection and indexing status | 021, 024 | R8h-local |
+| R9e | Camera map toolbar and review panels | 022, 024 | R8e–R8f and R9d shared styling |
+| R9f | Storage status and safe management | 023, 024 | R8d and R9d indexing states |
+| R9g | Consistent navigation, coverage, results and journeys | 024 | R9c–R9f |
+| R9h | Operator rehearsal and regression report | 020–024 | R9a–R9g |
+
+## R9a — Define temporary image input
+
+Update the [V2 planner](../../app/api/search_plans.py), refinement and submission checks. Audit every use of a required or non-null original prompt, including History and follow-ups. Preserve existing text requests and coverage questions. Represent person searches explicitly as text, image or combined. Store the resolved time, camera scope, feature versions and optional map revision with the reviewed plan.
+
+Use one photo and one selected person per search initially. Reuse appropriate validation and crop interactions from the [legacy picker](../../web/image-query.tsx). Keep V2 independent of V1 run IDs. Begin with JPEG, PNG and WebP, at most 8 MiB and 16 megapixels. Check actual decoding, dimensions and orientation server-side, enforce bounds before expensive processing and discard embedded metadata.
+
+Keep the original in browser memory. Process detection and the selected crop locally. Return a short-lived opaque reference bound to the site and session. Proposed initial expiry is 15 minutes of inactivity with a hard limit of one hour. Bound memory and queue size. Clear temporary bytes and descriptors on replacement, removal, cancellation, expiry and site change. Clear server references on restart. Keep them out of persistent drafts, logs, URLs, backups and History. M16 adds authenticated ownership and sign-out checks.
+
+**Acceptance**
+
+- Exercise valid inputs, whitespace, dates alone, an invalid crop, a corrupt file, a misleading extension and both size limits. Reject invalid requests without creating work or persistent media.
+- Reject a reference from another site or session. Simulate expiry, cancellation, worker timeout and restart. Reattach without losing dates or text.
+- Rehearse additive migrations and rollback on a database copy. Compare pre-existing plan, request, map and journey IDs and replay a historical text search.
+
+## R9b — Retrieve from the existing index
+
+Extend [archive retrieval](../../app/api/archive_search.py) and the local [worker](../../scripts/processing/archive_worker.py). Use the base appearance encoder and the exact preprocessing fingerprint used for indexed tracks. Validate vector dimension, normalization and model compatibility. Query encoding is the only new image inference needed at search time after person selection.
+
+| Input | Retrieval decision |
+|---|---|
+| Description | Keep the existing semantic search, sorting and filters. |
+| Photo, optionally with time or place text | Rank compatible tracks by appearance within the reviewed scope. A description and a text worker are unnecessary for this path. |
+| Photo and descriptive attributes | Retrieve both appearance and semantic candidates independently. Combine ranks by track ID before applying the result limit. |
+
+Start mixed retrieval with equal-weight reciprocal rank fusion, summing 1 / (60 + rank) for each list containing the track. Use one-based ranks, one entry per track per list and stable time and track-ID tie breaks. Keep the method and candidate depth versioned. Compare bounded shortlists against exhaustive development fixtures before fixing the depth. Preserve requested chronological ordering. Explain missing modality coverage and require explicit consent before dropping an input.
+
+Apply site, recording revision, time, selected cameras, indexed attempts and feature compatibility before ranking. Recheck changed evidence before returning results. Preserve pinned-map association behaviour. The uploaded photo has no camera or travel time. A journey begins only after the operator locks an archive sighting.
+
+**Acceptance**
+
+- On a deterministic fixture, retrieve a visually similar track absent from the text shortlist. Change only the image, then only the description, and verify each changes the expected mixed ordering. Test ties, duplicated crops and scope exclusions.
+- Exercise no coverage, partial coverage, zero candidates, model mismatch, unavailable worker, stale map and changed index. Never silently broaden scope or fall back to a different search mode.
+- Compare text results with the baseline on unchanged data. Inspect work records for **zero new video jobs** from planning, search, refinement, replay and journey review. Distinguish unrelated scheduled work by ID.
+
+## R9c — Deliver the search and History workflow
+
+Build one [Search form](../../web/search-plan.tsx) with **Share image**, **Set date and time**, **Set location** and **Plan this search**. Support choose, paste and drop, thumbnail, replace, remove and manual crop. For multiple people ask which person to use. Offer manual selection if detection fails. Explain local use and expiry beside the photo.
+
+Show one proposal with the inputs, resolved site-local dates, cameras, search map and gaps. A single day covers local midnight to the next local midnight. Ask inline for missing or conflicting time and location. Retain unchanged inputs across follow-ups and tab switches. Invalidate stale proposals and ignore late responses from replaced images. Require confirmation before retrieval.
+
+Persist a bounded snapshot of submitted result IDs, ordering, scope, versions and review links under the existing retention policy. Revalidate evidence access on replay. Show **Image**, **Text** or **Image + text** in History. Reopening a completed review uses saved references. Rerunning an expired image search requires reattachment. Keep raw photos and query vectors out of saved results.
+
+**Acceptance**
+
+1. Run the six input cases in EDIT-020, including a group photo, an overnight range and a date-only picker with an image. Confirm existing coverage queries still work.
+2. Leave for Storage during planning, return, replace the image and submit once. Verify one request, correct crop and no lost edits. Repeat on mobile and by keyboard.
+3. Play a match, lock it, review, export and reopen through History after expiry and restart. Test missing media and an expired review. Confirm no second inference on replay and no query photo in exports.
+
+## R9d — Simplify Setup
+
+In [Registry](../../web/registry.tsx) and [Archive setup](../../web/archive-setup.tsx), remove both shortcut lists named in EDIT-021, the duplicate back link, **Site settings** and inline **Edit site**. Keep the global site selector. Provide first-site creation with time-zone confirmation and a separate administrative entry for creating or editing sites. Scope sidebar CSS to the sidebar.
+
+| State | Primary experience |
+|---|---|
+| Empty | **Choose folder** on the server, with **Paste path** as an alternative. Show only relevant access guidance. |
+| Selected | **Scan folder**, progress, then a summary of detected cameras, dates and exceptions. |
+| Reviewed | **Connect and start indexing** with a short resource notice. Hold ambiguous files for correction. |
+| Connected | Compact folder status, last scan, camera count and **Add folder**, immediately followed by **Background indexing**. Hide diagnostics and history until requested. |
+| Disconnected | Identify the folder and offer **Retry**. Preserve mappings, pauses and indexed footage. |
+
+Keep naming, preview, location, bulk assignment and per-camera indexing controls together. Separate indexing enabled from work actually running. For partial coverage with no schedule, explain the reason and offer an appropriate recovery action. Never restart intentional pauses or expand a fixed showcase range silently.
+
+**Acceptance** — Start with zero sites. Connect two valid channels and one ambiguous one. Verify automatic preparation, correction, rescan and reconnect without duplicates. Test a paused camera, inactive schedule and failed worker. On a healthy connected eight-camera site the indexing summary is visible without scrolling at 1366 × 768 and 390 × 844. Check all eight shortcuts are absent.
+
+## R9e — Keep the map in view
+
+Replace the stacked expanders with three toolbar controls. Use one side panel on desktop and a dismissible sheet on phones. Preserve selection, zoom, focus and draft state. Show the active search version independently of draft status.
+
+- **Suggest once** reviews cameras, dates, clock validity, cost and coverage before starting. Keep progress, cancel, gaps and arrow review available.
+- **Keep suggesting** shows on/off, last check and pending count. Open settings only to configure scope or pause checks.
+- **Version history** shows dated changes, comparison and distinct latest and active badges. Restore into a draft with an unsaved-work warning.
+
+**Acceptance** — Test an empty map, an older active version and a stale draft. Run one check without enabling recurring checks. Pause recurring checks without losing decisions. Accept, reject, protect and restore connections. Compare the active revision before and after. Only explicit search activation changes it. Verify arrows, trackpad zoom, keyboard dismissal, list view and returning from another tab.
+
+## R9f — Make Storage safe to understand
+
+Lead [Storage](../../web/storage-panel.tsx) with whether indexing can continue, one search-data budget bar, disk space above reserve and one relevant action. Show unknown readings explicitly. Keep shared disk and site budget separate. State that original recordings stay in the archive.
+
+Move breakdowns and forecasts into **Space details**. Explain recording age and inactivity separately in **How long to keep data**. **Free up space** previews affected cameras, dates, evidence and estimated savings. Keep clearing one camera, holding it and rebuilding distinct. Require fresh impact confirmation before destructive changes.
+
+**Acceptance** — Exercise healthy, exhausted budget, low disk and failed readings. Cancel a preview and verify unchanged data. On a disposable copy, invalidate a stale preview, clear one camera, restart and rebuild. Compare original checksums, unaffected cameras, reviews and active map. Verify accurate missing-evidence warnings.
+
+## R9g — Finish the seven-tab walkthrough
+
+Carry R9d–R9f conventions into the remaining screens. Preserve existing routes, deep links, drafts and Back/Forward navigation.
+
+| Area | Change and acceptance check |
+|---|---|
+| Navigation | Use visible tab names consistently. Refresh data in place and preserve focus, scroll and unsaved edits. Check tab changes during active requests and isolation on site change. |
+| Cameras | Separate **Can play** from **Ready to search**. Keep shared time and visible range together. Verify late starts, hidden cameras and 8/8/6 paging. |
+| Coverage | Show exact intervals and labelled gaps. Move stages under Details. **Search this interval** prefills camera and time for review without submission or losing a draft. |
+| Results and History | Lead with clip, time, place and outcome. Put scores under **Why this result?** and job counts under Details. Explain uncertainty and open saved journeys directly. |
+| Journey | Prioritize **Review next** and **Save**. Keep the selected visit synchronized between map, timeline and clip. Verify gaps, unsaved export labels and reviewed-only PNG/PDF output. |
+
+## R9h — Local acceptance before M16
+
+1. Run the production web build, unit and integration suites, updated R8 browser regressions and new R9 tests. Use disposable sites for mutations. Record build, environment, commands, failures and skips in a local acceptance report linked from this plan.
+2. Repeat the [R7e rehearsal](V2_R7E_REHEARSAL.md) on the same eight cameras with map off and pinned. Measure first visible results separately for text, image and combined modes. Record cold starts and at least 30 warm runs per mode, median and p95, input size, coverage and worker load. Compare text with R8h-local. Investigate regressions and report any miss against the proposed five-second warm target. Do not claim identification accuracy from this rehearsal.
+3. Repeat the labelled 22-channel interface fixture with IDs 0, 2 and 5–24. Compare exact page, filtered and all-camera selections. Check all seven tabs at both review widths, keyboard navigation, visible focus, readable contrast, long names, empty states, failed requests and retry.
+4. Observe a first-time operator without coaching on a disposable installation. Ask them to connect a folder, explain readiness, pause one camera, run all three searches, reopen and export a journey, identify the active map and preview then cancel cleanup. Record task completion, wrong turns and assistance. Correct blocked tasks and repeat with a fresh operator. Automated tests cannot close this check.
+
+**Exit decision.** Record pass, fail or pending for each stage with evidence. Require the critical workflows to pass unaided, zero cross-site leakage, zero search-created video jobs, unchanged source files and successful rollback on a copy. Keep unresolved failures visible. Start M16 only after local acceptance.
+
+## Release checks
+
+During M16 verify offline model availability, worker failure recovery, role permissions, sign-out invalidation and restored History without temporary queries. With verified Sequence 2 MP4s, manifest and timestamp sidecars, combine full R7 and R8h-full with all three search modes during indexing and after completion. Recheck actual camera IDs, coverage, clock alignment, storage peaks, latency and crowded journeys. Keep Sequence 2 separate from tuning. Record these results before M16 sign-off.

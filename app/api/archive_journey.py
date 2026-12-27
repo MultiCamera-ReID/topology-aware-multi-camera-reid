@@ -53,6 +53,7 @@ SEARCH = text("""
         WHERE w.site_id=:site AND w.id=ANY(:ids) AND w.state='complete'
     ), eligible AS (
         SELECT t.id AS track_id,cam.id AS camera_id,cam.name AS camera,
+               place.name AS location,
                s.starts_at AS segment_start,r.id AS revision_id,
                r.starts_at AS recording_start,r.ends_at AS recording_end,
                r.clock_revision,
@@ -75,6 +76,7 @@ SEARCH = text("""
             AND rs.available AND rs.current_revision
         JOIN archive_channel_bindings b ON b.site_id=r.site_id AND b.id=r.binding_id
         JOIN archive_cameras cam ON cam.site_id=b.site_id AND cam.id=b.camera_id
+        LEFT JOIN archive_locations place ON place.site_id=cam.site_id AND place.id=cam.location_id
         JOIN archive_tracks t ON t.site_id=s.site_id AND t.work_id=tracking.id
         JOIN archive_appearance_vectors v ON v.site_id=t.site_id AND v.owner_id=t.id
         JOIN archive_model_versions model
@@ -83,7 +85,7 @@ SEARCH = text("""
             AND model.dimensions=1280 AND model.metric='cosine'
         WHERE tracking.stage='tracking'
     ), reference AS (
-        SELECT e.track_id,e.camera_id,e.camera,e.clock_revision,
+        SELECT e.track_id,e.camera_id,e.camera,e.location,e.clock_revision,
                e.track_start,e.track_end,e.embedding,e.revision_id,e.recording_start,
                e.recording_end,
                e.segment_start+o.offset_us*interval '1 microsecond' AS observed_at
@@ -95,7 +97,8 @@ SEARCH = text("""
           AND e.segment_start+o.offset_us*interval '1 microsecond'<:anchor_end
     )
     SELECT ref.track_id AS reference_id,ref.camera_id AS reference_camera_id,
-           ref.camera AS reference_camera,ref.clock_revision AS reference_clock,
+           ref.camera AS reference_camera,ref.location AS reference_location,
+           ref.clock_revision AS reference_clock,
            ref.track_start AS reference_start,ref.track_end AS reference_end,
            ref.observed_at AS reference_observed_at,
            ref.revision_id AS reference_revision_id,
@@ -103,7 +106,7 @@ SEARCH = text("""
            ref.recording_end AS reference_recording_end,candidate.*
     FROM reference ref
     LEFT JOIN LATERAL (
-        SELECT e.track_id,e.camera_id,e.camera,e.revision_id,e.clock_revision,
+        SELECT e.track_id,e.camera_id,e.camera,e.location,e.revision_id,e.clock_revision,
                greatest(e.track_start,:start) AS track_start,
                least(e.track_end,:end) AS track_end,e.recording_start,e.recording_end,
                evidence.media_id,evidence.observed_at,
@@ -218,6 +221,7 @@ def _evaluate(db, site, media, anchor_scope, scope, revision):
         "recording_end": first["reference_recording_end"],
         "camera_id": first["reference_camera_id"],
         "camera": first["reference_camera"],
+        "location": first["reference_location"],
         "track_start": first["reference_start"],
         "track_end": first["reference_end"],
         "clock_revision": first["reference_clock"],

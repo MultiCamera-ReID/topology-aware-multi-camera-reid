@@ -30,8 +30,10 @@ def main():
             click(page, "Find further sightings")
         evaluated = evaluation.value.json()
         result = evaluated["result"]
+        page.get_by_role("button", name=re.compile("^Possible sightings")).click()
         click(page, "Accept sighting")
-        page.get_by_role("button", name="Reject sighting", exact=True).nth(1).click()
+        page.get_by_role("button", name=re.compile("^Possible sightings")).click()
+        click(page, "Reject sighting")
         with page.expect_response(
             lambda response: (
                 response.url.endswith("/review") and response.request.method == "PUT"
@@ -40,6 +42,7 @@ def main():
             click(page, "Save reviewed journey")
         saved = review.value.json()
         assert sorted(saved["decisions"].values()) == ["accepted", "rejected"]
+        page.get_by_role("button", name=re.compile("^Reviewed route")).click()
         timeline = page.locator(".journey-timeline").inner_text()
         click(page, "Export journey map")
         for extension in ("PNG", "PDF"):
@@ -49,6 +52,7 @@ def main():
         page.goto(f"{WEB}/history?site={site}")
         request_id = parse_qs(urlsplit(request_url).query)["request"][0]
         page.locator(f'a[href$="&request={request_id}"]').click()
+        page.get_by_role("button", name="Back to results", exact=True).click()
         with page.expect_response(
             lambda response: response.url.endswith("/journeys/" + saved["id"])
         ) as reopened:
