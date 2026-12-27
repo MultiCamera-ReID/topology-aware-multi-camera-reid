@@ -24,6 +24,8 @@ from app.api.playback import router as playback
 from app.api.processing import router as processing
 from app.api.registry import router as registry
 from app.api.runs import router
+from app.api.search_photos import photos
+from app.api.search_photos import router as search_photos
 from app.api.search_plans import router as search_plans
 from app.api.semantic import router as semantic
 from app.api.sessions import router as sessions
@@ -65,10 +67,19 @@ async def lifespan(_app):
         target=updates_loop, args=(stop,), name="archive-map-updates", daemon=True
     )
     updates_thread.start()
+
+    def expire_photos():
+        while not stop.wait(10):
+            photos.sweep()
+
+    photo_thread = threading.Thread(target=expire_photos, daemon=True)
+    photo_thread.start()
     try:
         yield
     finally:
         stop.set()
+        photo_thread.join(timeout=5)
+        photos.reset()
         thread.join(timeout=5)
         cache_thread.join(timeout=5)
         import_thread.join(timeout=5)
@@ -105,6 +116,7 @@ app.include_router(topology_generation)
 app.include_router(topology_updates)
 app.include_router(on_demand)
 app.include_router(search_plans)
+app.include_router(search_photos)
 app.include_router(archive_processing)
 app.include_router(archive_search)
 app.include_router(archive_journey)

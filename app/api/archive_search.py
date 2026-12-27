@@ -1,10 +1,11 @@
 """Execute confirmed archive searches and retrieve ranked person evidence."""
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
@@ -13,11 +14,14 @@ from app.api.images import infer
 from app.api.on_demand import _existing_request, get_request, inspect_index_snapshot
 from app.api.registry import require_site
 from app.api.runs import SessionDep
-from app.api.search_plans import _features
+from app.api.search_photos import encode_crop, photo_revision, selected_photo
+from app.api.search_plans import search_features
+from app.api.search_replay import restore_rows, save_references
 from app.association.archive import associate_results
 from app.core.archive_media import media_path
 from app.reid.registry import archive_identity
 from app.reid.semantic import MODEL
+from app.search.archive_ranking import DEPTH, checked_vector, fusion, ranking_info
 from app.storage.map_search import pinned_map, require_available, search_preference
 
 router = APIRouter(prefix="/v2/sites/{site}", tags=["Archive search"])
@@ -28,6 +32,7 @@ def submit_search(
     site: UUID,
     plan: UUID,
     db: SessionDep,
+    http: Request,
     idempotency_key: Annotated[
         str, Header(alias="Idempotency-Key", pattern=r"^[a-zA-Z0-9_-]{1,100}$")
     ],
@@ -35,8 +40,10 @@ def submit_search(
     params = {"site": site, "plan": plan, "key": idempotency_key}
     row = (
         db.execute(
-            text("""SELECT scope,expires_at,topology_revision,interpretation FROM archive_processing_plans
-        WHERE site_id=:site AND id=:plan AND original_prompt IS NOT NULL
+            text("""SELECT scope,expires_at,topology_revision,interpretation
+        FROM archive_processing_plans
+        WHERE site_id=:site AND id=:plan AND (original_prompt IS NOT NULL
+          OR interpretation->>'photo_revision' IS NOT NULL)
         FOR UPDATE"""),
             params,
         )
@@ -45,6 +52,7 @@ def submit_search(
     )
     if row is None:
         raise HTTPException(404, "Unknown prompt search plan")
+    photo_revision(site, http, row["interpretation"] or {})
     existing = _existing_request(db, site, idempotency_key)
     if existing:
         if existing["plan_id"] != plan:
@@ -53,7 +61,9 @@ def submit_search(
     if row["expires_at"] <= datetime.now(UTC):
         raise HTTPException(410, "Search review expired. Update the proposal.")
     snapshot = row["scope"].get("indexed_work")
-    if snapshot is None or row["scope"]["features"] != _features():
+    if snapshot is None or row["scope"]["features"] != search_features(
+        row["interpretation"] or {}
+    ):
         raise HTTPException(409, "Search configuration changed. Update the proposal.")
     if not snapshot:
         raise HTTPException(409, "No indexed footage in the reviewed scope.")
@@ -68,7 +78,10 @@ def submit_search(
         row["topology_revision"] != revision
         or (row["interpretation"] or {}).get("map_search_version") != version
     ):
-        raise HTTPException(409, "The search map setting changed. Plan the search again and review the new scope.")
+        raise HTTPException(
+            409,
+            "The search map setting changed. Plan again and review the scope.",
+        )
     ids = [UUID(key) for key in snapshot]
     db.execute(
         text("""SELECT id FROM archive_feature_work
@@ -118,8 +131,33 @@ def query_description(interpretation):
     return "a person"
 
 
+async def query_vectors(site, http, parsed, photo, appearance_model):
+    """Encode only the reviewed inputs and fail the whole query on a missing input."""
+    image_vector = vector = None
+    try:
+        # Keep photo requests inside the local reverse proxy timeout.
+        async with asyncio.timeout(50 if photo else None):
+            if photo:
+                crop = await run_in_threadpool(encode_crop, photo)
+                encoded = await infer(crop, appearance_model[0], "archive-appearance")
+                if encoded.get("preprocessing") != appearance_model[1]:
+                    raise HTTPException(
+                        409, "Appearance preprocessing changed. Check the worker."
+                    )
+                image_vector = checked_vector(encoded, 1280)
+                photo_revision(site, http, parsed)
+            if parsed.get("input_mode") != "image":
+                query = await infer(query_description(parsed).encode(), MODEL, "text")
+                vector = checked_vector(query, 512)
+    except TimeoutError as error:
+        raise HTTPException(
+            503, "Query timed out. Check the local search worker and retry."
+        ) from error
+    return vector, image_vector
+
+
 @router.get("/search-requests/{request}/results")
-async def search_results(site: UUID, request: UUID, db: SessionDep):
+async def search_results(site: UUID, request: UUID, db: SessionDep, http: Request):
     status = await run_in_threadpool(get_request, site, request, db)
     if status["index_changed"]:
         raise HTTPException(409, "Indexed evidence changed. Review the search again.")
@@ -145,7 +183,8 @@ async def search_results(site: UUID, request: UUID, db: SessionDep):
         }
     plan = (
         db.execute(
-            text("""SELECT p.original_prompt,p.interpretation,p.scope,
+            text("""SELECT q.result_refs,q.review_expires_at,p.original_prompt,
+          p.interpretation,p.scope,
           p.topology_revision
         FROM archive_processing_requests q
         JOIN archive_processing_plans p ON p.site_id=q.site_id AND p.id=q.plan_id
@@ -155,39 +194,88 @@ async def search_results(site: UUID, request: UUID, db: SessionDep):
         .mappings()
         .one_or_none()
     )
-    if plan is None or not plan["original_prompt"]:
+    if plan is None or not (
+        plan["original_prompt"] or (plan["interpretation"] or {}).get("photo_revision")
+    ):
         raise HTTPException(404, "Unknown archive search request")
-    if status["indexed_only"] and plan["scope"]["features"] != _features():
-        raise HTTPException(409, "Search configuration changed. Review a new search.")
-    description = query_description(plan["interpretation"])
+    parsed = plan["interpretation"] or {}
+    mode = parsed.get("input_mode", "text")
+    replay = plan["review_expires_at"] is not None
+    photo = None
+    if replay:
+        if (
+            plan["review_expires_at"] <= datetime.now(UTC)
+            or plan["result_refs"] is None
+        ):
+            raise HTTPException(410, "Saved review expired. Start a new search.")
+    else:
+        photo = selected_photo(site, http, parsed)
+        if mode not in {"text", "image", "combined"} or (mode != "text") != bool(photo):
+            raise HTTPException(409, "Review the search inputs again.")
+        if status["indexed_only"] and plan["scope"]["features"] != search_features(
+            parsed
+        ):
+            raise HTTPException(
+                409, "Search configuration changed. Review a new search."
+            )
+    appearance_model = archive_identity(plan["scope"]["features"].get("appearance", ""))
     sort = plan["interpretation"].get("sort", "relevance")
     if sort not in {"relevance", "earliest", "latest"}:
         sort = "relevance"
     limit = plan["interpretation"].get("limit", 20)
     if type(limit) is not int or not 1 <= limit <= 100:
         limit = 20
-    await run_in_threadpool(db.close)
-    query = await infer(description.encode("utf-8"), MODEL, "text")
-    vector = query.get("vector")
-    if not isinstance(vector, list) or len(vector) != 512:
-        raise HTTPException(502, "Semantic worker returned an invalid query vector")
-    if status["indexed_only"]:
+    if replay:
+        restored = await run_in_threadpool(
+            restore_rows, db, site, request, plan["result_refs"]
+        )
+        rows = await run_in_threadpool(
+            hydrate,
+            db,
+            site,
+            restored,
+            appearance_model,
+            mode != "text",
+            mode == "combined",
+        )
+    else:
+        await run_in_threadpool(db.close)
+        vector, image_vector = await query_vectors(
+            site, http, parsed, photo, appearance_model
+        )
+        if status["indexed_only"]:
+            latest = await run_in_threadpool(get_request, site, request, db)
+            if latest["index_changed"]:
+                raise HTTPException(
+                    409, "Indexed evidence changed. Review the search again."
+                )
+        rows = await run_in_threadpool(
+            retrieve,
+            db,
+            site,
+            request,
+            MODEL,
+            vector,
+            sort,
+            limit,
+            appearance_model,
+            image_vector=image_vector,
+        )
+        if photo:
+            photo_revision(site, http, parsed)
+        if status["indexed_only"]:
+            latest = await run_in_threadpool(get_request, site, request, db)
+            if latest["index_changed"]:
+                raise HTTPException(
+                    409, "Indexed evidence changed. Review the search again."
+                )
+
+    if replay:
         latest = await run_in_threadpool(get_request, site, request, db)
         if latest["index_changed"]:
             raise HTTPException(
                 409, "Indexed evidence changed. Review the search again."
             )
-    rows = await run_in_threadpool(
-        retrieve,
-        db,
-        site,
-        request,
-        MODEL,
-        vector,
-        sort,
-        limit,
-        archive_identity(plan["scope"]["features"].get("appearance", "")),
-    )
     topology_row = pinned_map(db, site, plan["topology_revision"])
     topology_edges = topology_row["edges"] if topology_row else []
     camera_ids = (
@@ -205,6 +293,8 @@ async def search_results(site: UUID, request: UUID, db: SessionDep):
         plan["topology_revision"] or 0,
         request,
     )
+    if not replay and status["indexed_only"]:
+        await run_in_threadpool(save_references, db, site, request, rows)
     has_coverage_gap = any(
         item.get("missing_seconds", 0) > 0 for item in status["coverage"]
     )
@@ -218,15 +308,23 @@ async def search_results(site: UUID, request: UUID, db: SessionDep):
         "coverage": status["coverage"],
         "results": rows,
         "association": association,
-        "ranking": "cosine similarity; not a calibrated identity probability",
+        "input_mode": mode,
+        "saved_review": replay,
+        **(parsed.get("retrieval") or ranking_info(mode)),
     }
 
 
-def _rank_slice(db, site, request, model, vector, sort, limit, segment_ids):
-    """Each track belongs to exactly one segment, so local top K is lossless."""
+def _rank_slice(
+    db, site, request, model, vector, sort, limit, segment_ids, *, appearance=None
+):
+    """Only fixed internal SQL fragments vary between the two vector spaces."""
+    source = "archive_appearance_vectors" if appearance else "archive_semantic_vectors"
+    owner = "t.id" if appearance else "m.id"
+    # An absent compatible appearance descriptor is different from an empty frame.
+    join = "LEFT JOIN" if appearance else "JOIN"
     rows = (
         db.execute(
-            text("""WITH ranked AS (
+            text(f"""WITH ranked AS (
             SELECT DISTINCT ON (t.id)
                 t.id AS track_id,t.local_key,o.id AS observation_id,
                 m.id AS media_id,m.locator,cam.name AS camera,
@@ -241,14 +339,14 @@ def _rank_slice(db, site, request, model, vector, sort, limit, segment_ids):
             FROM archive_processing_requests q
             JOIN archive_processing_plans p ON p.site_id=q.site_id AND p.id=q.plan_id
             JOIN archive_request_work rw ON rw.site_id=q.site_id AND rw.request_id=q.id
-            JOIN archive_feature_work semantic ON semantic.site_id=rw.site_id
-                AND semantic.id=rw.work_id AND semantic.stage='semantic'
-                AND semantic.state='complete'
+            JOIN archive_feature_work feature ON feature.site_id=rw.site_id
+                AND feature.id=rw.work_id AND feature.stage=:stage
+                AND feature.state='complete'
             JOIN archive_work_dependencies dependency
-                ON dependency.site_id=semantic.site_id
-                AND dependency.work_id=semantic.id
-            JOIN archive_segments seg ON seg.site_id=semantic.site_id
-                AND seg.id=semantic.segment_id
+                ON dependency.site_id=feature.site_id
+                AND dependency.work_id=feature.id
+            JOIN archive_segments seg ON seg.site_id=feature.site_id
+                AND seg.id=feature.segment_id
             JOIN archive_feature_work tracking ON tracking.site_id=seg.site_id
                 AND tracking.id=dependency.prerequisite_work_id
                 AND tracking.segment_id=seg.id AND tracking.stage='tracking'
@@ -257,11 +355,14 @@ def _rank_slice(db, site, request, model, vector, sort, limit, segment_ids):
                 AND t.work_id=tracking.id
             JOIN archive_observations o ON o.site_id=t.site_id AND o.track_id=t.id
             JOIN archive_media m ON m.site_id=o.site_id AND m.observation_id=o.id
-            JOIN archive_semantic_vectors sv ON sv.site_id=m.site_id
-                AND sv.owner_id=m.id
-            JOIN archive_model_versions mv ON mv.site_id=sv.site_id
-                AND mv.id=sv.model_id
-                AND mv.fingerprint=:model
+            {join} (
+                SELECT v.site_id, v.owner_id, v.embedding
+                FROM {source} v
+                JOIN archive_model_versions mv ON mv.site_id=v.site_id
+                    AND mv.id=v.model_id AND mv.fingerprint=:model
+                    AND mv.metric='cosine' AND mv.dimensions=:dimensions
+                    AND mv.preprocessing=:preprocessing
+            ) sv ON sv.site_id=m.site_id AND sv.owner_id={owner}
             JOIN archive_recording_revisions recording ON recording.site_id=seg.site_id
                 AND recording.id=seg.revision_id
             JOIN archive_revision_status current ON current.site_id=recording.site_id
@@ -275,7 +376,7 @@ def _rank_slice(db, site, request, model, vector, sort, limit, segment_ids):
               AND (CAST(:segment_ids AS uuid[]) IS NULL
                    OR seg.id=ANY(CAST(:segment_ids AS uuid[])))
               AND (NOT (p.scope ? 'indexed_work') OR (
-                  (p.scope->'indexed_work'->>semantic.id::text)::int=semantic.attempt
+                  (p.scope->'indexed_work'->>feature.id::text)::int=feature.attempt
                   AND (p.scope->'indexed_work'->>tracking.id::text)::int
                       =tracking.attempt))
               AND cam.id=ANY(ARRAY(
@@ -291,7 +392,8 @@ def _rank_slice(db, site, request, model, vector, sort, limit, segment_ids):
                clock_revision,track_start,track_end,
                observed_at,similarity,evidence,revision_id,recording_start,recording_end
         FROM ranked
-        ORDER BY CASE WHEN :sort='earliest' THEN observed_at END ASC,
+        ORDER BY (similarity IS NULL) DESC,
+                 CASE WHEN :sort='earliest' THEN observed_at END ASC,
                  CASE WHEN :sort='latest' THEN observed_at END DESC,
                  CASE WHEN :sort='relevance' THEN similarity END DESC,
                  similarity DESC,observed_at,track_id
@@ -299,7 +401,12 @@ def _rank_slice(db, site, request, model, vector, sort, limit, segment_ids):
             {
                 "site": site,
                 "request": request,
-                "model": model,
+                "model": appearance[0] if appearance else model,
+                "stage": "appearance" if appearance else "semantic",
+                "dimensions": 1280 if appearance else 512,
+                "preprocessing": appearance[1]
+                if appearance
+                else "clip-vit-b16-rgb-pad224-v1",
                 "vector": str(vector),
                 "sort": sort,
                 "limit": limit,
@@ -309,6 +416,8 @@ def _rank_slice(db, site, request, model, vector, sort, limit, segment_ids):
         .mappings()
         .all()
     )
+    if rows and rows[0]["similarity"] is None:
+        raise HTTPException(409, "Missing compatible vectors. Check the search index.")
     return rows
 
 
@@ -319,34 +428,78 @@ def _rank_key(row, sort):
 
 
 def retrieve(
-    db, site, request, model, vector, sort, limit, appearance_model, *, slice_size=2048
+    db,
+    site,
+    request,
+    model,
+    vector,
+    sort,
+    limit,
+    appearance_model,
+    *,
+    slice_size=2048,
+    image_vector=None,
 ):
     segments = db.scalars(
         text("""
         SELECT DISTINCT w.segment_id
         FROM archive_request_work rw
         JOIN archive_feature_work w ON w.site_id=rw.site_id AND w.id=rw.work_id
-        WHERE rw.site_id=:site AND rw.request_id=:request AND w.stage='semantic'
+        WHERE rw.site_id=:site AND rw.request_id=:request AND w.stage='tracking'
         ORDER BY w.segment_id
     """),
         {"site": site, "request": request},
     ).all()
-    if len(segments) <= slice_size:
-        rows = _rank_slice(db, site, request, model, vector, sort, limit, None)
-    else:
-        rows = []
+    mixed = image_vector is not None and vector is not None
+    depth = DEPTH if mixed else limit
+
+    def candidates(query, appearance=None):
+        # Each track belongs to one segment. Merge the per-slice top K globally.
+        if len(segments) <= slice_size:
+            return _rank_slice(
+                db,
+                site,
+                request,
+                model,
+                query,
+                sort,
+                depth,
+                None,
+                appearance=appearance,
+            )
+        best = []
         for offset in range(0, len(segments), slice_size):
             local = _rank_slice(
                 db,
                 site,
                 request,
                 model,
-                vector,
+                query,
                 sort,
-                limit,
+                depth,
                 segments[offset : offset + slice_size],
+                appearance=appearance,
             )
-            rows = sorted([*rows, *local], key=lambda row: _rank_key(row, sort))[:limit]
+            best = sorted([*best, *local], key=lambda row: _rank_key(row, sort))[:depth]
+        return best
+
+    rows = candidates(vector) if vector is not None else []
+    if image_vector is not None:
+        visual = candidates(image_vector, appearance_model)
+        if mixed and bool(rows) != bool(visual):
+            raise HTTPException(
+                409,
+                "One index has no matches. Check indexing or choose one input.",
+            )
+        if mixed and sort in ("earliest", "latest"):
+            # Rank the chronological shortlists by relevance before presentation.
+            visual = sorted(visual, key=lambda row: _rank_key(row, "relevance"))
+            rows = sorted(rows, key=lambda row: _rank_key(row, "relevance"))
+        rows = fusion(visual, rows, sort, limit) if mixed else visual
+    return hydrate(db, site, rows, appearance_model, image_vector is not None, mixed)
+
+
+def hydrate(db, site, rows, appearance_model, needs_image, mixed):
     ids = [row["track_id"] for row in rows]
     appearance = {}
     if ids:
@@ -368,6 +521,8 @@ def retrieve(
                 },
             ).all()
         )
+    if needs_image and len(appearance) != len(ids):
+        raise HTTPException(409, "Appearance evidence changed. Review the index.")
     return [
         {
             "track_id": row["track_id"],
@@ -380,6 +535,7 @@ def retrieve(
             "recording_start": row["recording_start"],
             "recording_end": row["recording_end"],
             "similarity": float(row["similarity"]),
+            **({"ranks": row["ranks"]} if mixed else {}),
             "evidence": row["evidence"],
             "camera_id": row["camera_id"],
             "clock_revision": row["clock_revision"],
@@ -422,23 +578,30 @@ def result_image(site: UUID, request: UUID, media: UUID, db: SessionDep):
         JOIN archive_revision_status current ON current.site_id=seg.site_id
             AND current.revision_id=seg.revision_id
             AND current.current_revision AND current.available
-        JOIN archive_feature_work semantic ON semantic.site_id=seg.site_id
-            AND semantic.segment_id=seg.id AND semantic.stage='semantic'
-        JOIN archive_work_dependencies dependency ON dependency.site_id=semantic.site_id
-            AND dependency.work_id=semantic.id
+        JOIN archive_feature_work feature ON feature.site_id=seg.site_id
+            AND feature.segment_id=seg.id
+        JOIN archive_work_dependencies dependency ON dependency.site_id=feature.site_id
+            AND dependency.work_id=feature.id
         JOIN archive_feature_work requested_tracking
             ON requested_tracking.site_id=dependency.site_id
             AND requested_tracking.id=dependency.prerequisite_work_id
             AND requested_tracking.id=tracking.id
-        JOIN archive_request_work rw ON rw.site_id=semantic.site_id
-            AND rw.work_id=semantic.id
+        JOIN archive_request_work rw ON rw.site_id=feature.site_id
+            AND rw.work_id=feature.id
         JOIN archive_processing_requests q
             ON q.site_id=rw.site_id AND q.id=rw.request_id
         JOIN archive_processing_plans p ON p.site_id=q.site_id AND p.id=q.plan_id
         WHERE m.site_id=:site AND m.id=:media AND rw.request_id=:request
+          AND ((q.review_expires_at IS NULL
+                AND p.interpretation->>'photo_revision' IS NULL)
+            OR (q.review_expires_at > now()
+            AND EXISTS (SELECT 1 FROM jsonb_array_elements(q.result_refs) ref
+                        WHERE ref->>'media'=m.id::text)))
+          AND feature.stage=CASE WHEN p.interpretation->>'input_mode'='image'
+              THEN 'appearance' ELSE 'semantic' END
           AND (NOT (p.scope ? 'indexed_work') OR (
-            semantic.state='complete' AND tracking.state='complete'
-            AND (p.scope->'indexed_work'->>semantic.id::text)::int=semantic.attempt
+            feature.state='complete' AND tracking.state='complete'
+            AND (p.scope->'indexed_work'->>feature.id::text)::int=feature.attempt
             AND (p.scope->'indexed_work'->>tracking.id::text)::int=tracking.attempt
             AND seg.starts_at + o.offset_us * interval '1 microsecond'
                 >= (p.scope->>'starts_at')::timestamptz

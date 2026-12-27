@@ -25,13 +25,26 @@ async def poll():
 
 
 @router.post("/semantic-worker/poll")
-async def semantic_poll():
-    return claim(True)
+async def semantic_poll(
+    photos: bool = False, appearance: bool = False, text_jobs: bool = True
+):
+    return claim(True, photos, appearance, text_jobs)
 
 
-def claim(semantic):
+def claim(semantic, photos=False, appearance=False, text_jobs=True):
     for token, (job, future) in pending.items():
-        if job and (job["action"] == "text") == semantic and not future.done():
+        if not job or future.done():
+            continue
+        archive_photo = (
+            job["action"] == "detect" and job["model_id"] == "archive-person"
+        )
+        if job["action"] == "archive-appearance":
+            eligible = appearance
+        elif job["action"] == "text":
+            eligible = semantic and text_jobs
+        else:
+            eligible = not semantic or (photos and archive_photo)
+        if eligible:
             pending[token] = (None, future)
             return dict(token=token, **job)
 

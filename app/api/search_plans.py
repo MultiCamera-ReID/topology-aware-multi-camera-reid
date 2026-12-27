@@ -9,7 +9,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import yaml
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import (
     AwareDatetime,
     BaseModel,
@@ -24,6 +24,8 @@ from sqlalchemy import text
 from app.api.on_demand import PlanRequest, make_indexed_plan
 from app.api.registry import require_site
 from app.api.runs import SessionDep
+from app.api.search_photos import photo_revision
+from app.search.archive_ranking import ranking_info
 from app.search.prompts import _local_time, interpret
 from app.search.refinement import merge_followup
 from app.storage.database import get_settings
@@ -49,7 +51,9 @@ class Area(BaseModel):
 
 class PromptRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    prompt: Prompt
+    prompt: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=2000)
+    ] = ""
     window: LocalWindow | None = None
     area: Area | None = None
     overrides: list[Literal["time", "location"]] = []
@@ -118,7 +122,7 @@ def get_capabilities(site: UUID, db: SessionDep):
             {
                 "intent": "person_search",
                 "state": "available",
-                "evidence": "On-demand detection, tracking and CLIP text search",
+                "evidence": "Search indexed footage by photo, description or both.",
             },
             {
                 "intent": "coverage_query",
@@ -202,7 +206,9 @@ def _record_search_map(interpretation, preference):
     revision = (preference["revision"] or 0) if preference else 0
     interpretation["topology_revision"] = revision
     interpretation["map_search_version"] = preference["version"] if preference else 0
-    interpretation["topology_aware"] = bool(revision and interpretation.get("topology_aware"))
+    interpretation["topology_aware"] = bool(
+        revision and interpretation.get("topology_aware")
+    )
 
 
 def _fingerprint(value):
@@ -243,9 +249,56 @@ def _features():
     }
 
 
+def describe_input(parsed, revision):
+    if not revision:
+        parsed.pop("retrieval", None)
+        parsed["input_mode"] = "text"
+        return
+    if parsed.get("intent") != "person_search":
+        raise HTTPException(422, "Use a photo only for a person search.")
+    attributes = parsed.get("attributes") or {}
+    parsed["input_mode"] = "combined" if any(attributes.values()) else "image"
+    parsed["photo_revision"] = revision
+    parsed["retrieval"] = ranking_info(parsed["input_mode"])
+
+
+def search_features(interpretation):
+    mode = interpretation.get("input_mode", "text")
+    if interpretation.get("photo_revision") and (
+        mode not in ("image", "combined")
+        or interpretation.get("retrieval") != ranking_info(mode)
+    ):
+        raise HTTPException(409, "Search ranking changed. Review a new plan.")
+    features = _features()
+    if interpretation.get("input_mode") == "image":
+        features.pop("semantic")
+    return features
+
+
+def reviewed_preview(preview, interpretation):
+    mode = interpretation.get("input_mode")
+    if mode in ("image", "combined"):
+        required = (
+            "tracking and appearance"
+            if mode == "image"
+            else "tracking, appearance and text"
+        )
+        preview["index_requirement"] = (
+            f"Only intervals with {required} indexes are included."
+        )
+        if not preview["can_submit"]:
+            preview["reason"] = (
+                "No usable indexed coverage. Review gaps or conflicting recordings."
+            )
+    return preview
+
+
 @router.post("")
-def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
+def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep, http: Request):
     timezone, locations, cameras, topology = _site_context(db, site)
+    revision = photo_revision(site, http)
+    if not body.prompt and not revision:
+        raise HTTPException(422, "Add a photo or describe the person.")
     parsed = interpret(
         body.prompt,
         timezone,
@@ -253,8 +306,10 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
         cameras,
         (topology["edges"] or []) if topology else [],
         map_enabled=bool(topology and topology["revision"]),
+        has_photo=bool(revision),
         **_filters(body, timezone, locations),
     )
+    describe_input(parsed, revision)
     _record_search_map(parsed, topology)
     if parsed["status"] != "ready":
         return {
@@ -381,16 +436,16 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
             "processing": None,
         }
 
-    features = _features()
+    features = search_features(parsed)
     request = PlanRequest(
         camera_ids=parsed["camera_scope"]["included_camera_ids"],
         starts_at=start,
         ends_at=end,
         features=features,
     )
-    preview = make_indexed_plan(site, request, db)
+    preview = reviewed_preview(make_indexed_plan(site, request, db), parsed)
     conversation = [
-        {"role": "user", "prompt": body.prompt},
+        {"role": "user", "prompt": body.prompt, "input_mode": parsed["input_mode"]},
         {"role": "assistant", "prompt": "Review the proposed scope and coverage."},
     ]
     db.execute(
@@ -403,7 +458,7 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
             WHERE site_id=:site AND id=:plan"""
         ),
         {
-            "prompt": body.prompt,
+            "prompt": body.prompt or None,
             "interpretation": json.dumps(
                 parsed,
                 default=lambda value: (
@@ -428,23 +483,29 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
         "conversation": conversation,
         "processing": {**preview, "plan_id": preview["id"]},
         "execution_available": preview["can_submit"],
-        "message": "Search uses the reviewed indexed intervals. "
+        "message": preview["index_requirement"]
+        if revision
+        else "Search uses the reviewed indexed intervals. "
         "Set indexing schedules in Setup.",
     }
 
 
 class FollowUpRequest(PromptRequest):
+    prompt: Prompt
     preserve_cameras: bool = False
 
 
 @router.post("/{plan}/follow-up")
-def refine_prompt(site: UUID, plan: UUID, body: FollowUpRequest, db: SessionDep):
+def refine_prompt(
+    site: UUID, plan: UUID, body: FollowUpRequest, db: SessionDep, http: Request
+):
     previous_row = (
         db.execute(
             text(
                 "SELECT original_prompt,interpretation,prompt_turns "
                 "FROM archive_processing_plans "
-                "WHERE site_id=:site AND id=:plan AND original_prompt IS NOT NULL"
+                "WHERE site_id=:site AND id=:plan AND (original_prompt IS NOT NULL "
+                "OR interpretation->>'photo_revision' IS NOT NULL)"
             ),
             {"site": site, "plan": plan},
         )
@@ -453,6 +514,7 @@ def refine_prompt(site: UUID, plan: UUID, body: FollowUpRequest, db: SessionDep)
     )
     if previous_row is None:
         raise HTTPException(404, "Unknown prompt search plan")
+    revision = photo_revision(site, http, previous_row["interpretation"] or {})
     conversation = list(previous_row["prompt_turns"] or [])
     if not conversation and previous_row["original_prompt"]:
         conversation.append({"role": "user", "prompt": previous_row["original_prompt"]})
@@ -465,12 +527,14 @@ def refine_prompt(site: UUID, plan: UUID, body: FollowUpRequest, db: SessionDep)
         cameras,
         (topology["edges"] or []) if topology else [],
         map_enabled=bool(topology and topology["revision"]),
+        has_photo=bool(revision),
         **_filters(body, timezone, locations, previous_row["interpretation"]),
     )
     interpretation = merge_followup(
         dict(previous_row["interpretation"] or {}), parsed, body.prompt
     )
     previous = previous_row["interpretation"] or {}
+    describe_input(interpretation, revision)
     preserve_cameras = (
         body.preserve_cameras
         and previous.get("camera_scope", {}).get("basis") == "user_reviewed"
@@ -486,7 +550,8 @@ def refine_prompt(site: UUID, plan: UUID, body: FollowUpRequest, db: SessionDep)
     ):
         interpretation["status"] = "clarification"
         interpretation["clarifications"].append(
-            "The search map setting changed. Choose an exact location, nearby locations, or all cameras to review the new scope."
+            "The search map setting changed. Choose an exact location, nearby "
+            "locations, or all cameras to review the new scope."
         )
     if interpretation["status"] != "ready":
         details = interpretation.get("clarifications", []) + interpretation.get(
@@ -555,9 +620,9 @@ def refine_prompt(site: UUID, plan: UUID, body: FollowUpRequest, db: SessionDep)
         camera_ids=camera_ids,
         starts_at=starts_at,
         ends_at=ends_at,
-        features=_features(),
+        features=search_features(interpretation),
     )
-    preview = make_indexed_plan(site, request, db)
+    preview = reviewed_preview(make_indexed_plan(site, request, db), interpretation)
     conversation.append(
         {
             "role": "assistant",
@@ -598,13 +663,15 @@ def refine_prompt(site: UUID, plan: UUID, body: FollowUpRequest, db: SessionDep)
         "conversation": conversation,
         "processing": {**preview, "plan_id": preview["id"]},
         "execution_available": preview["can_submit"],
-        "message": "The follow-up created a new review plan. Confirm its scope "
+        "message": preview["index_requirement"]
+        if revision
+        else "The follow-up created a new review plan. Confirm its scope "
         "before starting it.",
     }
 
 
 @router.get("/{plan}")
-def get_plan(site: UUID, plan: UUID, db: SessionDep):
+def get_plan(site: UUID, plan: UUID, db: SessionDep, http: Request):
     row = (
         db.execute(
             text(
@@ -619,17 +686,21 @@ def get_plan(site: UUID, plan: UUID, db: SessionDep):
     )
     if row is None:
         raise HTTPException(404, "Unknown search plan")
+    photo_revision(site, http, row["interpretation"] or {})
     return dict(row)
 
 
 @router.post("/{plan}/scope")
-def revise_scope(site: UUID, plan: UUID, body: ScopeEdit, db: SessionDep):
+def revise_scope(
+    site: UUID, plan: UUID, body: ScopeEdit, db: SessionDep, http: Request
+):
     original = (
         db.execute(
             text(
                 "SELECT original_prompt,interpretation,prompt_turns "
                 "FROM archive_processing_plans "
-                "WHERE site_id=:site AND id=:plan AND original_prompt IS NOT NULL"
+                "WHERE site_id=:site AND id=:plan AND (original_prompt IS NOT NULL "
+                "OR interpretation->>'photo_revision' IS NOT NULL)"
             ),
             {"site": site, "plan": plan},
         )
@@ -638,6 +709,7 @@ def revise_scope(site: UUID, plan: UUID, body: ScopeEdit, db: SessionDep):
     )
     if original is None:
         raise HTTPException(404, "Unknown prompt search plan")
+    photo_revision(site, http, original["interpretation"] or {})
     timezone, _, cameras, topology = _site_context(db, site)
     allowed = {camera["id"] for camera in cameras}
     if not set(body.camera_ids) <= allowed:
@@ -660,9 +732,9 @@ def revise_scope(site: UUID, plan: UUID, body: ScopeEdit, db: SessionDep):
         camera_ids=body.camera_ids,
         starts_at=body.starts_at,
         ends_at=body.ends_at,
-        features=_features(),
+        features=search_features(interpretation),
     )
-    preview = make_indexed_plan(site, request, db)
+    preview = reviewed_preview(make_indexed_plan(site, request, db), interpretation)
     db.execute(
         text(
             "UPDATE archive_processing_plans SET original_prompt=:prompt, "

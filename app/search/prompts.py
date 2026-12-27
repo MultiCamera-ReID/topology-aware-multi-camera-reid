@@ -418,6 +418,7 @@ def interpret(
     overrides=(),
     inherited=None,
     map_enabled=True,
+    has_photo=False,
 ):
     """Parse explicit supported fields; clarify instead of guessing."""
     current = now or datetime.now(UTC)
@@ -428,12 +429,13 @@ def interpret(
     clarifications = []
     limitations = []
     warnings = []
-    if not normalized:
+    if not normalized and not has_photo:
         return {"status": "clarification", "clarifications": ["Enter a search prompt."]}
 
     coverage = bool(
         re.search(
-            r"\b(coverage|unavailable|missing footage|offline|outage|no footage)\b",
+            r"\b(coverage|unavailable|missing footage|offline|outage|no footage|"
+            r"what footage is available)\b",
             lower,
         )
     )
@@ -566,7 +568,7 @@ def interpret(
         if generic_count
         else "person_search"
     )
-    if intent == "person_search" and not re.search(
+    if intent == "person_search" and not has_photo and not re.search(
         r"\b(person|people|someone|somebody|man|woman|visitor|individual)\b", lower
     ):
         if (
@@ -574,13 +576,11 @@ def interpret(
             and not event_term
             and not activity_term
             and not generic_count
+            and not any(_attributes(normalized).values())
         ):
-            clarifications.append("Are you looking for a person?")
-    if re.search(r"\b(image|photo|picture)\b", lower):
-        limitations.append(
-            "Reference-image search is not enabled in V2 yet. Choose a previously "
-            "recorded person observation when that feature is available."
-        )
+            clarifications.append("Add a photo or describe the person.")
+    if not has_photo and re.search(r"\b(image|photo|picture)\b", lower):
+        clarifications.append("Choose Share image and select the person in the photo.")
     if len(camera_ids) > 32:
         warnings.append(
             f"This scope includes {len(camera_ids)} cameras; narrow it if the "

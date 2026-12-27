@@ -3,7 +3,7 @@
 import re
 
 MISSING_TIME = "What date or time window should I search?"
-PERSON_CLARIFICATION = "Are you looking for a person?"
+PERSON_CLARIFICATION = "Add a photo or describe the person."
 
 
 def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:

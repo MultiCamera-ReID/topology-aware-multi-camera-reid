@@ -54,14 +54,18 @@ def archive_model():
     return resolve(None if value == "base" else value)
 
 
+def appearance_preprocessing(tuned):
+    return "clip-reid-stage2-cls-proj-v1" if tuned else "clip-reid-frozen-cls-proj-v1"
+
+
 def archive_identity(feature):
     """Keep legacy frozen work keys valid and pin new tuned work to its encoder."""
     if feature.startswith("stage2:"):
         _, model_id, tracking = feature.split(":")
         if not SHA.fullmatch(model_id) or not SHA.fullmatch(tracking):
             raise ValueError("Invalid stage2 work fingerprint")
-        return model_id, "clip-reid-stage2-cls-proj-v1"
-    return fingerprint(resolve()), "clip-reid-frozen-cls-proj-v1"
+        return model_id, appearance_preprocessing(True)
+    return fingerprint(resolve()), appearance_preprocessing(False)
 
 
 def validate_state(module, state):

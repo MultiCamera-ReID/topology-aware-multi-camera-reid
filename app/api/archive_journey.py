@@ -11,15 +11,14 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 
-from app.storage.map_search import pinned_map
-
 from app.api.on_demand import PlanRequest, _inspect, _scope, inspect_index_snapshot
 from app.api.registry import require_site
 from app.api.runs import SessionDep
-from app.api.search_plans import LocalWindow, _features, absolute_window
+from app.api.search_plans import LocalWindow, absolute_window, search_features
 from app.association.archive import rank_reference
 from app.core.archive_media import media_path
 from app.reid.registry import archive_identity
+from app.storage.map_search import pinned_map
 
 router = APIRouter(prefix="/v2/sites/{site}", tags=["Person investigation"])
 SHORTLIST = 120
@@ -59,16 +58,17 @@ SEARCH = text("""
                r.clock_revision,
                s.starts_at+t.start_us*interval '1 microsecond' AS track_start,
                s.starts_at+t.end_us*interval '1 microsecond' AS track_end,
-               tracking.in_anchor AND appearance.in_anchor AND semantic.in_anchor
+               tracking.in_anchor AND appearance.in_anchor
+                   AND (:image_only OR semantic.in_anchor)
                    AS in_anchor,
                tracking.in_candidate AND appearance.in_candidate
-                   AND semantic.in_candidate
+                   AND (:image_only OR semantic.in_candidate)
                    AS in_candidate,
                v.embedding
         FROM pinned tracking
         JOIN pinned appearance ON appearance.segment_id=tracking.segment_id
             AND appearance.stage='appearance'
-        JOIN pinned semantic ON semantic.segment_id=tracking.segment_id
+        LEFT JOIN pinned semantic ON semantic.segment_id=tracking.segment_id
             AND semantic.stage='semantic'
         JOIN archive_segments s ON s.site_id=:site AND s.id=tracking.segment_id
         JOIN archive_recording_revisions r ON r.site_id=s.site_id AND r.id=s.revision_id
@@ -76,7 +76,8 @@ SEARCH = text("""
             AND rs.available AND rs.current_revision
         JOIN archive_channel_bindings b ON b.site_id=r.site_id AND b.id=r.binding_id
         JOIN archive_cameras cam ON cam.site_id=b.site_id AND cam.id=b.camera_id
-        LEFT JOIN archive_locations place ON place.site_id=cam.site_id AND place.id=cam.location_id
+        LEFT JOIN archive_locations place ON place.site_id=cam.site_id
+            AND place.id=cam.location_id
         JOIN archive_tracks t ON t.site_id=s.site_id AND t.work_id=tracking.id
         JOIN archive_appearance_vectors v ON v.site_id=t.site_id AND v.owner_id=t.id
         JOIN archive_model_versions model
@@ -106,7 +107,8 @@ SEARCH = text("""
            ref.recording_end AS reference_recording_end,candidate.*
     FROM reference ref
     LEFT JOIN LATERAL (
-        SELECT e.track_id,e.camera_id,e.camera,e.location,e.revision_id,e.clock_revision,
+        SELECT e.track_id,e.camera_id,e.camera,e.location,e.revision_id,
+               e.clock_revision,
                greatest(e.track_start,:start) AS track_start,
                least(e.track_end,:end) AS track_end,e.recording_start,e.recording_end,
                evidence.media_id,evidence.observed_at,
@@ -131,14 +133,16 @@ SEARCH = text("""
 """)
 
 
-def _original(db, site, request):
+def _original(db, site, request, media=None):
     plan = (
         db.execute(
             text("""
-            SELECT p.scope,p.topology_revision,q.state
+            SELECT p.scope,p.topology_revision,q.state,p.interpretation,
+                   q.review_expires_at<=now() AS expired,q.result_refs
             FROM archive_processing_requests q
             JOIN archive_processing_plans p ON p.site_id=q.site_id AND p.id=q.plan_id
-            WHERE q.site_id=:site AND q.id=:request AND p.original_prompt IS NOT NULL
+            WHERE q.site_id=:site AND q.id=:request AND (p.original_prompt IS NOT NULL
+                OR p.interpretation->>'photo_revision' IS NOT NULL)
         """),
             {"site": site, "request": request},
         )
@@ -147,11 +151,23 @@ def _original(db, site, request):
     )
     if plan is None:
         raise HTTPException(404, "Unknown archive search")
+    if plan["expired"]:
+        raise HTTPException(410, "The search review expired.")
+    if (plan["interpretation"] or {}).get("photo_revision") and plan[
+        "result_refs"
+    ] is None:
+        raise HTTPException(409, "Finish the image search before locking a sighting.")
+    if (
+        media
+        and plan["result_refs"] is not None
+        and not any(item["media"] == str(media) for item in plan["result_refs"])
+    ):
+        raise HTTPException(422, "Choose a sighting from the reviewed results.")
     scope = plan["scope"]
     snapshot = scope.get("indexed_work")
     if not snapshot or plan["state"] not in {"completed", "partial"}:
         raise HTTPException(409, "Complete a new search of indexed footage first.")
-    if scope["features"] != _features():
+    if scope["features"] != search_features(plan["interpretation"] or {}):
         raise HTTPException(409, "The appearance model changed. Run a new search.")
     return plan
 
@@ -190,6 +206,7 @@ def _evaluate(db, site, media, anchor_scope, scope, revision):
             {
                 "site": site,
                 "anchor": json.dumps(anchor["indexed_work"]),
+                "image_only": "semantic" not in scope["features"],
                 "candidate": json.dumps(inspection["indexed_work"]),
                 "anchor_start": anchor["scope"]["starts_at"],
                 "anchor_end": anchor["scope"]["ends_at"],
@@ -248,7 +265,7 @@ def _evaluate(db, site, media, anchor_scope, scope, revision):
 @router.post("/search-requests/{request}/journey")
 def find_sightings(site: UUID, request: UUID, body: Reference, db: SessionDep):
     require_site(db, site, lock=True)
-    plan = _original(db, site, request)
+    plan = _original(db, site, request, body.media_id)
     result = _evaluate(
         db,
         site,
@@ -263,7 +280,7 @@ def find_sightings(site: UUID, request: UUID, body: Reference, db: SessionDep):
 
 @router.post("/search-requests/{request}/journey-plans", status_code=201)
 def plan_journey(site: UUID, request: UUID, body: JourneyScope, db: SessionDep):
-    original = _original(db, site, request)
+    original = _original(db, site, request, body.media_id)
     timezone = db.scalar(
         text("SELECT timezone FROM archive_sites WHERE id=:site"), {"site": site}
     )

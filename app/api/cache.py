@@ -700,6 +700,12 @@ def _cleanup(site, db, *, preview=False, confirmation=None):
     require_site(db, site, lock=True)
     if not preview and confirmation is None:
         db.execute(
+            text("""UPDATE archive_processing_requests SET result_refs=NULL
+                    WHERE site_id=:site AND review_expires_at<=now()
+                      AND result_refs IS NOT NULL"""),
+            {"site": site},
+        )
+        db.execute(
             text(
                 "DELETE FROM archive_journeys WHERE site_id=:site AND expires_at<=now()"
             ),

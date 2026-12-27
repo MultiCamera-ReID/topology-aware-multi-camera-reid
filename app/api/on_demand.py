@@ -350,6 +350,7 @@ def _request_status(db, site, request_id):
         "id": request["id"],
         "plan_id": request["plan_id"],
         "prompt": request["original_prompt"],
+        "input_mode": (request["interpretation"] or {}).get("input_mode", "text"),
         "interpretation": request["interpretation"],
         "status": status,
         "evicted": counts.get("evicted", 0),

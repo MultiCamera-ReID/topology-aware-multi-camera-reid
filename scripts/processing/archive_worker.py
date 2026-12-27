@@ -376,10 +376,51 @@ def process_semantic(api, work):
     )
 
 
-def text_query(api):
-    job = api.request("POST", "/v1/semantic-worker/poll", {})
+def appearance_query(job):
+    from io import BytesIO
+
+    from app.reid.registry import appearance_preprocessing, fingerprint, resolve
+    from app.reid.search import descriptor
+
+    model = job["model_id"]
+    cfg = resolve(model)
+    if fingerprint(cfg) != model:
+        raise ValueError("Incompatible appearance model")
+    preprocessing = appearance_preprocessing("training" in cfg)
+    crop = BytesIO(base64.b64decode(job["image"], validate=True))
+    vector = descriptor(load_reid_encoder(model).encode([crop]))
+    return {
+        "model_id": model,
+        "preprocessing": preprocessing,
+        "vector": vector.tolist(),
+    }
+
+
+def text_query(api, *, appearance_only=False):
+    path = "/v1/semantic-worker/poll?photos=true&appearance=true"
+    if appearance_only:
+        path += "&text_jobs=false"
+    job = api.request("POST", path, {})
     if not job:
         return False
+    if job["action"] == "archive-appearance":
+        try:
+            result = appearance_query(job)
+        except Exception:
+            result = {
+                "error": "Appearance encoding failed. Check the local model and worker."
+            }
+        api.request("POST", f"/v1/image-worker/{job['token']}", result)
+        return True
+    if job["action"] == "detect":
+        try:
+            from scripts.processing.image_query import predict
+
+            result = {"model_id": job["model_id"], **predict(job)}
+        except Exception:
+            result = {"error": "Detection unavailable. Crop the person manually."}
+        api.request("POST", f"/v1/image-worker/{job['token']}", result)
+        return True
     try:
         encoder = load_encoder()
         description = base64.b64decode(job["image"], validate=True).decode("utf-8")
@@ -468,8 +509,8 @@ def main():
     )
     load_dotenv()
     role = os.getenv("ARCHIVE_ROLE", "all").strip().lower()
-    if role not in {"all", "text", "ingest"}:
-        raise ValueError("ARCHIVE_ROLE must be all, text or ingest")
+    if role not in {"all", "text", "ingest", "appearance"}:
+        raise ValueError("ARCHIVE_ROLE must be all, text, appearance or ingest")
     batch_size = int(os.getenv("ARCHIVE_APPEARANCE_BATCH", "0"))
     if not 0 <= batch_size <= 128:
         raise ValueError("ARCHIVE_APPEARANCE_BATCH must be between 0 and 128")
@@ -481,12 +522,14 @@ def main():
     probe_after = 0
     while True:
         try:
-            if role != "text" and time.monotonic() >= probe_after:
+            if role not in {"text", "appearance"} and time.monotonic() >= probe_after:
                 probe_after = time.monotonic() + 5
                 answer_archive_probe(api)
-            if role != "ingest" and text_query(api):
+            if role != "ingest" and text_query(
+                api, appearance_only=role == "appearance"
+            ):
                 continue
-            if role == "text":
+            if role in {"text", "appearance"}:
                 time.sleep(0.1)
                 continue
             if v1_semantic_batch(api):

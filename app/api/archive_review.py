@@ -154,6 +154,8 @@ def history(site: UUID, db: SessionDep, offset: int = Query(0, ge=0)):
         db.execute(
             text("""
         SELECT q.id,p.original_prompt AS prompt,q.created_at,q.state,
+          q.review_expires_at <= now() AS review_expired,
+          coalesce(p.interpretation->>'input_mode','text') AS input_mode,
           p.scope->>'starts_at' AS start,p.scope->>'ends_at' AS "end",
           count(w.id) AS total,count(*) FILTER(WHERE w.state='complete') AS done,
           count(*) FILTER(WHERE w.state IN ('failed','blocked')) AS failed,
@@ -162,7 +164,8 @@ def history(site: UUID, db: SessionDep, offset: int = Query(0, ge=0)):
         JOIN archive_processing_plans p ON p.id=q.plan_id
         LEFT JOIN archive_request_work rw ON rw.request_id=q.id
         LEFT JOIN archive_feature_work w ON w.id=rw.work_id
-        WHERE q.site_id=:site AND nullif(btrim(p.original_prompt),'') IS NOT NULL
+        WHERE q.site_id=:site AND (nullif(btrim(p.original_prompt),'') IS NOT NULL
+          OR p.interpretation->>'photo_revision' IS NOT NULL)
         GROUP BY q.id,p.id ORDER BY q.created_at DESC,q.id LIMIT 25 OFFSET :offset
     """),
             dict(site=site, offset=offset),
