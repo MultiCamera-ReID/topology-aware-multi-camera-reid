@@ -1,19 +1,27 @@
 """Optional indexing of finalized M3 catalogue segments."""
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    NaiveDatetime,
+    model_validator,
+)
 from sqlalchemy import text
 
-from app.api.on_demand import PlanRequest, attach_work
+from app.api.on_demand import PlanRequest, _estimate, _inspect, attach_work
 from app.api.registry import require_site
 from app.api.runs import SessionDep
-from app.api.search_plans import _features
+from app.api.search_plans import _features, _fingerprint, absolute_local
 from app.storage.database import get_engine
+from app.storage.indexing_health import media_volume, worker_health
 from app.storage.scheduler import inspect_scope
 
 router = APIRouter(
@@ -42,6 +50,11 @@ WHERE seg.site_id=s.site_id AND b.camera_id=s.camera_id
   AND seg.version='utc5-v1' AND seg.ends_at>s.start_after
   AND seg.starts_at<s.end_before AND r.ends_at<=clock_timestamp()
   AND NOT EXISTS (
+    SELECT 1 FROM archive_cache_policies p
+    WHERE p.site_id=s.site_id AND p.rolling_days IS NOT NULL
+      AND seg.ends_at<clock_timestamp()-p.rolling_days*interval '1 day')
+
+  AND NOT EXISTS (
     SELECT 1 FROM archive_processing_requests q
     JOIN archive_request_work rw ON rw.request_id=q.id
     JOIN archive_feature_work w ON w.id=rw.work_id
@@ -68,7 +81,12 @@ def get_schedules(site: UUID, db: SessionDep):
         ) backlog
         CROSS JOIN LATERAL (
           SELECT count(*) AS jobs,
-            count(*) FILTER (WHERE w.state='complete') AS done
+            count(*) FILTER (WHERE w.state='complete') AS done,
+            count(*) FILTER (WHERE w.state='leased') AS running,
+            count(*) FILTER (WHERE w.state IN ('pending','partial','evicted'))
+              AS queued,
+            count(*) FILTER (WHERE w.state IN ('failed','blocked')) AS failed,
+            max(q.finished_at) AS last_completion
           FROM archive_processing_requests q
           JOIN archive_request_work rw ON rw.request_id=q.id
           JOIN archive_feature_work w ON w.id=rw.work_id
@@ -84,8 +102,7 @@ def get_schedules(site: UUID, db: SessionDep):
     )
 
 
-@router.post("", status_code=201)
-def create_schedule(site: UUID, body: ScheduleRequest, db: SessionDep):
+def _insert_schedule(site, body, db):
     end = body.end_before or OPEN_END
     if end <= body.start_after:
         raise HTTPException(422, "End must follow start")
@@ -123,8 +140,211 @@ def create_schedule(site: UUID, body: ScheduleRequest, db: SessionDep):
     )
     if not row:
         raise HTTPException(409, "Stop the existing schedule before replacing it")
-    db.commit()
     return dict(row)
+
+
+@router.post("", status_code=201)
+def create_schedule(site: UUID, body: ScheduleRequest, db: SessionDep):
+    require_site(db, site, lock=True)
+    result = _insert_schedule(site, body, db)
+    db.commit()
+    return result
+
+
+class BatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    camera_ids: list[UUID] = Field(min_length=1, max_length=256)
+    start: NaiveDatetime
+    end: NaiveDatetime | None = None
+    timezone: str
+    review_key: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode="after")
+    def unique_cameras(self):
+        if len(set(self.camera_ids)) != len(self.camera_ids):
+            raise ValueError("Choose each camera once")
+        return self
+
+
+@router.get("/workspace")
+def workspace(site: UUID, db: SessionDep):
+    require_site(db, site)
+    row = (
+        db.execute(
+            text("""
+            SELECT min(r.starts_at) AS starts_at,max(r.ends_at) AS ends_at
+            FROM archive_recording_revisions r
+            JOIN archive_revision_status rs
+                ON rs.site_id=r.site_id AND rs.revision_id=r.id
+                AND rs.current_revision AND rs.available
+            WHERE r.site_id=:site AND r.ends_at<=clock_timestamp()
+        """),
+            {"site": site},
+        )
+        .mappings()
+        .one()
+    )
+    return {
+        "archive": dict(row),
+        "workers": worker_health(),
+        "volume": media_volume(),
+    }
+
+
+def _review_batch(site, body, db):
+    timezone = db.scalar(
+        text("SELECT timezone FROM archive_sites WHERE id=:site"), {"site": site}
+    )
+    if not timezone:
+        raise HTTPException(404, "Unknown site")
+    if body.timezone != timezone:
+        raise HTTPException(422, "Site time zone changed. Reopen Setup.")
+    start = absolute_local(body.start, timezone)
+    end = absolute_local(body.end, timezone) if body.end else None
+    if end is not None and end <= start:
+        raise HTTPException(422, "End must follow start.")
+    if end is not None and end - start > timedelta(days=31):
+        raise HTTPException(422, "Review at most 31 days per fixed schedule.")
+    if end is not None and end > datetime.now(UTC):
+        raise HTTPException(422, "Choose a past end date for a fixed archive schedule.")
+    # An ongoing schedule reviews the first bounded archive interval.
+    archive_end = db.scalar(
+        text("""
+            SELECT max(r.ends_at)
+            FROM archive_recording_revisions r
+            JOIN archive_revision_status rs
+                ON rs.site_id=r.site_id AND rs.revision_id=r.id
+            JOIN archive_channel_bindings b ON b.site_id=r.site_id AND b.id=r.binding_id
+            WHERE r.site_id=:site AND b.camera_id=ANY(:cameras)
+              AND rs.available AND rs.current_revision AND r.ends_at<=clock_timestamp()
+        """),
+        {"site": site, "cameras": body.camera_ids},
+    )
+    review_end = end or min(
+        start + timedelta(days=31),
+        max(start + timedelta(seconds=1), archive_end or start),
+    )
+    rolling = db.scalar(
+        text("SELECT rolling_days FROM archive_cache_policies WHERE site_id=:site"),
+        {"site": site},
+    )
+    features = _features()
+    scope = {
+        "camera_ids": body.camera_ids,
+        "starts_at": start,
+        "ends_at": review_end,
+        "features": features,
+    }
+    archived = _inspect(db, site, scope)
+    indexed = _inspect(db, site, scope, indexed=True)
+    bindings = (
+        db.execute(
+            text("""
+            SELECT b.camera_id, array_agg(DISTINCT b.source_id) AS sources
+            FROM archive_channel_bindings b
+            JOIN archive_sources src ON src.site_id=b.site_id AND src.id=b.source_id
+            WHERE b.site_id=:site AND b.camera_id=ANY(:cameras)
+              AND b.active && tstzrange(:start,:end,'[)') AND src.adapter='local-folder'
+            GROUP BY b.camera_id
+        """),
+            {
+                "site": site,
+                "cameras": body.camera_ids,
+                "start": start,
+                "end": end or OPEN_END,
+            },
+        )
+        .mappings()
+        .all()
+    )
+    existing = (
+        db.execute(
+            text("""
+            SELECT camera_id,source_id,state FROM archive_index_schedules
+            WHERE site_id=:site AND camera_id=ANY(:cameras) AND state<>'completed'
+        """),
+            {"site": site, "cameras": body.camera_ids},
+        )
+        .mappings()
+        .all()
+    )
+    active = {(row["camera_id"], row["source_id"]): row["state"] for row in existing}
+    mapped = {row["camera_id"]: row["sources"] for row in bindings}
+    by_camera = {row["camera_id"]: row for row in indexed["coverage"]}
+    conflicts = {row["camera_id"] for row in archived["source_conflicts"]}
+    issues = []
+    for camera in body.camera_ids:
+        sources = mapped.get(camera, [])
+        issue = None
+        if rolling and start < datetime.now(UTC) - timedelta(days=rolling):
+            issue = "The start is older than the rolling window set in Storage."
+        elif len(sources) != 1:
+            issue = "Choose a range with one mapped archive source."
+        elif (camera, sources[0]) in active:
+            issue = "This camera already has a schedule for this source."
+        elif str(camera) in conflicts:
+            issue = "Resolve overlapping recordings before indexing."
+        elif end and not by_camera[str(camera)]["registered_seconds"]:
+            issue = "No readable recordings in this fixed range."
+        if issue:
+            issues.append({"camera_id": str(camera), "message": issue})
+    review_key = _fingerprint(
+        {
+            "camera_ids": [str(camera) for camera in body.camera_ids],
+            "sources": {
+                str(camera): [str(id_) for id_ in ids] for camera, ids in mapped.items()
+            },
+            "start": start.isoformat(),
+            "end": end.isoformat() if end else None,
+            "segments": [str(item["segment_id"]) for item in archived["segments"]],
+            "work": indexed["indexed_work"],
+            "features": features,
+            "issues": issues,
+        }
+    )
+    return (
+        start,
+        end,
+        {
+            "review_key": review_key,
+            "coverage": indexed["coverage"],
+            "review_end": review_end,
+            "ongoing": end is None,
+            "issues": issues,
+            "jobs": archived["work_counts"],
+            "estimate": _estimate(db, site, archived),
+            "can_start": not issues,
+        },
+    )
+
+
+@router.post("/preview")
+def preview_batch(site: UUID, body: BatchRequest, db: SessionDep):
+    return _review_batch(site, body, db)[-1]
+
+
+@router.post("/batch", status_code=201)
+def create_batch(site: UUID, body: BatchRequest, db: SessionDep):
+    require_site(db, site, lock=True)
+    start, end, review = _review_batch(site, body, db)
+    if not review["can_start"] or body.review_key != review["review_key"]:
+        raise HTTPException(
+            409, "Coverage or schedules changed. Review the selection again."
+        )
+    rows = [
+        _insert_schedule(
+            site,
+            ScheduleRequest(
+                camera_id=camera,
+                start_after=start,
+                end_before=end,
+            ),
+            db,
+        )
+        for camera in body.camera_ids
+    ]
+    db.commit()
+    return rows
 
 
 @router.post("/{schedule}/{action}")

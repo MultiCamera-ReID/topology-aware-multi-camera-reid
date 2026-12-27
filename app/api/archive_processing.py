@@ -44,6 +44,7 @@ class ObservationOutput(BaseModel):
     offset_us: int = Field(ge=0)
     evidence: dict
     crop_locator: Locator | None = None
+    crop_bytes: int | None = Field(default=None, gt=0)
 
 
 class TrackingOutput(Attempt):
@@ -137,12 +138,14 @@ def save_tracking(work: UUID, body: TrackingOutput, db: SessionDep):
             )
             if item.crop_locator:
                 conn.execute(
-                    text("""INSERT INTO archive_media(site_id,observation_id,locator)
-                    VALUES (:site,:observation,:locator)"""),
+                    text("""INSERT INTO archive_media(
+                        site_id,observation_id,locator,file_bytes)
+                    VALUES (:site,:observation,:locator,:bytes)"""),
                     {
                         "site": lease["site_id"],
                         "observation": observation_id,
                         "locator": item.crop_locator,
+                        "bytes": item.crop_bytes,
                     },
                 )
         return len(body.tracks)

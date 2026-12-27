@@ -6,6 +6,7 @@ from fastapi import FastAPI
 
 from app.api.archive_imports import import_loop
 from app.api.archive_imports import router as archive_imports
+from app.api.archive_journey import router as archive_journey
 from app.api.archive_processing import router as archive_processing
 from app.api.archive_review import router as archive_review
 from app.api.archive_search import router as archive_search
@@ -27,6 +28,10 @@ from app.api.search_plans import router as search_plans
 from app.api.semantic import router as semantic
 from app.api.sessions import router as sessions
 from app.api.topology_config import router as topology_config
+from app.api.topology_generation import generation_loop
+from app.api.topology_generation import router as topology_generation
+from app.api.topology_updates import router as topology_updates
+from app.api.topology_updates import updates_loop
 
 
 @asynccontextmanager
@@ -52,6 +57,14 @@ async def lifespan(_app):
         target=import_loop, args=(stop,), name="guided-archive-imports", daemon=True
     )
     import_thread.start()
+    map_thread = threading.Thread(
+        target=generation_loop, args=(stop,), name="archive-map-generation", daemon=True
+    )
+    map_thread.start()
+    updates_thread = threading.Thread(
+        target=updates_loop, args=(stop,), name="archive-map-updates", daemon=True
+    )
+    updates_thread.start()
     try:
         yield
     finally:
@@ -59,6 +72,8 @@ async def lifespan(_app):
         thread.join(timeout=5)
         cache_thread.join(timeout=5)
         import_thread.join(timeout=5)
+        map_thread.join(timeout=5)
+        updates_thread.join(timeout=5)
 
 
 app = FastAPI(
@@ -86,10 +101,13 @@ app.include_router(images)
 
 app.include_router(semantic)
 app.include_router(topology_config)
+app.include_router(topology_generation)
+app.include_router(topology_updates)
 app.include_router(on_demand)
 app.include_router(search_plans)
 app.include_router(archive_processing)
 app.include_router(archive_search)
+app.include_router(archive_journey)
 app.include_router(archive_review)
 app.include_router(archive_setup)
 app.include_router(archive_imports)

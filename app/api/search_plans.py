@@ -53,20 +53,25 @@ class PromptRequest(BaseModel):
     overrides: list[Literal["time", "location"]] = []
 
 
+def absolute_window(window: LocalWindow, timezone):
+    if window.timezone != timezone:
+        raise HTTPException(422, "Site time zone changed. Reload the site.")
+    start = absolute_local(window.start, timezone)
+    end = absolute_local(window.end, timezone)
+    if end <= start:
+        raise HTTPException(422, "Choose an end after the start.")
+    return start, end
+
+
+def absolute_local(value, timezone):
+    local, error = _local_time(value.date(), value.time(), ZoneInfo(timezone))
+    if error:
+        raise HTTPException(422, error)
+    return local.astimezone(ZoneInfo("UTC"))
+
+
 def _filters(body, timezone, locations, previous=None):
-    window = None
-    if body.window:
-        if body.window.timezone != timezone:
-            raise HTTPException(422, "Site time zone changed. Reload the site.")
-        points = []
-        for value in (body.window.start, body.window.end):
-            local, error = _local_time(value.date(), value.time(), ZoneInfo(timezone))
-            if error:
-                raise HTTPException(422, error)
-            points.append(local.astimezone(ZoneInfo("UTC")))
-        if points[0] >= points[1]:
-            raise HTTPException(422, "Choose an end after the start.")
-        window = tuple(points)
+    window = absolute_window(body.window, timezone) if body.window else None
     area = body.area.model_dump(mode="json") if body.area else None
     if area:
         ids = set(area["ids"])

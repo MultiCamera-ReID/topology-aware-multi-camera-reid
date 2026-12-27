@@ -1,0 +1,122 @@
+.journey-review {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid #bedbd6;
+  border-radius: 12px;
+  background: #f4faf8;
+  scroll-margin-top: 24px;
+  min-width: 0;
+}
+.journey-review header,
+.journey-candidate,
+.journey-verdict {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.journey-review h3,
+.journey-review h4,
+.journey-review p {
+  margin: 0;
+}
+.journey-review > button {
+  justify-self: start;
+}
+.journey-evidence {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.journey-evidence img {
+  width: 68px;
+  height: 90px;
+  object-fit: contain;
+  background: #e4efed;
+  border: 1px solid #d0e2df;
+  border-radius: 8px;
+}
+.journey-evidence > div {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+.journey-scope,
+.journey-timeline,
+.journey-candidate {
+  border: 1px solid #d5e5e2;
+  border-radius: 9px;
+  background: #fff;
+  padding: 10px;
+}
+.journey-scope ul,
+.journey-timeline ol {
+  margin-block: 6px;
+  padding-inline-start: 22px;
+}
+.journey-verdict {
+  justify-content: flex-start;
+  margin-top: 6px;
+}
+.journey-verdict button[aria-pressed="true"] {
+  background: #0d655d;
+  color: white;
+}
+.journey-window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  border: 1px solid #d5e5e2;
+  border-radius: 9px;
+  padding: 10px;
+  min-width: 0;
+}
+.journey-window label {
+  display: grid;
+  gap: 4px;
+}
+.journey-window input[type="datetime-local"] {
+  max-width: 100%;
+}
+.journey-camera-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.journey-camera-checks label {
+  display: inline-flex;
+  align-items: center;
+}
+.journey-crop img:not([hidden]) + span {
+  display: none;
+}
+.journey-crop img[hidden] {
+  display: none;
+}
+.journey-crop span {
+  max-width: 7rem;
+  font-size: 0.82rem;
+}
+.journey-report {
+  width: min(920px, 92vw);
+  max-height: 90vh;
+  overflow: auto;
+  border: 1px solid #bedbd6;
+  border-radius: 12px;
+  padding: 16px;
+  background: #fff;
+  color: #143943;
+}
+.journey-report::backdrop {
+  background: #14394399;
+}
+.journey-report img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #d5e5e2;
+}

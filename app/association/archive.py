@@ -60,6 +60,64 @@ def _graph(camera_ids, edges, when=None, permanent_only=False):
     return graph, camera_index
 
 
+def rank_reference(reference, candidates, edges):
+    """Apply the same soft topology scoring to a single reference shortlist."""
+    cameras = [reference["camera_id"], *(item["camera_id"] for item in candidates)]
+    graph, camera_index = _graph(cameras, edges, permanent_only=True)
+    has_timed_edges = any(
+        edge.get("effective_from") or edge.get("effective_to") for edge in edges
+    )
+
+    def view(row):
+        return View(
+            camera_index[str(row["camera_id"])],
+            row["track_start"].timestamp(),
+            row["track_end"].timestamp(),
+        )
+
+    anchor = view(reference)
+    ranked = []
+    for candidate in candidates:
+        other = view(candidate)
+        cosine = float(candidate["similarity"])
+        if not isfinite(cosine):
+            continue
+        base = (min(1.0, max(-1.0, cosine)) + 1) / 2
+        detail = {"score": base, "reason": "same_camera", "time": None}
+        if anchor.camera != other.camera:
+            first = min((anchor, other), key=lambda v: (v.start + v.end, v.camera))
+            when = datetime.fromtimestamp(first.end, tz=reference["observed_at"].tzinfo)
+            pair_graph = (
+                _graph(cameras, edges, when=when)[0] if has_timed_edges else graph
+            )
+            detail = score(
+                pair_graph,
+                anchor,
+                other,
+                cosine,
+                adjacency=True,
+                timing=bool(reference["clock_revision"])
+                and reference["clock_revision"] == candidate["clock_revision"],
+            )
+        rank = detail["score"] if detail["score"] is not None else base
+        ranked.append(
+            {
+                **candidate,
+                "topology_score": rank,
+                "topology_reason": detail["reason"],
+                "timing_used": detail["time"] is not None,
+            }
+        )
+    return sorted(
+        ranked,
+        key=lambda row: (
+            -row["topology_score"],
+            row["observed_at"],
+            str(row["track_id"]),
+        ),
+    )
+
+
 def associate_results(rows, camera_ids, topology_edges, topology_revision, request_id):
     """Return unchanged text results plus an appearance/topology comparison."""
     if not rows:

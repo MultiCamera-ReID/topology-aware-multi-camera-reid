@@ -94,6 +94,8 @@ Use the saved vectors for ranking. New text still needs encoding. Enforce zero v
 
 ## R4 — Visual Camera map
 
+The manual editor is available in the local preview. See [R4 usage and verification](V2_R4_CAMERA_MAP.md).
+
 Create a canvas with an unplaced-camera list, location groups, draggable nodes, directional arrows, overlaps, pan, zoom and a connection inspector. Support unknown travel times, independent reverse travel, uncertainty and notes. Treat diagram position separately from physical distance. Sketching a map must work before indexing.
 
 Persist draft layouts and versioned published relationships. Initialize existing sites from their current edges. Support undo, redo, validation, change preview, stale-edit handling and restoring an older revision as a new publication. Route installation and Setup to the same editor. Remove the duplicate topology form from Setup.
@@ -101,6 +103,8 @@ Persist draft layouts and versioned published relationships. Initialize existing
 **Exit evidence.** Draw Gate → Lobby → Stairs and an overlapping lobby view. Publish, reopen and correct a route. Confirm that a nearby search uses the new graph and an older investigation still references its original revision. An unknown route must remain possible when reviewing a wider scope.
 
 ## R5 — Person investigation and export
+
+The local preview covers locking, scope expansion, saved review and map export. See [R5 implementation and preview verification](V2_R5_PERSON_INVESTIGATION.md).
 
 The main backend change is a new appearance search anchored to a selected track. Today's text results are limited before association. Grouping those cards cannot deliver a full investigation.
 
@@ -116,6 +120,8 @@ The main backend change is a new appearance search anchored to a selected track.
 
 ### R6a. Operate the index on one server
 
+The local operator workflow is available in Setup and Storage. See [R6a implementation and verification](V2_R6A_INDEXING_OPERATIONS.md) for the checks on disposable footage and the remaining installation qualification.
+
 **Demo checks before R7.** Verify actual source bytes and space on every destination, including the Docker disk. Verify fixed schedules, persistent media and database data, worker startup and restored evidence. Protect the prepared showcase index through rehearsal.
 
 **Storage and retention.** Keep recordings under recorder retention. Trial seven searchable days on SSD, with measured free-space reserves for WAL, temporary data and recovery. At 24 cameras the reference estimates are 253 to 504 GiB of derived data for seven days and 1,085 to 2,160 GiB for 30 days. The seven-day scenario at 128 MiB per camera-hour with an illustrative 100 GiB allowance and 25% free needs about 805 GiB usable. Measure actual usage before provisioning. Show originals, managed evidence, database growth and physical free space separately.
@@ -128,6 +134,8 @@ Show searchable coverage, indexing lag, queued work and retryable failures per c
 
 ### R6b — Generate camera map once
 
+[R6b operator workflow, limits and verification](V2_R6B_MAP_SUGGESTIONS.md)
+
 For continuously indexed footage, offer **Generate camera map** with camera and date selectors. Show available and missing evidence, additional computation, temporary and retained storage, remaining capacity and time estimates. Require confirmation. Provide progress, pause, resume and cancellation.
 
 Build potential cross-camera transitions from compatible appearance features and observed times. Aggregate independent sightings across intervals, discount ambiguous matches and account for clock quality. Keep evidence generation independent of existing graph scores. Bound candidate comparisons and retain summaries plus representative examples. Show suggested direction, overlap, travel range and supporting clips. Leave unsupported cameras disconnected. An inferred connection does not locate a camera physically.
@@ -135,6 +143,8 @@ Build potential cross-camera transitions from compatible appearance features and
 **Exit evidence.** Compare suggestions with independently checked routes. Measure link precision, recall, false links, capacity and runtime. Demonstrate similar clothing, bad clocks and incomplete coverage. Keep generation labelled experimental if the evidence is weak.
 
 ### R6c — Update suggestions as footage arrives
+
+[R6c operator workflow, refresh behavior and verification](V2_R6C_AUTOMATIC_MAP_UPDATES.md)
 
 Add an independent opt-in switch. Update affected evidence after indexing finishes. Use source revision and model version to avoid duplicate contributions and reconcile replacements. Preserve manual positions, protected edges and rejections. Show changes against the published map. The recommended default updates a draft and leaves publication to the operator.
 
@@ -200,7 +210,7 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 | Searchable retention | Start with a seven-day pilot, subject to measured capacity and the site requirement. |
 | Camera clock | Start at the earliest covered instant in the selection, showing gaps for late feeds. |
 | Generated graph | Automatic updates off initially. When enabled, refresh a draft for review. |
-| Person lock | Keep active for the browser session. Save reviewed journeys explicitly with a visible retention period. Decide the period before R5 persists evidence. |
+| Person lock | Keep active for the browser session. Retain saved review metadata for 30 days. Images and recordings follow their existing storage policies. |
 | Export | PNG map and PDF report first. Additional CSV, JSON and images are optional proposals. |
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.

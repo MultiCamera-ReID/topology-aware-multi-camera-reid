@@ -1,6 +1,11 @@
 import { Watch } from "./archive";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowLeft, Search, SlidersHorizontal } from "lucide-react";
+import {
+  JourneyReview,
+  SavedJourneys,
+  type JourneyEvidence,
+} from "./journey-review";
 import "./search-plan.css";
 
 type Site = {
@@ -175,7 +180,10 @@ const api = async <T,>(
   return data as T;
 };
 const stamp = (value: string, timeZone: string) =>
-  new Date(value).toLocaleString(undefined, { timeZone, timeZoneName: "short" });
+  new Date(value).toLocaleString(undefined, {
+    timeZone,
+    timeZoneName: "short",
+  });
 function localInput(value: string | undefined, timeZone: string) {
   return value
     ? new Date(value)
@@ -257,6 +265,52 @@ export function SearchPlan({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [requestId, setRequestId] = useState(resume);
+  const [indexedOnly, setIndexedOnly] = useState(false);
+  const [lock, setLock] = useState<{
+    key: string;
+    reference: JourneyEvidence;
+    journeyId?: string;
+  }>();
+  const [journeysReload, setJourneysReload] = useState(0);
+  const lockKey = `personreid-locked:${siteId}:${requestId}`;
+  const activeLock = lock?.key === lockKey ? lock : undefined;
+  const locked = activeLock?.reference;
+  useEffect(() => {
+    if (!siteId || !requestId) return;
+    try {
+      const stored = sessionStorage.getItem(lockKey);
+      if (stored) {
+        const data = JSON.parse(stored);
+        setLock({
+          key: lockKey,
+          reference: data.reference ?? data,
+          journeyId: data.journeyId,
+        });
+      }
+    } catch {
+      // The visible lock still works when browser storage is unavailable.
+    }
+  }, [lockKey, siteId, requestId]);
+
+  function lockSighting(match?: JourneyEvidence, journeyId?: string) {
+    setLock(match ? { key: lockKey, reference: match, journeyId } : undefined);
+    try {
+      if (match)
+        sessionStorage.setItem(
+          lockKey,
+          JSON.stringify({ reference: match, journeyId }),
+        );
+      else sessionStorage.removeItem(lockKey);
+    } catch {
+      // Keep the in-page reference usable if storage is blocked.
+    }
+    if (match)
+      requestAnimationFrame(() => {
+        const panel = document.getElementById("locked-person");
+        panel?.focus({ preventScroll: true });
+        panel?.scrollIntoView({ block: "nearest" });
+      });
+  }
   const [reviewTitle, title] = useState("");
   const [phase, setPhase] = useState("");
   const [refreshId, refreshNow] = useState(0);
@@ -575,6 +629,7 @@ export function SearchPlan({
     let finished = false;
     let previous = 0;
     setPhase("");
+    setIndexedOnly(false);
     setIssues([]);
     setError("");
     async function refresh() {
@@ -594,6 +649,7 @@ export function SearchPlan({
         if (stopped) return;
         const counts = status.work;
         title(status.prompt);
+        setIndexedOnly(Boolean(status.indexed_only));
         saveScope(status.interpretation);
         setPhase(
           status.index_changed
@@ -1047,8 +1103,8 @@ export function SearchPlan({
                             {item.registered_seconds !== undefined && (
                               <>
                                 {" "}
-                                &middot; {item.registered_seconds} sec of recording
-                                available
+                                &middot; {item.registered_seconds} sec of
+                                recording available
                               </>
                             )}
                           </span>
@@ -1086,7 +1142,10 @@ export function SearchPlan({
                   <p role="status">
                     {result.processing.segment_count
                       ? "Resolve overlapping recordings in Setup before searching."
-                      : "No indexed footage in this scope. Choose another interval or check indexing schedules in Setup."}
+                      : "No indexed footage in this scope. Choose another interval or schedule indexing in Setup."}{" "}
+                    <a href={`/registry?site=${siteId}#indexing`}>
+                      Open background indexing
+                    </a>
                   </p>
                 )}
               {result.processing?.plan_id && (
@@ -1350,6 +1409,42 @@ export function SearchPlan({
                 scope. Check coverage gaps and processing status.
               </p>
             )}
+          {indexedOnly && (
+            <SavedJourneys
+              site={siteId}
+              request={requestId}
+              reload={journeysReload}
+              open={(item) => lockSighting(item.reference, item.id)}
+            />
+          )}
+          {locked &&
+            indexedOnly &&
+            (activeLock?.journeyId ||
+              (searchResults && searchResults.status !== "processing")) && (
+              <JourneyReview
+                key={locked.media_id}
+                site={siteId}
+                request={requestId}
+                reference={locked}
+                zone={zone}
+                cameraNames={cameraNames}
+                savedId={activeLock?.journeyId}
+                originalScope={
+                  saved?.time_range && saved.camera_scope
+                    ? {
+                        starts_at: saved.time_range.starts_at,
+                        ends_at: saved.time_range.ends_at,
+                        camera_ids: saved.camera_scope.included_camera_ids,
+                      }
+                    : undefined
+                }
+                onSaved={(id) => {
+                  lockSighting(locked, id);
+                  setJourneysReload((value) => value + 1);
+                }}
+                unlock={() => lockSighting()}
+              />
+            )}
           {searchResults?.results.map((match) => (
             <article
               id={"hit-" + match.media_id}
@@ -1372,6 +1467,20 @@ export function SearchPlan({
                   label={match.camera}
                   zone={site?.timezone || "UTC"}
                 />
+                {indexedOnly && searchResults.status !== "processing" && (
+                  <button
+                    className="watch"
+                    type="button"
+                    disabled={locked?.media_id === match.media_id}
+                    onClick={() => lockSighting(match)}
+                  >
+                    {locked?.media_id === match.media_id
+                      ? "Person locked"
+                      : locked
+                        ? "Use as locked sighting"
+                        : "Lock person"}
+                  </button>
+                )}
                 <span>{stamp(match.observed_at, zone)}</span>
                 <span>Cosine similarity {match.similarity.toFixed(3)}</span>
                 <span>

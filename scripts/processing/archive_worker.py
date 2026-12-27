@@ -202,13 +202,18 @@ def process_tracking(work, *, capture_factory=None):
                 }
             )
     if crops_by_frame:
-        _write_crops(path, crops_by_frame, capture_factory, site)
+        sizes = _write_crops(path, crops_by_frame, capture_factory, site)
+        for observation in observation_rows:
+            locator = observation["crop_locator"]
+            if locator:
+                observation["crop_bytes"] = sizes[locator]
     return track_rows, observation_rows
 
 
 def _write_crops(path, crops_by_frame, capture_factory, site):
     # Decode each selected frame once, even when several tracks share it.
     cap = capture_factory(str(path))
+    sizes = {}
     try:
         if not cap.isOpened():
             raise ValueError("Cannot reopen source video for selected crops")
@@ -233,8 +238,10 @@ def _write_crops(path, crops_by_frame, capture_factory, site):
                     [cv2.IMWRITE_JPEG_QUALITY, 88],
                 ):
                     raise OSError("Could not write selected person crop")
+                sizes[locator] = destination.stat().st_size
     finally:
         cap.release()
+    return sizes
 
 
 def processing_device():

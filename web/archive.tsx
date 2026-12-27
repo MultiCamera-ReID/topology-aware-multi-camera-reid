@@ -15,6 +15,8 @@ import {
 import { Registry } from "./registry";
 import { CameraWall, type Place } from "./camera-wall";
 import { SearchPlan } from "./search-plan";
+import { StoragePanel } from "./storage-panel";
+import { TopologyMap } from "./topology-map";
 import "./archive.css";
 
 type Entry = { id: string; name: string };
@@ -167,11 +169,11 @@ export function Archive() {
               ) : (
                 <section className="sheet">
                   {route === "/storage" ? (
-                    <Storage site={site} />
+                    <StoragePanel key={site} site={site} zone={current.timezone} />
                   ) : route === "/history" ? (
                     <Past site={current} />
                   ) : route === "/topology" ? (
-                    <MapView site={site} />
+                    <TopologyMap key={site} site={site} zone={current.timezone} />
                   ) : (
                     <Load<Info> url={base(site)}>
                       {(info) => <Cameras key={current.id} info={info} site={current} />}
@@ -622,229 +624,6 @@ function Past({ site }: { site: Site }) {
                 Next
               </button>
             </div>
-          </>
-        )}
-      </Load>
-    </>
-  );
-}
-type Graph = {
-  revision: number;
-  cameras: Entry[];
-  edges: {
-    source_camera_id: string;
-    target_camera_id: string;
-    relationship: string;
-    travel_seconds?: number[];
-  }[];
-};
-function MapView({ site }: { site: string }) {
-  return (
-    <>
-      <div className="line">
-        <h1>Camera map</h1>
-        <a href={"/registry?site=" + site + "#routes"}>Edit connections →</a>
-      </div>
-      <Load<Graph> url={base(site) + "/topology"}>
-        {(g) => {
-          const name = (id: string) => g.cameras.find((c) => c.id === id)?.name;
-          return (
-            <>
-              <p>
-                Revision {g.revision} · {g.edges.length} connections · Travel
-                times show fastest, typical and slowest journeys.
-              </p>
-              <div className="walls">
-                {g.cameras.map((c) => {
-                  const edges = g.edges.filter(
-                    (e) =>
-                      e.source_camera_id === c.id ||
-                      e.target_camera_id === c.id,
-                  );
-                  return (
-                    <article className="panel" key={c.id}>
-                      <strong>{c.name}</strong>
-                      {!edges.length && <p>No known connections</p>}
-                      {edges.map((e, i) => (
-                        <p key={i}>
-                          {name(e.source_camera_id)}{" "}
-                          {e.relationship === "overlap" ? "↔" : "→"}{" "}
-                          {name(e.target_camera_id)}
-                          <br />
-                          <small>
-                            {e.travel_seconds?.join(" / ")
-                              ? e.travel_seconds.join(" / ") + " sec"
-                              : "Overlapping views"}
-                          </small>
-                        </p>
-                      ))}
-                    </article>
-                  );
-                })}
-              </div>
-            </>
-          );
-        }}
-      </Load>
-    </>
-  );
-}
-type Cache = {
-  policy: {
-    max_bytes: number;
-    max_age_days: number;
-    crop_retention_days: number;
-  };
-  usage: {
-    vector_bytes: number;
-    crop_bytes: number;
-    total_bytes: number;
-    crop_count: number;
-  };
-  capacity: { estimated_days_to_limit: number | null; remaining_bytes: number };
-  pending_files: number;
-  failed_files: number;
-};
-const unit = 1024 ** 2;
-const size = (n: number) =>
-  (n / unit).toLocaleString(undefined, { maximumFractionDigits: 2 }) + " MiB";
-function Storage({ site }: { site: string }) {
-  const url = base(site) + "/cache";
-  const [message, say] = useState("");
-  const [busy, lock] = useState(false);
-  const [version, set] = useState(0);
-  async function change(form?: FormData) {
-    if (
-      !form &&
-      !confirm(
-        "Remove eligible cached analysis and expired crops now? Old results may need to be rebuilt.",
-      )
-    )
-      return;
-    lock(true);
-    try {
-      if (form) {
-        await read(url, "PUT", {
-          max_bytes: Math.round(Number(form.get("budget")) * unit),
-          max_age_days: Number(form.get("age")),
-          crop_retention_days: Number(form.get("retention")),
-        });
-        say("Policy saved. Automatic maintenance runs every five minutes.");
-      } else {
-        const result = await read<{
-          bytes_released: number;
-          within_budget: boolean;
-          crop_delete_errors: number;
-        }>(url + "/cleanup", "POST");
-        say(
-          "Released " +
-            size(result.bytes_released) +
-            ". " +
-            (result.within_budget ? "Within budget." : "Still above budget.") +
-            " File errors " +
-            result.crop_delete_errors,
-        );
-      }
-      set(version + 1);
-    } catch (e) {
-      say(String(e));
-    } finally {
-      lock(false);
-    }
-  }
-  return (
-    <>
-      <h1>Storage</h1>
-      <p role="status">{message}</p>
-      <Load<Cache> key={version} url={url}>
-        {({
-          policy: p,
-          usage: u,
-          capacity: c,
-          pending_files,
-          failed_files,
-        }) => (
-          <>
-            <article className="panel">
-              <h2>
-                {size(u.total_bytes)} of {size(p.max_bytes)}
-              </h2>
-              <progress value={u.total_bytes} max={p.max_bytes} />
-              <p>
-                {size(u.vector_bytes)} vectors · {size(u.crop_bytes)} across{" "}
-                {u.crop_count} files
-              </p>
-              <p>
-                {u.total_bytes > p.max_bytes
-                  ? "Above budget"
-                  : size(c.remaining_bytes) + " remaining"}{" "}
-                ·{" "}
-                {c.estimated_days_to_limit == null
-                  ? "Forecast needs at least one day of positive growth"
-                  : c.estimated_days_to_limit + " estimated days remaining"}
-              </p>
-              <p>
-                Pending file removals {pending_files} · Errors {failed_files}
-              </p>
-            </article>
-            <form
-              className="panel"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void change(new FormData(e.currentTarget));
-              }}
-            >
-              <h2>Cache policy</h2>
-              <p>
-                The budget covers vectors and cached files. Original recordings
-                stay at the source. Expired crops and analysis may become
-                unavailable.
-              </p>
-              <div className="line filters">
-                <label>
-                  Budget in MiB
-                  <input
-                    required
-                    type="number"
-                    min="64"
-                    max="1048576"
-                    step="any"
-                    name="budget"
-                    defaultValue={p.max_bytes / unit}
-                  />
-                </label>
-                <label>
-                  Idle days before vector eviction under pressure
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    max="365"
-                    name="age"
-                    defaultValue={p.max_age_days}
-                  />
-                </label>
-                <label>
-                  Idle days before crop and analysis expiry
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    max="365"
-                    name="retention"
-                    defaultValue={p.crop_retention_days}
-                  />
-                </label>
-              </div>
-              <div className="line">
-                <button className="action" disabled={busy}>
-                  Save policy
-                </button>
-                <button type="button" disabled={busy} onClick={() => change()}>
-                  Run saved cleanup policy
-                </button>
-              </div>
-            </form>
           </>
         )}
       </Load>

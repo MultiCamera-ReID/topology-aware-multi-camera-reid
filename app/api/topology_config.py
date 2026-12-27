@@ -35,6 +35,7 @@ class Edge(BaseModel):
     distance_m: FiniteFloat | None = Field(default=None, gt=0, le=100_000)
     uncertainty: Literal["low", "medium", "high"] = "high"
     provenance: Label = "manual"
+    notes: str | None = Field(default=None, max_length=1000)
     effective_from: AwareDatetime | None = None
     effective_to: AwareDatetime | None = None
 
@@ -54,8 +55,6 @@ class Edge(BaseModel):
             raise ValueError(
                 "Overlapping views use simultaneous timing, not travel bounds"
             )
-        if self.relationship == "transition" and self.travel_seconds is None:
-            raise ValueError("Transitions require low, typical and high travel seconds")
         if (
             self.effective_from
             and self.effective_to
@@ -65,16 +64,24 @@ class Edge(BaseModel):
         return self
 
 
+class Position(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    x: FiniteFloat = Field(ge=0, le=1440)
+    y: FiniteFloat = Field(ge=0, le=970)
+
+
 class Publish(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_revision: int = Field(ge=0)
     edges: list[Edge] = Field(max_length=5000)
+    layout: dict[UUID, Position] | None = Field(default=None, max_length=2000)
 
 
 def current(db, site):
     return (
         db.execute(
-            text("""SELECT revision,edges,created_at FROM archive_topology_revisions
+            text("""SELECT revision,edges,created_at,layout
+            FROM archive_topology_revisions
             WHERE site_id=:site ORDER BY revision DESC LIMIT 1"""),
             {"site": site},
         )
@@ -83,7 +90,7 @@ def current(db, site):
     )
 
 
-def validate_site_edges(db, site, edges):
+def validate_site_edges(db, site, edges, layout=None):
     cameras = set(
         db.scalars(
             text("SELECT id FROM archive_cameras WHERE site_id=:site"), {"site": site}
@@ -97,6 +104,8 @@ def validate_site_edges(db, site, edges):
             if camera not in cameras
         }
     )
+    if set(layout or ()) - cameras:
+        raise HTTPException(422, "Layout references cameras outside this site")
     if unknown:
         raise HTTPException(
             422, f"Topology references cameras outside this site: {', '.join(unknown)}"
@@ -201,6 +210,7 @@ def get_topology(site: UUID, db: SessionDep):
         "created_at": row["created_at"] if row else None,
         "cameras": [dict(camera) for camera in cameras],
         "edges": edges,
+        "layout": row["layout"] if row else {},
         "validation": report(edges, unconnected),
     }
 
@@ -226,6 +236,36 @@ def topology_history(site: UUID, db: SessionDep):
     )
 
 
+@router.get("/revisions/{revision}")
+def topology_revision(site: UUID, revision: int, db: SessionDep):
+    row = (
+        db.execute(
+            text("""SELECT revision,created_at,edges,layout
+                FROM archive_topology_revisions
+                WHERE site_id=:site AND revision=:revision"""),
+            {"site": site, "revision": revision},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise HTTPException(404, "Unknown topology revision")
+    return dict(row)
+
+
+@router.post("/validate")
+def validate_topology(site: UUID, body: Publish, db: SessionDep):
+    from app.api.registry import require_site
+
+    require_site(db, site)
+    previous = current(db, site)
+    revision = previous["revision"] if previous else 0
+    if revision != body.expected_revision:
+        raise HTTPException(409, f"Map changed. Current revision is {revision}.")
+    unconnected = validate_site_edges(db, site, body.edges, body.layout)
+    return report(body.edges, unconnected)
+
+
 @router.post("")
 def publish_topology(site: UUID, body: Publish, db: SessionDep):
     if (
@@ -242,20 +282,29 @@ def publish_topology(site: UUID, body: Publish, db: SessionDep):
         raise HTTPException(
             409, f"Topology changed since it was loaded; current revision is {revision}"
         )
-    unconnected = validate_site_edges(db, site, body.edges)
+    unconnected = validate_site_edges(db, site, body.edges, body.layout)
+    layout = (
+        {str(key): value.model_dump(mode="json") for key, value in body.layout.items()}
+        if body.layout is not None
+        else previous["layout"]
+        if previous
+        else {}
+    )
     next_revision = revision + 1
     db.execute(
-        text("""INSERT INTO archive_topology_revisions(site_id,revision,edges)
-        VALUES (:site,:revision,CAST(:edges AS jsonb))"""),
+        text("""INSERT INTO archive_topology_revisions(site_id,revision,edges,layout)
+        VALUES (:site,:revision,CAST(:edges AS jsonb),CAST(:layout AS jsonb))"""),
         {
             "site": site,
             "revision": next_revision,
+            "layout": json.dumps(layout),
             "edges": json.dumps([edge.model_dump(mode="json") for edge in body.edges]),
         },
     )
     db.commit()
     return {
         "revision": next_revision,
+        "layout": layout,
         "edges": [edge.model_dump(mode="json") for edge in body.edges],
         "validation": report(body.edges, unconnected),
     }

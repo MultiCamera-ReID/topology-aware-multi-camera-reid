@@ -20,6 +20,7 @@ from app.api.runs import SessionDep
 from app.reid.registry import archive_identity
 from app.storage import archive
 from app.storage.discovery import DiscoveryError, check_channel_path, safe_candidate
+from app.storage.indexing_health import media_volume, note_contact
 from app.storage.scheduler import MAX_SEGMENTS, inspect_scope, lease_one
 
 router = APIRouter(prefix="/v2", tags=["On-demand processing"])
@@ -542,6 +543,12 @@ def cancel_request(site: UUID, request: UUID, db: SessionDep):
 
 @router.post("/processing/claim")
 def claim_work(body: ClaimRequest, db: SessionDep):
+    note_contact(body.worker_id)
+    if media_volume()["paused"]:
+        return {
+            "work": None,
+            "paused_reason": "Evidence volume is below its free-space reserve",
+        }
     row = lease_one(db, worker_id=body.worker_id, lease_seconds=body.lease_seconds)
     if row is None:
         return {"work": None}
@@ -633,6 +640,7 @@ def _owned_lease(db, work, body):
 @router.post("/processing/{work}/renew")
 def renew_work(work: UUID, body: AttemptRequest, db: SessionDep):
     row = _owned_lease(db, work, body)
+    note_contact(body.worker_id)
     if not db.scalar(
         text(
             """SELECT EXISTS(SELECT 1 FROM archive_request_work

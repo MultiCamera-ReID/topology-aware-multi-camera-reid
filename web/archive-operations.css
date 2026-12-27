@@ -1,0 +1,133 @@
+.archive-ops {
+  color: #183943;
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  scroll-margin-top: 24px;
+}
+.archive-ops h1,
+.archive-ops h2,
+.archive-ops h3,
+.archive-ops p {
+  margin: 0;
+}
+.archive-ops h2 {
+  font-size: 1.2rem;
+}
+.archive-ops h3 {
+  font-size: 1rem;
+}
+.ops-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 16px;
+}
+.ops-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+.ops-card,
+.ops-preview {
+  background: #f8fcfb;
+  border: 1px solid #cfdfdf;
+  border-radius: 10px;
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+}
+.ops-preview {
+  background: #e8f6f2;
+}
+.ops-pill {
+  background: #deefec;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  text-transform: capitalize;
+}
+.archive-ops button,
+.archive-ops select,
+.archive-ops input:not([type="checkbox"]) {
+  font: inherit;
+  border: 1px solid #b9cecf;
+  padding: 7px 10px;
+  border-radius: 7px;
+  color: #173a42;
+  background: white;
+}
+.archive-ops button {
+  justify-self: start;
+  cursor: pointer;
+}
+.archive-ops button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.archive-ops button.ops-primary {
+  background: #0e665c;
+  color: white;
+  border-color: #0e665c;
+}
+.archive-ops a {
+  color: #0b625a;
+}
+.archive-ops [role="alert"] {
+  color: #922c32;
+  overflow-wrap: anywhere;
+}
+.archive-ops summary {
+  cursor: pointer;
+}
+.ops-fields {
+  border: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+.ops-fields label {
+  display: grid;
+  gap: 4px;
+  max-width: 100%;
+}
+.ops-cameras {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 7px;
+  margin-top: 8px;
+}
+.ops-cameras label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 7px;
+  border: 1px solid #d9e5e5;
+  border-radius: 6px;
+  background: white;
+}
+.ops-table-wrap {
+  overflow: auto;
+}
+.archive-ops table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.archive-ops th,
+.archive-ops td {
+  border-bottom: 1px solid #d9e5e5;
+  padding: 8px;
+  vertical-align: top;
+  text-align: left;
+}
+.archive-ops small {
+  color: #4c6870;
+}
+.archive-ops progress {
+  width: 100%;
+  accent-color: #0e665c;
+}

@@ -10,13 +10,13 @@ CAMERA_A = UUID("00000000-0000-0000-0000-000000000001")
 CAMERA_B = UUID("00000000-0000-0000-0000-000000000002")
 
 
-def test_transition_requires_ordered_travel_bounds():
-    with pytest.raises(ValidationError):
-        Edge(
-            source_camera_id=CAMERA_A,
-            target_camera_id=CAMERA_B,
-            relationship="transition",
-        )
+def test_transition_allows_unknown_time_and_rejects_unordered_bounds():
+    edge = Edge(
+        source_camera_id=CAMERA_A,
+        target_camera_id=CAMERA_B,
+        relationship="transition",
+    )
+    assert edge.travel_seconds is None
     with pytest.raises(ValidationError):
         Edge(
             source_camera_id=CAMERA_A,

@@ -211,7 +211,7 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
   }
 
   return <section className="guidedArchive">
-    <h2>Connect an archive folder</h2>
+    <h2 id="archive-folder">Connect an archive folder</h2>
     <p>Use the server path for a mounted folder. Use camera folders with dated folders above or below them. The scan reads filenames and leaves your video in place.</p>
     <form onSubmit={event => { event.preventDefault(); void inspect(); }}>
       <label>Archive root
@@ -356,8 +356,8 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
     </section>}
     {(sources.length > 0 || completed.size > 0) && <nav className="registryBar" aria-label="Finish setup">
       <a href={"/topology?site=" + site}>Review camera map</a>
-      <a href="#indexing">Choose background processing</a>
-      <a href={"/storage?site=" + site}>Review storage</a>
+      <a href="#indexing">Prepare footage for search</a>
+      <a href={"/storage?site=" + site}>Review storage and retention</a>
       <a href={"/?site=" + site}>Check playback in Cameras</a>
     </nav>}
   </section>;

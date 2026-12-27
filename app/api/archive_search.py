@@ -220,7 +220,8 @@ async def search_results(site: UUID, request: UUID, db: SessionDep):
     }
 
 
-def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
+def _rank_slice(db, site, request, model, vector, sort, limit, segment_ids):
+    """Each track belongs to exactly one segment, so local top K is lossless."""
     rows = (
         db.execute(
             text("""WITH ranked AS (
@@ -232,7 +233,6 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
                 cam.id::text AS camera_id,recording.clock_revision,
                 seg.starts_at + t.start_us * interval '1 microsecond' AS track_start,
                 seg.starts_at + t.end_us * interval '1 microsecond' AS track_end,
-                av.embedding::text AS appearance_vector,
                 seg.starts_at + o.offset_us * interval '1 microsecond' AS observed_at,
                 o.evidence,
                 1 - (sv.embedding <=> CAST(:vector AS vector)) AS similarity
@@ -269,15 +269,9 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
                 AND binding.id=recording.binding_id
             JOIN archive_cameras cam ON cam.site_id=binding.site_id
                 AND cam.id=binding.camera_id
-            LEFT JOIN archive_model_versions appearance_model
-                ON appearance_model.site_id=t.site_id
-                AND appearance_model.fingerprint=:appearance_model
-                AND appearance_model.dimensions=1280
-                AND appearance_model.preprocessing=:appearance_preprocessing
-                AND appearance_model.metric='cosine'
-            LEFT JOIN archive_appearance_vectors av ON av.site_id=t.site_id
-                AND av.owner_id=t.id AND av.model_id=appearance_model.id
             WHERE q.site_id=:site AND q.id=:request
+              AND (CAST(:segment_ids AS uuid[]) IS NULL
+                   OR seg.id=ANY(CAST(:segment_ids AS uuid[])))
               AND (NOT (p.scope ? 'indexed_work') OR (
                   (p.scope->'indexed_work'->>semantic.id::text)::int=semantic.attempt
                   AND (p.scope->'indexed_work'->>tracking.id::text)::int
@@ -289,16 +283,16 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
               AND seg.starts_at + o.offset_us * interval '1 microsecond'
                   < (p.scope->>'ends_at')::timestamptz
             ORDER BY t.id,similarity DESC,
-                coalesce((o.evidence->>'quality')::real,0) DESC
+                coalesce((o.evidence->>'quality')::real,0) DESC,m.id
         )
         SELECT track_id,local_key,observation_id,media_id,camera,camera_id,
-               clock_revision,track_start,track_end,appearance_vector,
+               clock_revision,track_start,track_end,
                observed_at,similarity,evidence,revision_id,recording_start,recording_end
         FROM ranked
         ORDER BY CASE WHEN :sort='earliest' THEN observed_at END ASC,
                  CASE WHEN :sort='latest' THEN observed_at END DESC,
                  CASE WHEN :sort='relevance' THEN similarity END DESC,
-                 similarity DESC,observed_at
+                 similarity DESC,observed_at,track_id
         LIMIT :limit"""),
             {
                 "site": site,
@@ -307,13 +301,71 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
                 "vector": str(vector),
                 "sort": sort,
                 "limit": limit,
-                "appearance_model": appearance_model[0],
-                "appearance_preprocessing": appearance_model[1],
+                "segment_ids": segment_ids,
             },
         )
         .mappings()
         .all()
     )
+    return rows
+
+
+def _rank_key(row, sort):
+    when = row["observed_at"].timestamp()
+    primary = when if sort == "earliest" else -when if sort == "latest" else 0
+    return primary, -float(row["similarity"]), when, row["track_id"]
+
+
+def retrieve(
+    db, site, request, model, vector, sort, limit, appearance_model, *, slice_size=2048
+):
+    segments = db.scalars(
+        text("""
+        SELECT DISTINCT w.segment_id
+        FROM archive_request_work rw
+        JOIN archive_feature_work w ON w.site_id=rw.site_id AND w.id=rw.work_id
+        WHERE rw.site_id=:site AND rw.request_id=:request AND w.stage='semantic'
+        ORDER BY w.segment_id
+    """),
+        {"site": site, "request": request},
+    ).all()
+    if len(segments) <= slice_size:
+        rows = _rank_slice(db, site, request, model, vector, sort, limit, None)
+    else:
+        rows = []
+        for offset in range(0, len(segments), slice_size):
+            local = _rank_slice(
+                db,
+                site,
+                request,
+                model,
+                vector,
+                sort,
+                limit,
+                segments[offset : offset + slice_size],
+            )
+            rows = sorted([*rows, *local], key=lambda row: _rank_key(row, sort))[:limit]
+    ids = [row["track_id"] for row in rows]
+    appearance = {}
+    if ids:
+        appearance = dict(
+            db.execute(
+                text("""
+            SELECT v.owner_id,v.embedding::text
+            FROM archive_appearance_vectors v
+            JOIN archive_model_versions m ON m.site_id=v.site_id AND m.id=v.model_id
+            WHERE v.site_id=:site AND v.owner_id=ANY(:ids)
+              AND m.fingerprint=:model AND m.preprocessing=:preprocessing
+              AND m.dimensions=1280 AND m.metric='cosine'
+        """),
+                {
+                    "site": site,
+                    "ids": ids,
+                    "model": appearance_model[0],
+                    "preprocessing": appearance_model[1],
+                },
+            ).all()
+        )
     return [
         {
             "track_id": row["track_id"],
@@ -334,9 +386,9 @@ def retrieve(db, site, request, model, vector, sort, limit, appearance_model):
             "appearance_vector": (
                 [
                     float(item)
-                    for item in row["appearance_vector"].strip("[]").split(",")
+                    for item in appearance[row["track_id"]].strip("[]").split(",")
                 ]
-                if row["appearance_vector"]
+                if row["track_id"] in appearance
                 else None
             ),
         }
