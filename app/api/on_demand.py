@@ -410,6 +410,7 @@ def submit_plan(
         str, Header(alias="Idempotency-Key", pattern=r"^[a-zA-Z0-9_-]{1,100}$")
     ],
 ):
+    require_site(db, site, lock=True)
     existing = _existing_request(db, site, idempotency_key)
     if existing:
         if existing["plan_id"] != plan:
@@ -433,6 +434,13 @@ def submit_plan(
     if plan_row["expires_at"] <= datetime.now(UTC):
         raise HTTPException(410, "Work plan expired; create a fresh plan")
     scope = PlanRequest.model_validate(plan_row["scope"])
+    if db.scalar(text("""
+        SELECT EXISTS (
+            SELECT 1 FROM archive_index_resets WHERE site_id=:site AND held
+              AND camera_id=ANY(CAST(:cameras AS uuid[]))
+        )
+    """), {"site": site, "cameras": scope.camera_ids}):
+        raise HTTPException(409, "A selected camera has a cleared index. Review a rebuild in Storage.")
     inspection = _inspect(db, site, _scope(scope))
     if inspection["source_conflicts"]:
         raise HTTPException(
@@ -480,6 +488,7 @@ def get_request(site: UUID, request: UUID, db: SessionDep):
 
 
 def _set_subscriber_state(site, request, db, state):
+    require_site(db, site, lock=True)
     current = _request_status(db, site, request)
     if state == "queued" and current["prompt"] is not None:
         raise HTTPException(409, "Review a fresh search of indexed footage")

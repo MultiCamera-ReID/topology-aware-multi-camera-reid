@@ -2,6 +2,7 @@
 
 import os
 import re
+import time
 from datetime import datetime
 from itertools import islice
 from pathlib import Path
@@ -128,6 +129,13 @@ def candidates(root: Path, after: str | None = None, *, issues=None):
     yield from visit(root)
 
 
+QUIET_SECONDS = 60
+
+
+def is_settling(modified_ns):
+    return time.time_ns() - int(modified_ns) < QUIET_SECONDS * 10**9
+
+
 def scan_page(root, time_format, zone, after, limit):
     issues = []
     page = list(islice(candidates(root, after, issues=issues), limit + 1))
@@ -143,6 +151,7 @@ def scan_page(root, time_format, zone, after, limit):
                 "issue": issue if folder else "No camera folder found.",
                 "observed_bytes": stat.st_size,
                 "observed_modified_ns": str(stat.st_mtime_ns),
+                "settling": is_settling(stat.st_mtime_ns),
             }
         )
     next_path = files[-1]["relative_path"] if len(page) > limit else None

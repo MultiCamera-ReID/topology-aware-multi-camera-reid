@@ -1,6 +1,8 @@
 # Project V2 product revision log
 
-See the [revised implementation plan](../architecture/V2_REVISED_IMPLEMENTATION_PLAN.md) for proposed sequencing, dependencies and completion checks for EDIT-001 through EDIT-011.
+**Latest review · 27 December 2026** — [Operator experience after R7e](#operator-experience-after-r7e) covers EDIT-012 through EDIT-019. These requests take precedence where the earlier entries differ, particularly manual indexing, map updates and using a published map during search. The earlier order below applies only to EDIT-001 through EDIT-011. This is a requirements review. Scheduling and implementation are separate.
+
+See the [R8 implementation plan](../architecture/V2_REVISED_IMPLEMENTATION_PLAN.md#r8-operator-experience-and-archive-controls) for EDIT-012 through EDIT-019. The [full roadmap](../architecture/V2_REVISED_IMPLEMENTATION_PLAN.md) also covers EDIT-001 through EDIT-011 and the final milestones.
 
 This document records agreed changes to the current product. It is the working list for the next product revision. Add new points here as they are clarified. Keep each point specific enough to turn into design and implementation work.
 
@@ -207,7 +209,158 @@ Add **Lock person** to each V2 search result. Use the selected sighting as the r
 
 **Completion check.** Lock a result, find a valid additional sighting outside the initial result limit, handle a repeated visit and missing interval, inspect and correct a match, export the map and unlock. Repeat with complete and partial indexed coverage. Verify zero video jobs from journey expansion. A single sighting should still yield an honest one-stop map.
 
-## Recommended implementation order
+## Operator experience after R7e
+
+An operator should be able to connect recordings, see what is searchable, leave to do other work and return exactly where they stopped. A camera map is optional. The examples below describe the requested experience. Specific labels, visual treatments and safeguards are proposed defaults.
+
+### Walkthrough findings
+
+Reviewed the running eight-camera Sequence 1 site in Edge on 27 December 2026. Visited all seven navigation tabs, opened the three map panels and reopened a saved red-shirt investigation. Checked page width at 390 px on the journey, Setup, Storage and Camera map. None overflowed the page horizontally in those states. This was a navigation review. No archive changes, deletions, new reviews, schedule changes or publications were made.
+
+| Where | What an operator encounters today | Consequence |
+|---|---|---|
+| Search → History → Search | Typed a jacket query, left and returned. The text box was empty. History lists submitted searches. | An unfinished thought disappears even on a short detour. This is the highest priority defect. |
+| Cameras and Coverage | Playback offers 1, 4 or 8 cameras per page. Coverage lists registered intervals and asks the user to open a camera for processing details. | Seeing a playable clip can lead someone to expect a search result immediately. Show readiness alongside availability. |
+| Setup | Archive root, a filename format example using percent codes, registration counts, worker checks, map and storage links, schedule type, dates and camera checkboxes share the workflow. | A first-time user can finish registration and reasonably believe the recordings are searchable. Automatic registration and scheduled processing are separate controls today. |
+| Background indexing | Existing schedule cards report jobs and segments, with controls on individual schedules. | Someone with eight registered cameras still needs to work out which footage is ready and whether a pause affects future recordings. |
+| Camera map | Three expandable tools sit above the editor. An empty site says “Published revision 0” and “No map published yet.” The history panel offers to discard the draft. | The user cannot easily tell which map is saved, safe to edit or affecting a search. |
+| Storage | The site showed 63.12 MiB of managed data, a 10 GiB budget, 11.4 GiB free on the evidence volume, 98.3 MiB in a shared database and 13.89 GiB of catalogued video. | These figures have different scopes and some overlap. Adding them gives a misleading total. |
+| Search results and saved journey | Numeric group IDs and similarity scores appear early. The reopened review listed eight coverage rows, 734 compared tracks and 120 ranked candidates, with a two-entry reviewed timeline. | Finding the confirmed sequence and checking the next possible sighting requires reading a lot of processing detail. |
+
+### EDIT-012 | Keep work when switching tabs · highest priority
+
+Treat each main navigation item as a workspace within the current site. Returning by sidebar, internal shortcut or browser Back/Forward should restore the last task, including scroll, selected item, open detail, keyboard focus and unsaved fields. Preserve existing History and Coverage workflows.
+
+| Workspace | Keep on return |
+|---|---|
+| Cameras and Coverage | Day, shared playhead, playback state, preview quality, page, selected camera, zoom and expanded intervals. Suspend hidden playback and resume from the saved position without loading 22 hidden streams. |
+| Setup and indexing | Connection step, scan reference, unresolved mappings, name and location edits, selected cameras, filters and expanded progress. |
+| Search and History | Prompt, date, time, locations, selected cameras, proposed scope, follow-up, request, results position, review filters and the history entry being read. |
+| Locked person | Reference, time scope, current sighting, playback position, map view, decisions and unsaved review. |
+| Camera map | Unpublished nodes and connections, partial form, selection, zoom, pan, undo/redo and open suggestions or version comparison. |
+| Storage | Current section, unsaved limits, units and cleanup selection. Recalculate any impact estimate before confirmation. |
+
+- Restore local edits and refresh changing server facts separately. A scan or index continues while away. Reattach to the existing operation without submitting it twice. Flag stale plans or conflicting changes and offer to review them while keeping the draft.
+- Show **Unsaved changes**, **Saved** or **Could not save** accurately. Provide explicit reset and discard actions. Returning to a tab must never confirm deletion, publication or another consequential action.
+- Isolate work by user and site. Warn before abandoning unsaved work on site change, clear sensitive state on sign-out and avoid storing imagery in browser drafts. The guarantee covers tab changes within the app. Recovery after closing the browser is a separate decision.
+
+**Check** — Start a search, set a time, edit a map connection, check indexing and return to both tasks. Repeat with a locked sighting and an unfinished location edit. Nothing resets, no extra jobs appear and progress is current.
+
+### EDIT-013 | Connect an archive once and recognize the cameras
+
+Make **Connect recordings** the only primary task on an empty Setup page. On a connected site, lead with the folder, last successful scan, camera count, searchable coverage and **Manage cameras**. Keep indexing visible here. Leave graph editing in Camera map and detailed retention settings in Storage.
+
+1. **Choose folder.** Offer a picker for permitted folders on the machine running PersonReId and a paste-path fallback. Show a sample folder tree and explain that the originals stay there. Distinguish a server folder, a mounted share and a recorder web login. If only a viewing website is available, explain how to request a readable recording share or standard export from the installer.
+2. **Check folder.** Verify read access for scanning and processing. Detect camera folders or channel identifiers, date folders and filename times. Show sample stills, local times and the detected time zone. Hide manual time patterns and diagnostics under **Fix detection**. Provide a useful next action for inaccessible paths, unsupported files, incorrect dates and empty folders.
+3. **Connect and start.** Explain before connection that eligible recordings will be prepared automatically, consuming disk and processing time. Show any available size estimate. Once connected, scan and start eligible work without requiring another schedule, date entry or map. Show discovered, ready to watch, preparing, searchable and needs review separately.
+4. **Review exceptions.** Show the original folder/channel, sample video, proposed camera and first/last times side by side. Let the operator choose an existing camera or create one. Never silently combine identical channel names from different recorders. Hold ambiguous files for review while verified cameras proceed. Reuse confirmed source and channel mappings on rescan. Renaming a camera or changing a location must preserve its identity and history.
+5. **Keep up to date.** Discover finalized additions automatically, skip duplicates and files still being written, flag replacements and report a disconnected source without erasing its catalogue. Offer **Scan again** and **Test connection**. Preserve existing installations, mappings and intentional pauses when reconnecting or upgrading.
+
+**Camera selection** — Use searchable rows with a thumbnail, editable friendly name, original channel, location, time span, indexing switch and status. Selecting a row opens a preview and location editor without toggling processing. Offer **Assign location**, **Create location**, **Change** and **Remove assignment**, including bulk assignment with a count and preview. Allow multiple cameras per location. Unassigned cameras can still be searched. Sync edits with Cameras, location filters and the map. Keep advanced source details collapsed.
+
+**Check** — Connect an archive with two valid channels and one ambiguous channel. The first two start automatically. Resolve the third, assign a new location, rescan and verify that neither cameras nor work are duplicated.
+
+### EDIT-014 | Automatic indexing with clear progress and control
+
+Background indexing is on by default at installation. Prepare all eligible existing recordings from the earliest available footage and follow new recordings as they arrive. No required schedule wizard. Keep custom ranges and diagnostics available for advanced use. Search continues to read only prepared intervals. Show partial coverage before running a search and offer **View progress** without losing the query.
+
+**Proposed panel** — A single summary card with a large percentage, labelled progress bar, searchable duration, last update and **Pause all**. Below it, show compact camera rows with miniature coverage bars, current time interval and independent switches. Use short labels, icons and text alongside colour, modest animation when progress changes and reduced-motion support. Keep controls keyboard accessible. Collapse technical job counts under **Details**.
+
+> **Preparing recordings · 60% searchable**
+>
+> 3 h of 5 h ready across 8 cameras · 5 preparing · 2 caught up · 1 paused
+>
+> You can search the ready portions now.
+>
+> **View cameras** · **Pause all**
+
+- Count unique searchable recording seconds per camera divided by eligible recorded seconds in the displayed scope. Count overlapping clips once per camera and simultaneous cameras separately. Require all search features for a ready interval. Exclude actual recording gaps and report them separately. Show paused and failed coverage explicitly so pausing cannot make an incomplete archive look complete.
+- While discovering files, show counts and **Scanning** until the total is known. Distinguish the initial archive from new arrivals. Once caught up, show **Up to date through [time]** and the latest backlog. Show an ETA only when measured throughput supports it. Show current activity and last progress even during a long first job.
+- Distinguish **Waiting in line**, **Preparing**, **Paused by you**, **Paused for low space**, **Processor offline**, **Folder unavailable**, **Needs attention** and **Up to date**. Offer the relevant recovery action. A disconnected processor should never look like an indefinitely animated 0%.
+
+| Control | Expected effect |
+|---|---|
+| Pause all / Resume | Stop new processing across the site, including new arrivals. Show any work finishing safely. Preserve each camera's preference, existing searchable data and the global pause across restarts. Resume only enabled cameras. |
+| Camera on / off | Off pauses indexing for this camera and keeps existing results, registration and playback. It does not switch off the physical camera. On catches up missing intervals when the global pause clears. |
+| Select cameras | Enable or pause selected cameras across pages. Clearly distinguish **Select this page**, **Select all matching** and **All cameras**. Preview the count and affected names. |
+| Clear index | Pause affected cameras and remove the selected derived search data only after confirmation. Keep them paused until the operator chooses to restart. |
+| Clear and rebuild | After confirmation, clear the selected cameras' index and restart at the earliest available recording. Honour global pause and resource limits. Show new progress and missing source intervals. |
+
+**Reset safeguards** — Show cameras, dates, affected searches and evidence, expected space reclaimed and approximate rebuild cost. Check source availability first. Protect other cameras, shared data, saved decisions, map versions and original recordings. Explain any evidence that will become unavailable. Drain in-flight writes, prevent obsolete results from reappearing and distinguish a reset from ordinary retention cleanup so expired data is not continually rebuilt.
+
+**Check** — Pause one camera, pause all, add footage, restart the service and resume all. The first camera stays paused. Rebuild just that camera and confirm the others stay searchable and original files are unchanged.
+
+### EDIT-015 | Save the map and choose whether search uses it
+
+Keep **Save map** visible beside the map title. Explain three separate actions in everyday language.
+
+| Action | What changes |
+|---|---|
+| Save map | Persist a private working draft for the site operator to reopen. Show the last saved time, unsaved changes and retry on failure. Saving alone never changes search. |
+| Publish version | Review what changed and create a stable version. Keep the previous version available. Publication alone never enables map-assisted search. |
+| Use this map for search | Explicitly select a published version and enable its use. Show **Search uses version 3** or **Map off for search** in Camera map and proposed searches. Offer a clear off switch. |
+
+**Proposed default** — Off until explicitly enabled. With no publication, explain **Publish a map to use it in search**. Keep the active version pinned until explicitly replaced. Show existing sites which behaviour is being changed before migration. Never silently enable a draft, restored version or generated suggestion.
+
+- With the switch off, ignore graph connections in planning, camera expansion, filtering, ranking, grouping and new locked-person comparisons. Explicit camera, location and time filters still work. A visual map can show observed sightings without inferring a route. Explain when a prompt needs a map and offer a simpler search.
+- With it on, identify the exact version and explain how it influenced results. If unavailable, disclose the issue and offer to continue without it. Record the choice with each investigation so later changes do not rewrite history. Recheck the plan when the setting changes before submission.
+
+**Check** — Save, leave and reopen a draft. Publish and run the same query with the switch off and on. Verify the recorded version and actual use of graph relationships, even if the top match stays the same. Turn it off and reopen the original investigation.
+
+### EDIT-016 | Make map suggestions and version history approachable
+
+- **Generate camera map** means **Suggest connections once**. Explain that it uses already searchable recordings. Offer a suitable time window, camera previews, coverage, estimated time and extra space. Explain missing evidence and how to proceed when fewer than two cameras are ready. Show progress, cancellation, partial results and a useful empty state.
+- **Automatic map suggestions** means **Keep suggesting as footage becomes ready**. Give it an independent switch, plain-language time range, camera scope, last check, pending changes and pause option. One-time generation never turns it on. Turning it off retains reviewed work.
+- **Review suggestions** in a side panel beside the map. Highlight the selected arrow, names, direction, travel time, example clips and uncertainty. Allow accept into draft, edit, reject or protect a manual link. Group duplicates and conflicts. Never automatically publish or change the version used for search.
+- **Published revisions** becomes **Version history** with date, author when available, change summary, small preview, comparison and distinct **Latest** and **Used for search** badges. Restore into a draft with a warning about unsaved edits. Show **No published map** instead of revision zero. Separate destructive actions from ordinary navigation.
+- Preserve visible arrows, trackpad zoom, undo and redo. Add fit-to-view, find camera, focus neighbours and a list alternative. Keep advanced relationship details out of the initial editing path.
+
+**Check** — A first-time operator can distinguish a suggestion, saved draft, published version and active search map, then restore an older layout without affecting live searches.
+
+### EDIT-017 | Explain archive storage at a glance
+
+Lead with **Enough space to continue?**, **How much footage is searchable?** and **What can I safely remove?** Show the most urgent condition and one relevant action first.
+
+| Section | Plain-language content |
+|---|---|
+| Original videos | Where recordings live, catalogued size, accessibility and who manages deletion. Explain that clearing search data leaves recordings alone. |
+| Search data | Show used versus allowed space with a labelled bar. Explain vectors as search data and cached previews as small images. Link to usage by camera and date. |
+| Server space | Show actual free space, protected reserve and whether indexing can continue. Distinguish a site limit from a shared disk. Keep database, volume and technical units under Details. |
+| Saved investigations | Explain what stays saved, when reviews expire and why linked clips or previews might disappear sooner. |
+| Manage space | Offer readable GB and days, explain the cache policy with an example, preview affected dates and cameras, confirm changes and show the outcome. Link to pause or rebuild controls. |
+
+Show forecasts only with enough usage history. Explain what happens if the limit is reached, when work resumes and what requires intervention. Never add overlapping storage counters. Distinguish ordinary cleanup, clearing an index and rebuilding it.
+
+**Check** — With a low-space warning, an operator can identify the constrained disk or budget, preview the effect of cleanup, cancel safely and return to indexing without losing work.
+
+### EDIT-018 | Put the locked person's journey first
+
+After **Lock person**, keep the reference image, camera, location, time and **Change person / Unlock** visible. Explain that the lock selects a reference for comparison. It does not verify identity.
+
+1. Open a focused journey workspace with the map fitted to the sightings and a linked chronological timeline. Default to the reviewed route, with a separate **Possible sightings** layer and count. Collapse raw scores, group IDs, coverage rows and processing diagnostics.
+2. Number visits by time, including repeated visits to the same camera. Use visible arrows, timestamps and location labels. Distinguish the reference, accepted observations, unreviewed candidates, uncertain gaps and rejected items by symbols and text. Avoid drawing an unobserved path as fact.
+3. Selecting a marker or timeline row highlights both and opens the matching clip beside the reference. Provide previous/next, zoom, fit route, filters, accept, reject and undo. Keep the selected visit in view after review. On small screens switch between Map, Timeline and Footage without resetting the selection.
+4. Keep **Save journey**, **Export journey map** and **Back to results** easy to find. Preview a readable PNG/PDF with legend, time zone, scope, gaps and review status. Exclude unreviewed matches by default. Keep the site editor separate from this person's route.
+5. Handle a single sighting, missing location, no published map, map disabled for search, missing clip and partially indexed range. Always offer a chronological list. Mark unavailable evidence and offer to adjust the scope without unlocking.
+
+**Check** — Lock a result, inspect two cameras, accept one candidate, visit Storage and return, reopen the clip, undo a decision and export the reviewed route. Verify the map, list and export agree.
+
+### EDIT-019 | Make 22 Sequence 2 cameras practical
+
+**Assessment** — The known [Sequence 2 roster](V2_SCOUT_DATA_PLAN.md) contains 22 expected channels (0, 2 and 5–24). Preserve these IDs. Cameras 1, 3 and 4 lack local timing and annotation coverage. Verify the files before treating that as the final inventory. Both [generation](../../app/api/topology_generation.py) and [automatic updates](../../app/api/topology_updates.py) accept up to 24 cameras. This verifies the input count only.
+
+| Question | Current evidence and implication |
+|---|---|
+| Can all 22 be connected together? | Target one connection and a complete inventory. Queue work within server capacity. Enabling 22 cameras must not require 22 simultaneous AI workers. Show waiting cameras and keep search responsive. |
+| Can I watch them together? | Current playback offers up to eight per page. Expect 8 + 8 + 6, keeping one clock across pages. Distinguish all-camera search from live decoding of 22 previews. A simultaneous 22-stream wall has not been verified. |
+| How long to prepare them? | Assuming 11,960 frames each at 10 fps, 22 × 1,196 seconds is about 7.31 camera-hours. At the [R7c measured rate](../architecture/V2_R7C_CAPACITY.md) of 0.749 new camera-hours per elapsed hour, allow roughly **9.8 hours** as a first estimate. The sample had only 30 fresh camera-minutes in a mixed-cache run. Scene density, hardware and segment boundaries matter. This CPU rate cannot keep up with 22 continuously recording feeds. |
+| How much space? | At 38.81 MiB per new camera-hour, roughly **284 MiB** for vectors and JPEG payload alone. Add source MP4 storage, database overhead, indexes, temporary space and headroom. Check real disk space before starting. |
+| How fast is search? | The [R7e rehearsal](../architecture/V2_R7E_REHEARSAL.md) reports 4.699 seconds at the 95th percentile over 30 warm searches on eight cameras and two minutes. This does not predict full 22-camera latency. Show coverage and never trigger hidden indexing on search. |
+| Can I trust timing? | The local camera 0 and 2 comparison found 9 of 1,200 shared frames over 250 ms apart, peaking at 451 ms. Flag uncertain alignment before using short transitions as evidence. |
+
+**Full-site acceptance scenario, pending footage** — Connect all verified channels, compare each preview and timestamp to its source, assign locations in bulk, select cameras across pages and check synchronized playback while processing. Pause selected cameras, disconnect and reconnect a source, and verify restart recovery. Measure CPU, memory, disk peaks, backlog, failed intervals, time to first searchable footage and completion. Compare indexed search latency during and after processing. Review suggestions across up to 231 unordered camera pairs, inspect a crowded route and export it. Check that no camera silently disappears from selection, progress, results or the map. Record actual measurements before claiming full-site readiness.
+
+## Recommended implementation order for EDIT-001 through EDIT-011
 
 1. Apply the branding and navigation change. Establish the shared camera, location and recording-time model in installation and Setup.
 2. Build synchronized preview and structured search controls using the same camera IDs and site clock. Preserve Coverage and History throughout.
@@ -237,3 +390,4 @@ Add new items below as the product review continues. Use `Proposed` until the us
 | EDIT-001 | Use Sequence 1 for model development and held-out testing, and Sequence 2 as the separate multi-camera showcase set, subject to full-data and timestamp verification. | 2026-12-26 |
 | EDIT-002 to EDIT-006 | Record branding, archive installation, camera administration, synchronized previews and the decision to preserve Coverage and History. | 2026-12-26 |
 | EDIT-007 to EDIT-011 | Record structured search controls, visual map editing, optional graph generation and updates, clearer storage management and exportable person journeys. | 2026-12-26 |
+| EDIT-012 to EDIT-019 | Record the post-R7e operator walkthrough, tab continuity, automatic indexing, map controls, storage, journey review and 22-camera requirements. | 2026-12-27 |

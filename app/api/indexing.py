@@ -1,5 +1,6 @@
 """Optional indexing of finalized M3 catalogue segments."""
 
+import json
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -113,6 +114,10 @@ def _insert_schedule(site, body, db):
         end=end,
         mode=body.mode,
     )
+    if db.scalar(text("""
+        SELECT held FROM archive_index_resets WHERE site_id=:site AND camera_id=:camera
+    """), params):
+        raise HTTPException(409, "Rebuild the cleared index in Storage before starting a schedule.")
     sources = db.scalars(
         text("""
         SELECT DISTINCT b.source_id FROM archive_channel_bindings b
@@ -186,9 +191,173 @@ def workspace(site: UUID, db: SessionDep):
     )
     return {
         "archive": dict(row),
+        "paused": db.scalar(text("SELECT indexing_paused FROM archive_sites WHERE id=:site"), {"site": site}),
+        "registering": db.scalar(text("""
+            SELECT EXISTS (
+                SELECT 1 FROM archive_import_jobs WHERE site_id=:site AND done<item_count
+                UNION ALL
+                SELECT 1 FROM archive_discovery_settings WHERE site_id=:site
+                  AND enabled AND summary->>'state'='scanning'
+            )
+        """), {"site": site}),
         "workers": worker_health(),
         "volume": media_volume(),
     }
+
+
+@router.get("/coverage")
+def searchable_coverage(site: UUID, db: SessionDep):
+    require_site(db, site)
+    rows = db.execute(
+        text("""
+        WITH eligible AS MATERIALIZED (
+            SELECT b.camera_id,seg.id,seg.starts_at,seg.ends_at
+            FROM archive_segments seg
+            JOIN archive_recording_revisions r ON r.id=seg.revision_id
+            JOIN archive_revision_status rs ON rs.revision_id=r.id
+            JOIN archive_channel_bindings b ON b.id=r.binding_id
+            JOIN archive_sources src ON src.id=r.source_id
+            LEFT JOIN archive_cache_policies p ON p.site_id=seg.site_id
+            WHERE seg.site_id=:site AND src.adapter='local-folder'
+              AND seg.version='utc5-v1' AND rs.current_revision AND rs.available
+              AND r.ends_at<=clock_timestamp()
+              AND (p.rolling_days IS NULL OR
+                   seg.ends_at>=clock_timestamp()-p.rolling_days*interval '1 day')
+        ), ready AS (
+            SELECT e.id
+            FROM eligible e
+            JOIN archive_feature_work tracking ON tracking.segment_id=e.id
+              AND tracking.site_id=:site AND tracking.stage='tracking'
+              AND tracking.state='complete'
+              AND tracking.fingerprint=CAST(:features AS jsonb)->>'tracking'
+            JOIN archive_feature_work w ON w.segment_id=e.id
+                AND w.site_id=:site AND w.stage IN ('semantic','appearance')
+                AND w.state='complete' AND w.fingerprint=CAST(:features AS jsonb)->>w.stage
+            JOIN archive_work_dependencies d ON d.site_id=w.site_id AND d.work_id=w.id
+                AND d.prerequisite_work_id=tracking.id
+            WHERE NOT EXISTS (
+                SELECT 1 FROM archive_work_dependencies other
+                WHERE other.site_id=w.site_id AND other.work_id=w.id
+                  AND other.prerequisite_work_id<>tracking.id
+            )
+            GROUP BY e.id
+            HAVING count(DISTINCT w.stage)=2
+        ), ranges AS (
+            SELECT e.camera_id,
+                range_agg(tstzrange(e.starts_at,e.ends_at,'[)')) AS eligible,
+                range_agg(tstzrange(e.starts_at,e.ends_at,'[)'))
+                    FILTER (WHERE ready.id IS NOT NULL) AS searchable
+            FROM eligible e LEFT JOIN ready USING(id)
+            GROUP BY e.camera_id
+        )
+        SELECT c.id AS camera_id,c.name, camera_source.root,
+            paused.camera_id IS NOT NULL AS paused,
+            coalesce(reset.held,false) AS reset_held,
+            coalesce(total.seconds,0) AS eligible_seconds,
+            coalesce(found.seconds,0) AS searchable_seconds,
+            coalesce(total.span-total.seconds,0) AS gap_seconds,
+            found.latest AS latest_searchable,
+            EXISTS (
+                SELECT 1 FROM archive_channel_bindings b
+                JOIN archive_discovery_settings d ON d.source_id=b.source_id
+                WHERE b.camera_id=c.id AND d.summary->>'state'='unreachable'
+            ) AS source_unavailable
+        FROM archive_cameras c
+        LEFT JOIN ranges g ON g.camera_id=c.id
+        LEFT JOIN archive_index_camera_pauses paused
+            ON paused.site_id=c.site_id AND paused.camera_id=c.id
+        LEFT JOIN archive_index_resets reset
+            ON reset.site_id=c.site_id AND reset.camera_id=c.id
+        LEFT JOIN LATERAL (
+            SELECT src.settings->>'root' AS root
+            FROM archive_channel_bindings b JOIN archive_sources src ON src.id=b.source_id
+            WHERE b.site_id=c.site_id AND b.camera_id=c.id AND src.adapter='local-folder'
+            ORDER BY lower(b.active) DESC,b.id LIMIT 1
+        ) camera_source ON true
+        LEFT JOIN LATERAL (
+            SELECT sum(extract(epoch FROM upper(r)-lower(r)))::float AS seconds,
+                   extract(epoch FROM max(upper(r))-min(lower(r)))::float AS span
+            FROM unnest(g.eligible) r
+        ) total ON true
+        LEFT JOIN LATERAL (
+            SELECT sum(extract(epoch FROM upper(r)-lower(r)))::float AS seconds,
+                   max(upper(r)) AS latest
+            FROM unnest(g.searchable) r
+        ) found ON true
+        WHERE c.site_id=:site ORDER BY lower(c.name),c.id
+        """),
+        {"site": site, "features": json.dumps(_features())},
+    ).mappings().all()
+    return {"cameras": [dict(row) for row in rows]}
+
+
+class IndexPause(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    paused: bool
+
+
+class CameraIndexPause(IndexPause):
+    camera_ids: list[UUID] = Field(min_length=1, max_length=500)
+
+
+@router.put("/pause-site")
+def set_site_pause(site: UUID, body: IndexPause, db: SessionDep):
+    require_site(db, site, lock=True)
+    db.execute(
+        text("UPDATE archive_sites SET indexing_paused=:paused WHERE id=:site"),
+        {"site": site, "paused": body.paused},
+    )
+    db.commit()
+    return {"paused": body.paused}
+
+
+@router.put("/pause-cameras")
+def set_camera_pause(site: UUID, body: CameraIndexPause, db: SessionDep):
+    require_site(db, site, lock=True)
+    ids = list(dict.fromkeys(body.camera_ids))
+    params = {"site": site, "cameras": ids}
+    count = db.scalar(text("""
+        SELECT count(*) FROM archive_cameras
+        WHERE site_id=:site AND id=ANY(CAST(:cameras AS uuid[]))
+    """), params)
+    if count != len(ids):
+        raise HTTPException(404, "Choose cameras from this site.")
+    if not body.paused and db.scalar(text("""
+        SELECT EXISTS (
+            SELECT 1 FROM archive_index_resets WHERE site_id=:site AND held
+              AND camera_id=ANY(CAST(:cameras AS uuid[]))
+        )
+    """), params):
+        raise HTTPException(409, "Use Storage to rebuild cameras with cleared indexes.")
+    if body.paused:
+        db.execute(text("""
+            INSERT INTO archive_index_camera_pauses(site_id,camera_id)
+            SELECT :site,id FROM unnest(CAST(:cameras AS uuid[])) id
+            ON CONFLICT DO NOTHING
+        """), params)
+    else:
+        db.execute(text("""
+            DELETE FROM archive_index_camera_pauses
+            WHERE site_id=:site AND camera_id=ANY(CAST(:cameras AS uuid[]))
+        """), params)
+        resumed = db.scalars(text("""
+            UPDATE archive_index_schedules SET state='active',updated_at=clock_timestamp()
+            WHERE site_id=:site AND automatic AND state='paused'
+              AND camera_id=ANY(CAST(:cameras AS uuid[]))
+            RETURNING id
+        """), params).all()
+        if resumed:
+            requests = db.scalars(text("""
+                UPDATE archive_processing_requests SET state='queued'
+                WHERE schedule_id=ANY(CAST(:schedules AS uuid[])) AND state='paused'
+                RETURNING id
+            """), {"schedules": resumed}).all()
+            db.execute(text("""
+                UPDATE archive_request_work SET active=true
+                WHERE request_id=ANY(CAST(:requests AS uuid[]))
+            """), {"requests": requests})
+    db.commit()
+    return {"paused": body.paused, "updated": count}
 
 
 def _review_batch(site, body, db):
@@ -354,16 +523,20 @@ def control(
     action: Literal["pause", "resume", "stop"],
     db: SessionDep,
 ):
+    require_site(db, site, lock=True)
     params = dict(site=site, id=schedule)
-    state = db.scalar(
+    schedule_row = db.execute(
         text("""
-        SELECT state FROM archive_index_schedules
+        SELECT state,automatic FROM archive_index_schedules
         WHERE site_id=:site AND id=:id FOR UPDATE
     """),
         params,
-    )
-    if not state:
+    ).mappings().one_or_none()
+    if not schedule_row:
         raise HTTPException(404, "Unknown schedule")
+    state = schedule_row["state"]
+    if action == "stop" and schedule_row["automatic"]:
+        raise HTTPException(409, "Pause automatic indexing for this camera instead.")
     if (
         action == "pause"
         and state != "active"
@@ -421,6 +594,17 @@ def control(
             .mappings()
             .one()
         )
+        if schedule_row["automatic"]:
+            if resume:
+                db.execute(text("""
+                    DELETE FROM archive_index_camera_pauses
+                    WHERE site_id=:site AND camera_id=:camera
+                """), {"site": site, "camera": result["camera_id"]})
+            else:
+                db.execute(text("""
+                    INSERT INTO archive_index_camera_pauses(site_id,camera_id)
+                    VALUES(:site,:camera) ON CONFLICT DO NOTHING
+                """), {"site": site, "camera": result["camera_id"]})
     db.commit()
     return result
 
@@ -569,13 +753,61 @@ def advance(db, item):
     return 1
 
 
+def reconcile_automatic_schedules(db, site):
+    """Enroll cameras with finalized registered recordings on new guided sources."""
+    db.execute(
+        text("""
+        INSERT INTO archive_index_schedules(
+            site_id,camera_id,source_id,start_after,end_before,mode,cursor_at,automatic
+        )
+        SELECT s.site_id,b.camera_id,s.id,min(r.starts_at),:end,'continuous',
+               min(r.starts_at),true
+        FROM archive_sources s
+        JOIN archive_channel_bindings b ON b.site_id=s.site_id AND b.source_id=s.id
+        JOIN archive_recording_revisions r ON r.site_id=s.site_id AND r.binding_id=b.id
+        JOIN archive_revision_status rs ON rs.site_id=r.site_id AND rs.revision_id=r.id
+        WHERE s.adapter='local-folder'
+          AND (
+              (s.settings->>'guided_setup'='true' AND s.settings->>'automatic_indexing'='true')
+              OR EXISTS (
+                  SELECT 1 FROM archive_index_resets reset
+                  WHERE reset.site_id=s.site_id AND reset.camera_id=b.camera_id AND NOT reset.held
+              )
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM archive_index_resets reset
+              WHERE reset.site_id=s.site_id AND reset.camera_id=b.camera_id AND reset.held
+          )
+          AND (CAST(:site AS uuid) IS NULL OR s.site_id=:site)
+          AND rs.current_revision AND rs.available AND r.ends_at<=clock_timestamp()
+          AND NOT EXISTS (
+              SELECT 1 FROM archive_index_schedules existing
+              WHERE existing.site_id=s.site_id AND existing.source_id=s.id
+                AND existing.camera_id=b.camera_id AND existing.state<>'completed'
+          )
+        GROUP BY s.site_id,b.camera_id,s.id
+        ON CONFLICT DO NOTHING
+    """),
+        {"site": site, "end": OPEN_END},
+    )
+
+
 def tick(db, site=None):
+    reconcile_automatic_schedules(db, site)
     rows = (
         db.execute(
             text("""
-        SELECT * FROM archive_index_schedules WHERE state='active'
-          AND (CAST(:site AS uuid) IS NULL OR site_id=:site)
-        ORDER BY updated_at,id LIMIT 16 FOR UPDATE SKIP LOCKED
+        SELECT s.* FROM archive_index_schedules s
+        JOIN archive_sites site ON site.id=s.site_id
+        LEFT JOIN archive_index_camera_pauses paused
+          ON paused.site_id=s.site_id AND paused.camera_id=s.camera_id
+        WHERE s.state='active' AND NOT site.indexing_paused AND paused.camera_id IS NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM archive_index_resets reset
+              WHERE reset.site_id=s.site_id AND reset.camera_id=s.camera_id AND reset.held
+          )
+          AND (CAST(:site AS uuid) IS NULL OR s.site_id=:site)
+        ORDER BY s.updated_at,s.id LIMIT 16 FOR UPDATE OF s SKIP LOCKED
     """),
             {"site": site},
         )

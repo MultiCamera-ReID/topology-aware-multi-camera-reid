@@ -1,3 +1,4 @@
+import { useWorkspaceActive } from "./workspace-active";
 import {
   useEffect,
   useLayoutEffect,
@@ -280,6 +281,8 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   const url = "/v2/sites/" + site + "/topology";
   const storageKey = "personreid-map-draft:" + site;
   const [registry, setRegistry] = useState<Registry>();
+  const workspaceActive = useWorkspaceActive();
+  const loaded = useRef(false);
   const [published, setPublished] = useState<Revision>();
   const [base, setBase] = useState(0);
   const [content, setContent] = useState<Content>();
@@ -386,6 +389,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
     ])
       .then(([info, revision, revisions]) => {
         if (abort.cancelled) return;
+        loaded.current = true;
         setRegistry(info);
         setPublished(revision);
         setHistory(revisions);
@@ -417,6 +421,24 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
       setMessage("This browser cannot save the draft locally.");
     }
   }, [base, content, published, storageKey]);
+
+  useEffect(() => {
+    if (!workspaceActive || !loaded.current) return;
+    let live = true;
+    Promise.all([
+      request<Revision>(url),
+      request<HistoryEntry[]>(url + "/history"),
+      request<Registry>("/v2/sites/" + site),
+    ])
+      .then(([revision, revisions, info]) => {
+        if (!live) return;
+        setRegistry(info);
+        setPublished(previous => previous && previous.revision > revision.revision ? previous : revision);
+        setHistory(previous => previous.length > revisions.length ? previous : revisions);
+      })
+      .catch(reason => { if (live) setError(String(reason)); });
+    return () => { live = false; };
+  }, [workspaceActive, url, site]);
 
   if (!content || !published || !registry)
     return (

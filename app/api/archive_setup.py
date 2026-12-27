@@ -49,6 +49,31 @@ def mounted_root():
     return os.getenv("ARCHIVE_ROOT", "/archive")
 
 
+@router.get("/folders")
+def browse_folders(site: UUID, db: SessionDep, path: str | None = None):
+    require_site(db, site)
+    try:
+        boundary = configured_root(mounted_root())
+        folder = configured_root(path or str(boundary), str(boundary))
+        with os.scandir(folder) as entries:
+            names = sorted(
+                entry.name for entry in entries
+                if entry.is_dir(follow_symlinks=False) and not entry.name.startswith(".")
+            )
+    except (DiscoveryError, OSError) as error:
+        raise HTTPException(
+            422, "This folder is unavailable. Check that the server can read the mounted archive."
+        ) from error
+    return {
+        "path": folder.as_posix(),
+        "parent": folder.parent.as_posix() if folder != boundary else None,
+        "folders": [
+            {"name": name, "path": (folder / name).as_posix()} for name in names[:250]
+        ],
+        "truncated": len(names) > 250,
+    }
+
+
 class Scan(ArchiveRoot):
     after: str | None = Field(default=None, max_length=1024)
     limit: int = Field(default=LIMIT, ge=1, le=100)
@@ -200,6 +225,7 @@ def connect_source(site, body, db):
         else {
             "root": root.as_posix(),
             "guided_setup": True,
+            "automatic_indexing": True,
             "clock_revision": "guided-filename-v1",
         }
     )
@@ -272,9 +298,9 @@ def connect_source(site, body, db):
         )
     db.execute(
         text("""
-        INSERT INTO archive_discovery_settings(site_id,source_id)
-        VALUES(:site,:source) ON CONFLICT DO NOTHING
+        INSERT INTO archive_discovery_settings(site_id,source_id,enabled)
+        VALUES(:site,:source,:enabled) ON CONFLICT DO NOTHING
     """),
-        {"site": site, "source": source},
+        {"site": site, "source": source, "enabled": not current},
     )
     return source

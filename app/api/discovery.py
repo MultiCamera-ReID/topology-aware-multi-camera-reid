@@ -433,6 +433,18 @@ def register_candidate(site, source, body, db, *, commit=False):
     else:
         activate_revision(db, site, revision)
         register_segments(db, site, revision)
+        db.execute(
+            text("""
+            UPDATE archive_index_schedules schedule
+            SET start_after=r.starts_at
+            FROM archive_recording_revisions r
+            JOIN archive_channel_bindings b ON b.id=r.binding_id
+            WHERE r.id=:revision AND schedule.site_id=r.site_id
+              AND schedule.source_id=r.source_id AND schedule.camera_id=b.camera_id
+              AND schedule.automatic AND r.starts_at<schedule.start_after
+            """),
+            {"revision": revision},
+        )
     db.execute(
         text(
             """INSERT INTO archive_source_files(

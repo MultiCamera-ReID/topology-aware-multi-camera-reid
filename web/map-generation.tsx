@@ -1,3 +1,4 @@
+import { useWorkspaceActive } from "./workspace-active";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Watch } from "./archive";
 import { operationsApi, storageSize } from "./indexing-panel";
@@ -106,6 +107,7 @@ export function MapGeneration({
   const [pollError, setPollError] = useState("");
   const [draftMessage, setDraftMessage] = useState("");
   const [dismissed, setDismissed] = useState<number[]>([]);
+  const workspaceActive = useWorkspaceActive();
   const working = Boolean(run && active(run));
   const review = run?.review;
   const name = (id: string) =>
@@ -148,7 +150,7 @@ export function MapGeneration({
 
   const runId = run?.id;
   useEffect(() => {
-    if (!opened || !working || !runId || busy) return;
+    if (!workspaceActive || !opened || !working || !runId || busy) return;
     let current = true;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
@@ -168,7 +170,7 @@ export function MapGeneration({
       current = false;
       clearTimeout(timer);
     };
-  }, [opened, working, runId, busy, url]);
+  }, [opened, working, runId, busy, url, workspaceActive]);
 
   function updateSelection() {
     setError("");

@@ -1,3 +1,5 @@
+import { useId } from "react";
+import { useWorkspaceActive } from "./workspace-active";
 import { Watch } from "./archive";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowLeft, Search, SlidersHorizontal } from "lucide-react";
@@ -239,9 +241,11 @@ function ProcessingEstimate({
 export function SearchPlan({
   initial,
   resume,
+  setRequestUrl,
 }: {
   initial: string;
   resume: string;
+  setRequestUrl: (request: string) => void;
 }) {
   const [sites, setSites] = useState<Site[]>([]);
   const siteId = initial;
@@ -264,6 +268,8 @@ export function SearchPlan({
   const [context, setContext] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const workspaceActive = useWorkspaceActive();
+  const fieldId = useId();
   const [requestId, setRequestId] = useState(resume);
   const [indexedOnly, setIndexedOnly] = useState(false);
   const [lock, setLock] = useState<{
@@ -306,7 +312,7 @@ export function SearchPlan({
     }
     if (match)
       requestAnimationFrame(() => {
-        const panel = document.getElementById("locked-person");
+        const panel = document.getElementById(fieldId + "-locked-person");
         panel?.focus({ preventScroll: true });
         panel?.scrollIntoView({ block: "nearest" });
       });
@@ -480,7 +486,8 @@ export function SearchPlan({
       .catch((reason) => setError(String(reason)));
   }, []);
   useEffect(() => {
-    if (!siteId) return;
+    if (!siteId || !workspaceActive) return;
+    let live = true;
     Promise.all([
       api<{ cameras: Camera[]; locations: Location[] }>(`/v2/sites/${siteId}`),
       api<{ edges: unknown[]; revision: number }>(
@@ -491,12 +498,14 @@ export function SearchPlan({
       ),
     ])
       .then(([registry, , capabilityResponse]) => {
+        if (!live) return;
         setCameras(registry.cameras);
         setLocations(registry.locations);
         setCapabilities(capabilityResponse.capabilities);
       })
-      .catch((reason) => setError(String(reason)));
-  }, [siteId]);
+      .catch((reason) => { if (live) setError(String(reason)); });
+    return () => { live = false; };
+  }, [siteId, workspaceActive]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -506,7 +515,7 @@ export function SearchPlan({
     setError("");
     setResult(undefined);
     setRequestId("");
-    history.replaceState(null, "", "?site=" + siteId);
+    setRequestUrl("");
     setSearchResults(undefined);
     try {
       const value = await api<Result>(
@@ -530,7 +539,7 @@ export function SearchPlan({
     setBusy(true);
     setError("");
     setRequestId("");
-    history.replaceState(null, "", "?site=" + siteId);
+    setRequestUrl("");
     setSearchResults(undefined);
     try {
       const value = await api<Result>(
@@ -561,7 +570,7 @@ export function SearchPlan({
     setBusy(true);
     setError("");
     setRequestId("");
-    history.replaceState(null, "", "?site=" + siteId);
+    setRequestUrl("");
     setSearchResults(undefined);
     try {
       const value = await api<Result>(
@@ -615,7 +624,7 @@ export function SearchPlan({
             : `Search could not start (${response.status})`,
         );
       setRequestId(data.id);
-      history.replaceState(null, "", "?site=" + siteId + "&request=" + data.id);
+      setRequestUrl(data.id);
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -623,15 +632,17 @@ export function SearchPlan({
     }
   }
   useEffect(() => {
-    if (!siteId || !requestId) return;
+    setPhase("");
+    setIndexedOnly(false);
+    setIssues([]);
+  }, [siteId, requestId]);
+
+  useEffect(() => {
+    if (!workspaceActive || !siteId || !requestId) return;
     let stopped = false;
     let active = false;
     let finished = false;
     let previous = 0;
-    setPhase("");
-    setIndexedOnly(false);
-    setIssues([]);
-    setError("");
     async function refresh() {
       if (active || stopped || finished) return;
       active = true;
@@ -699,7 +710,7 @@ export function SearchPlan({
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [siteId, requestId, refreshId]);
+  }, [siteId, requestId, refreshId, workspaceActive]);
 
   return (
     <main className="search-plan-page">
@@ -723,10 +734,10 @@ export function SearchPlan({
           </p>
         </div>
       </section>
-      <form id="search-builder" className="prompt-form" onSubmit={submit}>
-        <label htmlFor="prompt">What are you looking for?</label>
+      <form id={fieldId + "-builder"} className="prompt-form" onSubmit={submit}>
+        <label htmlFor={fieldId + "-prompt"}>What are you looking for?</label>
         <textarea
-          id="prompt"
+          id={fieldId + "-prompt"}
           required
           maxLength={2000}
           value={prompt}
@@ -792,7 +803,8 @@ export function SearchPlan({
         {panel && !result && editor}
         <small>
           Video stays in the configured archive. Search uses the footage that
-          indexing has already prepared.
+          indexing has already prepared.{" "}
+          <a href={`/registry?site=${siteId}#indexing`}>Check searchable coverage</a>
         </small>
         <details className="capability-list">
           <summary>Available search capabilities</summary>
@@ -875,7 +887,7 @@ export function SearchPlan({
             {expired && <span>Review expired. Update before starting.</span>}
             {(dirty || expired || result.status === "clarification") && (
               <button
-                form="search-builder"
+                form={fieldId + "-builder"}
                 className="plan-button"
                 disabled={
                   busy ||
@@ -1178,9 +1190,9 @@ export function SearchPlan({
               className="follow-up-form"
               onSubmit={(event) => refine(event)}
             >
-              <label htmlFor="follow-up">Refine this plan</label>
+              <label htmlFor={fieldId + "-follow-up"}>Refine this plan</label>
               <textarea
-                id="follow-up"
+                id={fieldId + "-follow-up"}
                 value={followUp}
                 onChange={(event) => setFollowUp(event.target.value)}
                 maxLength={2000}
@@ -1342,7 +1354,7 @@ export function SearchPlan({
                     {journey.map((m) => m.camera).join(" to ")}
                   </summary>
                   {journey.map((m) => (
-                    <a key={m.media_id} href={"#hit-" + m.media_id}>
+                    <a key={m.media_id} href={"#" + fieldId + "-hit-" + m.media_id}>
                       {m.camera} {stamp(m.observed_at, zone)}
                     </a>
                   ))}
@@ -1422,6 +1434,7 @@ export function SearchPlan({
             (activeLock?.journeyId ||
               (searchResults && searchResults.status !== "processing")) && (
               <JourneyReview
+                panelId={fieldId + "-locked-person"}
                 key={locked.media_id}
                 site={siteId}
                 request={requestId}
@@ -1447,7 +1460,7 @@ export function SearchPlan({
             )}
           {searchResults?.results.map((match) => (
             <article
-              id={"hit-" + match.media_id}
+              id={fieldId + "-hit-" + match.media_id}
               className="match-card"
               key={match.media_id}
             >

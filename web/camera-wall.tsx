@@ -1,3 +1,4 @@
+import { useWorkspaceActive } from "./workspace-active";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 export type Place = { id: string; name: string; parent_id: string | null };
@@ -76,7 +77,7 @@ function ClockVideo({ url, target, playing, onError }: {
   useEffect(() => { if (ref.current) sync(ref.current); }, [target, playing]);
 
   return <>
-    <video ref={ref} muted playsInline preload="metadata"
+    <video data-workspace-clock ref={ref} muted playsInline preload="metadata"
       onLoadedMetadata={event => sync(event.currentTarget)}
       onCanPlay={event => { setStatus(""); sync(event.currentTarget); }}
       onSeeked={event => sync(event.currentTarget)}
@@ -201,6 +202,7 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
   details: (camera: Camera, time: number) => ReactNode;
   saveLocation: (camera: string, place: Place | null, assignment?: string | null) => void;
 }) {
+  const workspaceActive = useWorkspaceActive();
   const timeline = useMemo(() => {
     const start = minuteOnDay(day, minute, zone);
     const endOfDay = Date.parse(day.end);
@@ -238,14 +240,18 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
   const visible = focused ? [focused] : cameras.slice(currentPage * size, (currentPage + 1) * size);
 
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || !workspaceActive) return;
+    anchor.current.at = performance.now();
     const timer = window.setInterval(() => {
       const at = anchor.current.time + performance.now() - anchor.current.at;
       setTime(Math.min(at, last));
       if (at >= timeline.end) setPlaying(false);
     }, 100);
-    return () => window.clearInterval(timer);
-  }, [playing, timeline.end, last]);
+    return () => {
+      window.clearInterval(timer);
+      anchor.current.time = Math.min(last, anchor.current.time + performance.now() - anchor.current.at);
+    };
+  }, [playing, timeline.end, last, workspaceActive]);
 
   function move(at: number) {
     const value = Math.max(timeline.start, Math.min(last, at));
@@ -311,7 +317,7 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
         return <article key={camera.id} className="cameraTile">
           <div className="still">
             {clip ? <RecordingView key={clip.id + ":" + (compact && !focused)} site={site}
-              clip={clip} time={time} playing={playing} compact={compact && !focused}/>
+              clip={clip} time={time} playing={playing && workspaceActive} compact={compact && !focused}/>
               : <span>{message}</span>}
             {clip && <time>{archiveTime(time, zone)}</time>}
           </div>

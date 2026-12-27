@@ -142,6 +142,7 @@ export function SavedJourneys({
 }
 
 export function JourneyReview({
+  panelId,
   site,
   request,
   reference,
@@ -152,6 +153,7 @@ export function JourneyReview({
   onSaved,
   unlock,
 }: {
+  panelId: string;
   site: string;
   request: string;
   reference: JourneyEvidence;
@@ -354,7 +356,7 @@ export function JourneyReview({
 
   return (
     <section
-      id="locked-person"
+      id={panelId}
       className="journey-review"
       aria-label="Person investigation"
       tabIndex={-1}

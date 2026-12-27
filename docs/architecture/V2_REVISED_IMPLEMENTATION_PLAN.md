@@ -1,8 +1,8 @@
 # PersonReId revised implementation plan
 
-**Current roadmap for projectV2, revised for pre-indexing**
+**Current roadmap for projectV2 · 27 December 2026** — [R8 operator experience and archive controls](#r8-operator-experience-and-archive-controls) is the next implementation phase. It covers EDIT-012 through EDIT-019 and supersedes earlier interface and default-setting guidance where they differ.
 
-Keep R0 through R7 and the final M16 and M17 milestones. The original M0 through M15 records describe the earlier implementation. Complete the indexing foundation as part of R3 before starting the camera map.
+Keep R0 through R7 as the implementation baseline. Add R8 before M16 installation and recovery. M17 remains the final fine-tuning and evaluation milestone. The original M0 through M15 records describe the earlier implementation.
 
 **Product decision.** All video processing happens on a schedule before search. Use a fixed range for an offline showcase and continuous indexing of finalized recordings for a building. Search, follow-ups, History replay and person journeys use saved features and create zero video-processing jobs. Original footage stays on the recorder or mounted archive. PostgreSQL with pgvector stores the searchable features on the analysis server. [Capacity decision and evidence](../decisions/solution.md)
 
@@ -10,7 +10,7 @@ Read the [current product review](../guides/CURRENT_PRODUCT_REVIEW.md) for exist
 
 ## The experience to deliver
 
-An installer connects a recording folder, reviews the cameras and their locations, sets an indexing schedule and sketches a map. An operator opens synchronized recordings, searches for “a person wearing a jacket”, supplies a time and place, checks a result against video and locks the sighting. PersonReId retrieves possible visits across the approved interval. The operator corrects the journey and exports a map that shows gaps. A site with continuous indexing can also request suggested camera connections.
+An installer connects a recording folder. PersonReId discovers cameras and automatically prepares eligible recordings while the installer checks locations. The operator can watch footage immediately after registration, search prepared intervals and move between tabs without losing work. They can save a camera map and explicitly choose whether search uses it. After checking a result against video, they can lock a sighting, review possible visits and export a journey showing gaps.
 
 R5 demonstrates the complete investigation on indexed development footage. R7 prepares the full showcase. Qualifying continuous 24-camera service is a separate R6 acceptance decision. The showcase can proceed once its own storage, indexing and search checks pass.
 
@@ -26,12 +26,13 @@ R5 demonstrates the complete investigation on indexed development footage. R7 pr
 | R5 | Lock a sighting, investigate, correct and export a journey | 011, 010 | R2–R4 |
 | R6 | Manage indexing and storage, qualify continuous service and add optional map suggestions | 009, 010 and capacity decision | R3 and R5 retention rules |
 | R7 | Prepare the full showcase and rehearse with the base encoder | 001, 002–011 | R5 and R6a demo checks. Full Sequence 2 footage for final acceptance |
-| M16 | Package, secure and recover the installation | Original M16 plus revised setup | R7 for final acceptance |
+| R8 | Simplify everyday operation and validate the 22-camera workflow | 012–019 | Local R7e rehearsal to start. Full R7 evidence for final acceptance |
+| M16 | Package, secure and recover the installation | Original M16 plus revised setup | R8 local acceptance to start. Full R7 and R8 acceptance for sign-off |
 | M17 | Fine-tune and integrate CLIP-ReID, then evaluate the frozen system | EDIT-001 and original M17 plus revised features | R0 protocol, M16 release candidate and verified Sequence 1 partitions |
 
 Use the base encoder through M16. Optional map automation and building qualification can run alongside showcase preparation after the demo checks pass.
 
-Develop R7a through R7e with available clips. If the upload is pending after rehearsal, proceed with M16 installation and recovery work. Complete full R7 acceptance before M16 sign-off and M17.
+Use the existing eight-camera clips for R8a through R8h-local. If the upload is still pending after these checks, start M16 development. When the archive is ready, run full R7 and R8h-full together on the revised build before signing off M16 or starting M17.
 
 ## R0 — Preserve the current product and define the revision
 
@@ -201,6 +202,159 @@ Request synchronized Sequence 2 MP4s and their conversion manifest at R7, or ret
 
 **Exit evidence.** Account for all available footage and explain every gap. Verify evidence and saved vectors after restart. Rehearse at least 30 representative warm prompts with zero new video jobs and a proposed p95 below five seconds to the first visible results. Demonstrate person lock, camera map and reviewed export with the base encoder. Include generated suggestions if ready.
 
+## R8 Operator experience and archive controls
+
+The [operator review](../guides/EDIT.md#operator-experience-after-r7e) defines the requested behaviour. R8a through R8c are closed for the local preview. R8d is in local verification.
+
+### Sequence and dependencies
+
+Follow the table top to bottom for a single developer. The dependency column identifies the earliest safe start if tasks overlap.
+
+| Stage | Edit | Deliverable | Requires |
+|---|---|---|---|
+| R8a | EDIT-012 | Preserve work across tabs | [Local R7e rehearsal](V2_R7E_REHEARSAL.md) |
+| R8b | EDIT-013 | Guided folder connection and camera inventory | R8a, R1 discovery and R2 playback |
+| R8c | EDIT-014 | Automatic scheduling, progress and pause controls | R8b, R6a scheduler and storage limits |
+| R8d | EDIT-017 and reset portion of EDIT-014 | Storage overview, safe cleanup and scoped rebuild | R8c pause and recovery behaviour |
+| R8e | EDIT-015 | Persistent map drafts and explicit search opt-in | R8a, R4 versioning and R3c indexed search |
+| R8f | EDIT-016 | Suggestions and version history | R8e, R6b and R6c |
+| R8g | EDIT-018 | Locked-person review and export | R8e, R8d evidence handling and R5 |
+| R8h-local | EDIT-019 | Integrated rehearsal and simulated 22-camera interface | R8a–R8g |
+| R8h-full | EDIT-019 | Measured Sequence 2 showcase | R8h-local and verified R7b full archive. Run with R7c–R7e |
+
+**Shared test rules**
+
+- Develop with the existing Sequence 1 cameras 0–7 and the [documented two-minute rehearsal window](V2_R7E_REHEARSAL.md). Keep the base encoder fixed. Use disposable sites, copies of recordings and a separate database for destructive, migration, restart and failure tests. Never clear the operator's index to obtain a benchmark.
+- Before each stage, record the build, fixture, site, camera IDs and starting state. Add a regression test for the failure before fixing it where reproducible. Run affected service tests, the web build (`npm run build` in `web`) and browser checks. Verify keyboard use, visible focus, readable status without colour and reduced motion at desktop and narrow widths.
+- For each acceptance test below, record pass, fail or blocked, expected and actual outcomes, supporting screenshots or logs and remaining limitations. Keep evidence free of sensitive footage in version control. Pass every listed test before marking a stage complete. Repeat the R8a navigation cases on each changed screen.
+- Preserve indexed-only search. Compare job origins and IDs before and after search, follow-ups, History replay and journey review. Concurrent background activity is allowed. **Zero video jobs caused by these actions** is mandatory.
+- Apply additive database changes with an upgrade and rollback rehearsal on a copy. Keep existing IDs, schedules, decisions and published versions. Check site boundaries in the API as well as the browser. Carry new permissions, settings and recovery cases into M16.
+
+### R8a — Preserve work across tabs
+
+**Build.** Start in `web/archive.tsx` and the page components. Separate pending form state, selected records and view positions from refreshed server data. Key state by signed-in operator, site and task. Retain request IDs and drafts in memory during navigation. Suspend hidden players and redundant polling. Never replay a submission or restore a confirmed destructive action. Provide an explicit reset, unsaved indicator and conflict recovery. Browser restart recovery is outside this session guarantee.
+
+**Acceptance tests**
+
+1. Type a jacket query, set dates and locations, visit History and return by sidebar and browser Back/Forward. Verify exact field values. Repeat after planning and during a running search. Preserve scope, results, scroll and focus with one submitted request.
+2. Leave an unfinished location edit, coverage interval, playback position, map connection with undo history, storage form and locked review in turn. Return to each and compare values. Confirm hidden streams stop decoding and an active scan continues exactly once.
+3. Change a server record while its draft is open. Returning shows the conflict and preserves the draft. Switch sites and sign out. Neither flow exposes another site's or operator's work. Returning never executes a pending delete or publish.
+
+**Local closeout.** The production web build and the [browser regression](../../scripts/processing/r8a_browser.py) passed on the eight-camera Sequence 1 preview in Edge at widths of 1440 and 390 pixels. The regression checks prompt and date fields, focus, Back and Forward, History replay, Setup and Storage drafts, simulated concurrent Storage changes, map panel continuity, playback suspension, a saved locked journey and site switching. Held scan and search-planning requests each ran once while navigating in the simulated failure cases. A separate live run on the disposable R6c test site checked one archive scan through a Coverage detour. It returned HTTP 200 and eight camera folders. One indexed search submission returned HTTP 202 through a History detour, reattached to request `40e9032b-d076-4c1d-8b2a-3dcda3d95edf` and completed with six of six indexed jobs and zero queued, leased, failed or blocked. Carry account sign-out verification into M16 with the access controls.
+
+### R8b — Connect a folder and identify cameras
+
+Setup now shows the connection steps, offers a browser for readable server folders, keeps filename rules under troubleshooting, and presents camera mappings, previews, review counts and a connect action. The camera inventory supports location creation, assignment and removal for individual cameras or a reviewed selection.
+
+**Local closeout.** The earlier eight-camera browser check passed at 1440 and 390 pixels. The [end-to-end rehearsal](../../scripts/processing/r8b_browser.py) then used copied short recordings on a disposable site. It tested the mounted folder boundary, an ambiguous file, a recently modified file, registration of two eligible clips, a duplicate rescan, source reconciliation, worker readability, a recorded camera preview and bulk location creation. The same channel name under two source roots kept distinct camera and source IDs. A bulk request with an unknown camera was refused without creating a location. The archive discovery unit tests passed.
+
+**Build.** Simplify `web/archive-setup.tsx` around **Choose folder → Check recordings → Connect**. Use the existing archive setup, discovery and registry APIs. Offer permitted server locations and manual paths, explain recorder-only access, show sample frames and local times, and move filename rules under troubleshooting. Reuse stable source/channel mappings. Provide searchable rows, separate preview and indexing controls, location creation, bulk assignment and edit synchronization. Keep graph editing outside Setup.
+
+Expose the durable registration event or reconciliation query R8c needs. Until R8c passes, keep the existing schedule controls working and avoid promising automatic preparation.
+
+**Acceptance tests**
+
+1. Connect two valid channels and one ambiguous folder. Verify both valid channels play with correct times. Resolve the third manually. Rescan twice with a duplicate, an unfinished file and a second recorder using the same channel number. No duplicates, premature registrations or merged recorders appear.
+2. Try an unreadable share, worker-only access failure, unsupported format, invalid date and empty folder. Each shows an actionable explanation. Reconnecting preserves the catalogue and confirmed mappings.
+3. Preview a row without changing indexing. Assign, rename and remove locations individually and in bulk. Verify camera IDs and previous investigations stay stable and the new labels appear in Cameras, map and Search. Unassigned cameras remain selectable.
+
+### R8c — Start indexing automatically and explain progress
+
+**Local implementation.** Newly connected guided sources follow finalized files. The scheduler enrolls each camera as soon as an eligible registration exists. Operators can pause the site, toggle individual cameras and select across pages. Site pause and camera preferences persist independently. Running leases may finish. The scheduler and worker claim query both check the pause settings. Existing sources retain their prior enrolment policy.
+
+**Fresh rehearsal.** Site `ba9de6cf-e212-4115-961f-9bebbf4b0156` passed the guided browser run with automatic indexing. Registration, duplicate checks and bulk assignment used the ordinary API. An earlier recording arrived during pause. Following a backend restart, the site resumed with the disabled camera still off. Re-enabling it brought that camera to 36 of 36 searchable seconds. Disconnecting and restoring the disposable second recording folder produced and cleared the availability warning. The browser verified 48 of 60 seconds ready and a partial search using six cached stages. The 22-camera simulation also exercised unknown totals while scanning and recovery to a ready state.
+
+The preview database upgraded through migrations 0022 and 0023. A disposable site with three cameras across two new folders received three automatic schedules. Two additional scheduler passes preserved schedule IDs and one camera pause. The eleven schedules on the existing eight-camera site remained operator-managed.
+
+**Recovery evidence.** A 12-second earlier recording registered during a site pause. After a backend restart, Resume all respected the individual camera pause. A separate copied clip failed the worker timestamp check. Matching the test mirror timestamp to the original copy and retrying restored processing. All 36 eligible seconds on cam_1 became searchable, including the earlier clip. The site showed 48 of 60 seconds ready (80%) with one other channel paused. A second restart reproduced both pause preferences. A partial search reused six cached stages and left the site's 15 feature rows and 15 attempts unchanged.
+
+**R8c local acceptance.** The [browser checks](../../scripts/processing/r8c_browser.py) cover scanning before totals arrive, 22 simulated cameras across 8/8/6 pages, a paused camera in the denominator, partial search and restart. The [PostgreSQL regression](../../tests/integration/test_indexing_progress.py) ran the application query against temporary tables. Overlapping intervals, an incomplete semantic stage and an independent camera pause gave 60 of 200 seconds ready (30%) both before and after pause.
+
+An isolated Compose project upgraded from 0021 through 0023 and registered copied test footage through guided setup. With the evidence reserve above available capacity, the processing claim returned no lease and reported low space. Restoring the normal reserve allowed jobs to finish. Stopping the dedicated worker until its two-minute contact window expired left three jobs queued with no leases on the affected camera. Restarting the worker processed the new recording. A timestamp mismatch on a disposable file triggered a failed schedule. Restoring the original timestamp and resuming completed all three stages. A second recording folder was temporarily disconnected and restored. Only its cameras showed the warning.
+
+A newly written video was held for one pass, registered once after the quiet period, then skipped on the next pass. The isolated run ended with three continuous schedules, 72 of 72 seconds searchable and 18 distinct feature jobs across 19 attempts, including the retry. The reserve test used a raised configuration threshold. The 22-camera test exercises interface behaviour. Full Sequence 2 throughput remains part of R8h-full.
+
+**Build.** Connect finalized registrations to the existing scheduler through an idempotent reconciliation step. On a new connection, backfill eligible recordings oldest first and follow new arrivals. Reconcile after restart and rescan. Reuse compatible work and respect fixed demonstration ranges, intentional exclusions, retention boundaries, worker limits and free-space reserves. Migrate existing schedules without silently starting a historical backfill on an already configured site.
+
+In `web/indexing-panel.tsx`, show a site summary, labelled coverage bars, last activity, backlog, global pause, independent camera switches and bulk actions across pages. Persist the site pause separately from camera preferences. Show progress from the union of fully searchable recording seconds per camera divided by eligible seconds. Keep paused and failed footage in scope, display gaps separately and distinguish new arrivals from initial progress. Hide estimates until measured. Link from Search to readiness without dropping the draft.
+
+**Acceptance tests**
+
+1. Connect a new archive without choosing dates or a schedule. Verify automatic jobs for every eligible camera, none for ambiguous or unfinished files. Finalize a file and repeat discovery after restart. Confirm one effective set of feature jobs per compatible segment. Upgrade an existing paused installation without creating new work.
+2. With 100 eligible seconds on each of two cameras and 60 ready seconds on only one, show 30%. Duplicate intervals, partial feature completion and pausing the second camera never inflate the percentage. Show scanning when totals are unknown and caught-up time when ready.
+3. Disable one camera, pause all, add recordings, restart and resume all. The disabled camera remains paused and playable. Re-enable it and process only missing eligible intervals. Show work draining safely and prevent dispatch while paused.
+4. Simulate an offline worker, slow first job, full disk, failed segment and disconnected folder. Distinguish each state and demonstrate recovery. Search only the ready portion during backlog and verify no search-triggered processing.
+
+### R8d — Explain storage and make rebuilds safe
+
+**Local implementation.** Storage distinguishes the site budget from the evidence disk reserve. Manual cleanup requires a fresh review of the same eligible segments and policy. Storage and the per-camera indexing panel lead to the same camera reset form. The preview shows the date range, readable and unavailable recordings, estimated storage and rebuild time, running work and potentially affected saved reviews.
+
+Migration 0024 records a reset hold per camera. Clear revokes active leases, retires only the selected camera's schedules, and queues its previews for removal. It keeps original recordings, the registry, maps and saved review rows. A rebuild explicitly removes the hold and starts at the earliest eligible recording per local source. Site pause and rolling retention still apply. Active legacy requests shared with other cameras must finish or be cancelled before a reset. Ordinary cache expiry does not set rebuild intent.
+
+**Local checks.** The [browser harness](../../scripts/processing/r8d_browser.py) distinguishes disk pressure from a site budget overrun at desktop and narrow widths. On the isolated R8c database it rejected missing and stale cleanup reviews, rejected a confirmation used for another camera, and confirmed that cancelling a reset leaves coverage unchanged. Clearing rejected a delayed write from a revoked lease. The original checksum and the other cameras' searchable seconds stayed unchanged. A restart preserved the clear, and a reviewed rebuild respected the site pause. A separate confirmed policy cleanup expired one deliberately aged test segment without rescheduling it.
+
+After restarting the isolated worker and lifting the site pause, the selected camera rebuilt all 36 eligible seconds. The standard local preview also passed opening camera reset from Background indexing, reviewing both types of cleanup and cancelling the camera review.
+
+**Remaining acceptance.** Verify saved decisions and published map revisions on a populated reset fixture. The preview uses existing local site access rules. Operator authentication and role-based control of storage actions still need deployment-level verification.
+
+**Build.** In `web/storage-panel.tsx`, separate original recordings, managed search data, shared disk capacity and saved reviews. Lead with whether indexing can continue. Explain retention in days and storage in readable units. Add one shared impact preview for cleanup, **Clear index** and **Clear and rebuild** from Storage and camera controls. Enforce scope, permissions and confirmation on the server. Block stale previews, drain old work and reject late writes. Keep a durable record of the affected scope so restart or rescanning cannot undo the operator's choice.
+
+**Acceptance tests**
+
+1. Simulate an exhausted site budget with free disk, then a disk reserve breach with budget available. Display the right constraint and recovery action. Verify overlapping counters are never added, forecasts require sufficient history and cancelling changes leaves settings intact.
+2. On a disposable site, preview one camera's reset. Show dates, estimated space, source availability, affected evidence and rebuild cost. Cancel, change the scope and try a stale confirmation. No data changes. Refuse out-of-site requests.
+3. Clear while a job is running, restart and rescan. Old writes cannot return. The camera stays paused. Compare original checksums, other cameras' features, saved decisions, map versions and shared references before and after. Explain missing evidence.
+4. Rebuild only the selected camera from its earliest available footage. Honour global pause, surface missing clips and verify restored search coverage. Ordinary retention cleanup must not create an automatic rebuild loop. EDIT-014 closes here.
+
+### R8e — Separate saving, publishing and using a map
+
+**Build.** Add **Save map** and visible save status in `web/map-editor.tsx`. Persist drafts with conflict detection. Keep published versions immutable. Store a site-level **Use this map for search** choice and pinned version separately. Default new sites to off. Show existing sites their previous behaviour and require explicit opt-in before applying a map to new searches. Keep historical runs reproducible.
+
+Propagate the effective choice through search planning, execution, grouping, reranking and journey comparison. Record it with each request. Revalidate a changed plan before submission. With the map off, allow explicit filters and observed sightings without graph inference.
+
+**Acceptance tests**
+
+1. Save, reload and edit a draft from two sessions. Detect conflicts and recover a failed save. Publish version 1. Search stays off. Enable version 1, publish version 2 and verify the active version remains 1 until explicitly switched.
+2. Use a fixture where a known edge changes ranking. Compare the same prompt off and on. Check actual graph calls, candidate scope, ranking, grouping and journey comparisons. Off bypasses all graph effects and retains explicit time, location and camera filters.
+3. Disable the map between planning and submission, then simulate an unavailable version. Require a reviewed choice before continuing. A historical investigation retains the recorded version. A map-dependent prompt offers a usable alternative when disabled.
+
+### R8f — Explain suggestions and version history
+
+**Build.** Rework `web/map-generation.tsx`, `web/map-updates.tsx` and the editor around **Suggest once**, **Keep suggesting** and **Version history**. Show searchable coverage, estimated cost, status and evidence beside highlighted arrows. Keep suggestions separate from accepted changes. Add version comparison, restore into draft, fit-to-view, camera finder, neighbour focus and list navigation.
+
+**Acceptance tests**
+
+1. Exercise zero, one and multiple ready cameras, partial coverage, cancellation and no useful suggestions. A one-time run never enables automatic updates. Turning updates off retains accepted edits.
+2. Inspect supporting footage, correct a direction, accept, reject and protect a link. Repeated evidence does not overwrite protected links, duplicate decisions, publish changes or switch the active search version.
+3. Verify the empty state has no fictitious revision zero. Compare and restore an older version with unsaved edits. Cancel safely, then restore into a draft. Check distinct latest and active labels, arrows, trackpad zoom, keyboard list and undo/redo.
+
+### R8g — Review and export a locked person's journey
+
+**Build.** Update `web/journey-review.tsx`, `web/person-map.tsx` and `web/journey-export.tsx`. Keep the reference visible, distinguish a comparison from verified identity and synchronize numbered map visits, timeline and clips. Separate reviewed sightings from suggestions. Provide previous/next, fit route, change reference, accept, reject, undo, save, export and return to results.
+
+**Acceptance tests**
+
+1. Lock a result, visit the same camera twice at different times, select a marker and a timeline entry, then play the corresponding clips. Confirm chronological numbering and matching timestamps across views, including narrow screens.
+2. Accept and reject candidates, switch to Storage, return, undo and save. Reopen from History and compare decisions. Test one sighting, absent map, disabled map, unknown location, missing clip and partially indexed time. The timeline remains usable and gaps are visible.
+3. Export PNG and PDF. Compare labels, time zone, selected scope, visit order, gaps and review status with the saved review. Exclude unreviewed candidates by default and verify the site map is unchanged.
+
+### R8h — Validate the complete operator workflow
+
+**Local gate.** Use real Sequence 1 playback and an isolated 22-channel interface fixture with IDs 0, 2 and 5–24. Clearly label simulated data. Do not infer throughput or synchronization from duplicated footage.
+
+1. Test pages of 8, 8 and 6, shared clock, late starts, location filters and selection across pages. Compare the exact ID sets for page, filtered and all-camera actions. Confirm hidden cameras remain eligible for indexing and search.
+2. Repeat [R7e](V2_R7E_REHEARSAL.md) on the revised UI with map use off and on. Include a tab detour, pause/resume, partial readiness, version change, journey correction, export and History replay. Verify zero search-triggered jobs and no missing selections. Compare local response times with the recorded baseline.
+3. Ask a first-time operator to connect a test folder, explain what is searchable, pause one camera, identify the active map, find the storage limit and export a reviewed journey without coaching. Record where help was needed. Retest blocked tasks before local acceptance.
+
+**Full gate.** Request the verified 22 Sequence 2 MP4s, conversion manifest and timestamp sidecars only for this run. Reuse full R7 acquisition and measurements. Keep the [data partitions](../guides/V2_SCOUT_DATA_PLAN.md) unchanged.
+
+1. Verify each source, time span, alignment and gap against the manifest. Investigate the [previous clock discrepancies](V2_R7E_REHEARSAL.md). Require every expected channel to be accounted for and every missing interval explained. A simulated substitute cannot close this gate.
+2. On a dedicated installation, record cold indexing time, first searchable interval, throughput, peak CPU, memory, disk, database and preview growth. Interrupt and resume work. Verify no duplicate results, lost progress, unexplained exclusions or breached disk reserve. Compare with [R7c](V2_R7C_CAPACITY.md) and replace projections with measurements.
+3. Measure first visible results during backlog and after completion separately. Repeat the R7 warm benchmark with at least 30 representative prompts. Report median and p95, hardware, model, map setting and coverage. Proposed warm target is p95 below five seconds. Record any miss and investigate before claiming the target. Confirm zero video jobs attributable to searches.
+4. Check coverage of all eligible camera pairs, up to 231 unordered pairs, and review conflicting suggestions. Export a crowded journey and reopen it after restart. Record the actual number of simultaneous previews tested. A 22-camera archive test does not qualify 22 concurrent video decoders or continuous building-scale service.
+
+**Handoff.** R8h-local unlocks M16 development. R8h-full and the full R7 exit evidence are required for M16 sign-off. Include camera preferences, pauses, draft and active map versions, rebuild recovery and retained journey references in M16 backup and restore tests. M17 stays last.
+
 ## M16 — Installation, access and recovery
 
 Package the supported local deployment with pinned dependencies, model files, database upgrades, worker startup, source access checks and health diagnostics. Exercise first-run setup and upgrades separately. Enforce permissions for setup, searches, map publication, storage changes and export in both UI and API. Protect worker access. Record consequential actions.
@@ -240,16 +394,16 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 | Decision | Recommended starting point |
 |---|---|
-| Indexing | Fixed archive schedules for the demo and continuous schedules for qualified sites. |
+| Indexing | Automatically prepare eligible recordings after connection. Keep fixed demo ranges and advanced scheduling available. Qualify continuous throughput separately. |
 | Searchable retention | Start with a seven-day pilot, subject to measured capacity and the site requirement. |
 | Camera clock | Start at the earliest covered instant in the selection, showing gaps for late feeds. |
-| Generated graph | Automatic updates off initially. When enabled, refresh a draft for review. |
+| Generated graph | Automatic suggestions off initially. When enabled, submit changes for review. Saving, publishing and enabling a pinned map for search remain separate. |
 | Person lock | Keep active for the browser session. Retain saved review metadata for 30 days. Images and recordings follow their existing storage policies. |
 | Export | PNG map and PDF report first. Additional CSV, JSON and images are optional proposals. |
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next implementation session.** Begin M16 installation and recovery work if the full Sequence 2 archive is pending. Repeat R7 acceptance on the full archive when available.
+**Next implementation session.** Finish R8d verification with saved review and map fixtures. Existing local footage is sufficient.
 
 ### R7b local playback evidence
 

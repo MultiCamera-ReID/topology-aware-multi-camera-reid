@@ -37,7 +37,7 @@ async function request<T>(path:string,method="GET",body?:object):Promise<T>{
   return response.json();
 }
 
-export function Registry({initial}:{initial:string}){
+export function Registry({initial,switchSite}:{initial:string;switchSite:(id:string)=>void}){
   const [sites,setSites]=useState<(Entry & {timezone:string})[]>([]);
   const [site,setSite]=useState("");
   const [data,setData]=useState<Snapshot>();
@@ -56,6 +56,50 @@ export function Registry({initial}:{initial:string}){
   const camera=data?.cameras.find(row=>row.id===edit);
   const [cameraFilter,setCameraFilter]=useState("");
   const [unassigned,setUnassigned]=useState(false);
+  const [selectedCameras,setSelectedCameras]=useState<string[]>([]);
+  const [bulkStatus,setBulkStatus]=useState("");
+  const [cameraPreview,setCameraPreview]=useState<{camera:string; clip?:string}>();
+  const filteredCameras=data?.cameras.filter(c=>{
+    const location=data.locations.find(place=>place.id===c.location_id)?.name ?? "";
+    const channels=data.bindings.filter(binding=>binding.camera_id===c.id&&!binding.ends_at);
+    return (!unassigned||!c.location_id) &&
+      [c.name,location,...channels.map(binding=>binding.channel)].some(value=>
+        value.toLowerCase().includes(cameraFilter.trim().toLowerCase()));
+  }) ?? [];
+
+  async function assignLocations(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    const form=event.currentTarget;
+    const fields=new FormData(form);
+    const choice=String(fields.get("location") ?? "");
+    const name=String(fields.get("new_location") ?? "").trim();
+    if(!selectedCameras.length)return;
+    if(!choice&&!name){
+      setError("Choose an existing location, create one, or remove the current assignment.");
+      return;
+    }
+    setBusy(true);setError("");setBulkStatus("");
+    try{
+      const updated=await request<{updated:number}>("/"+site+"/cameras/bulk/location","PUT",{
+        camera_ids:selectedCameras,
+        location_id:name||choice==="unassigned"?null:choice,
+        new_location_name:name||null
+      });
+      setData(await request<Snapshot>("/"+site));
+      setSelectedCameras([]);
+      setBulkStatus(`Updated location for ${updated.updated} ${updated.updated===1?"camera":"cameras"}.`);
+    }catch(reason){setError(String(reason))}
+    finally{setBusy(false)}
+  }
+
+  async function previewCamera(id:string){
+    setError("");setBusy(true);
+    try{
+      const day=await request<{recordings:{camera:string;id:string;issue:string|null;native:boolean}[]}>("/"+site+"/archive");
+      setCameraPreview({camera:id,clip:day.recordings.find(item=>item.camera===id&&!item.issue)?.id});
+    }catch(reason){setError(String(reason))}
+    finally{setBusy(false)}
+  }
 
   async function select(id:string,selectedCamera=""){
     setBusy(true);
@@ -141,8 +185,8 @@ export function Registry({initial}:{initial:string}){
         await request("/"+site+"/cameras"+(edit?"/"+edit:""),edit?"PUT":"POST",
           {...fields,location_id:fields.location_id||null});
       }
-      form.reset();
-      await select(id,kind==="sites"?"":edit);
+      if(kind!=="cameras"||!edit)form.reset();
+      setData(await request<Snapshot>("/"+id));
     }catch(e){setError(String(e))}
     finally{setBusy(false)}
   }
@@ -187,22 +231,26 @@ export function Registry({initial}:{initial:string}){
   return <main className="registryPage">
     <a href="/"><ArrowLeft size={16}/> Cameras</a>
     <h1>Archive setup</h1>
-    <p>Connect an archive, check playback, then index the footage you want to search.</p>
+    <p>Connect a recording folder and check that each camera is named and assigned to the right location.</p>
     {site && <nav className="registryBar" aria-label="Archive setup steps">
       <a href="#archive-folder">Connect recordings</a>
+      {!!data?.cameras.length && <a href="#setup-cameras">Manage cameras</a>}
       <a href={"/?site="+site}>Check camera playback</a>
       <a href="#indexing">Prepare footage for search</a>
       <a href={"/storage?site="+site}>Review storage</a>
     </nav>}
     {error&&<p role="alert">{error}</p>}
     <fieldset disabled={busy}>
-      <div className="registryBar">
-        <label>Site<select value={site} onChange={e=>e.target.value?location.assign("/registry?site="+e.target.value):void select("")}>
+      <details className="setupHelp">
+        <summary>Site settings</summary>
+        <div className="registryBar">
+        <label>Site<select value={site} onChange={e=>e.target.value?switchSite(e.target.value):void select("")}>
           <option value="">Create a site</option>
           {sites.map(s=><option key={s.id} value={s.id}>{s.name} · {s.timezone}</option>)}
         </select></label>
         {site&&<button onClick={()=>void select(site)}>Refresh</button>}
-      </div>
+        </div>
+      </details>
       {!site&&<form data-kind="sites" onSubmit={submit}>
         <label>Site name<input name="name" required maxLength={100}/></label>
         <label>Time zone<input name="timezone" required defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone}/></label>
@@ -216,7 +264,8 @@ export function Registry({initial}:{initial:string}){
           data.sources.some(source=>source.id===binding.source_id && source.adapter==="local-folder")))}/>}
       {data&&current&&<div className="registryGrid">
         <section>
-          <h2>{current.name} · {data.cameras.length} cameras</h2>
+          <h2 id="setup-cameras">Manage cameras</h2>
+          <p>{data.cameras.length} registered · {data.cameras.filter(c => !c.location_id).length} without a location</p>
           <details><summary>Edit site</summary>
             <form data-kind="site-edit" key={current.id+current.name+current.timezone} onSubmit={submit}>
               <label>Site name<input name="name" required maxLength={100} defaultValue={current.name}/></label>
@@ -228,15 +277,46 @@ export function Registry({initial}:{initial:string}){
           <label>Filter cameras<input type="search" value={cameraFilter} onChange={event=>setCameraFilter(event.target.value)}/></label>
           <label className="guidedCheck"><input type="checkbox" checked={unassigned}
             onChange={event=>setUnassigned(event.target.checked)}/> Unassigned only</label>
-          {data.cameras.filter(c=>c.name.toLowerCase().includes(cameraFilter.trim().toLowerCase())&&
-            (!unassigned||!c.location_id)).map(c=><button className="registryRow" aria-pressed={edit===c.id} key={c.id} onClick={()=>setEdit(c.id)}>
-            <Camera size={17}/><strong>{c.name}</strong>
-            <small>{data.bindings.filter(b=>b.camera_id===c.id&&!b.ends_at).map(b=>b.channel).join(" · ") || "No active source"}</small>
-            <span>{data.locations.find(l=>l.id===c.location_id)?.name||"Unassigned"}</span>
-          </button>)}
+          {!!filteredCameras.length&&<div className="setupActions">
+            <button type="button" className="setupSecondary" onClick={()=>setSelectedCameras(previous=>
+              [...new Set([...previous,...filteredCameras.map(c=>c.id)])])}>Select matching cameras</button>
+            {!!selectedCameras.length&&<button type="button" className="setupSecondary"
+              onClick={()=>setSelectedCameras([])}>Clear camera selection</button>}
+          </div>}
+          {filteredCameras.map(c=><div className="setupCameraRow" key={c.id}>
+            <input type="checkbox" aria-label={"Select "+c.name} checked={selectedCameras.includes(c.id)}
+              onChange={event=>setSelectedCameras(previous=>event.target.checked
+                ? [...previous,c.id] : previous.filter(id=>id!==c.id))}/>
+            <button className="registryRow" aria-pressed={edit===c.id} onClick={()=>setEdit(c.id)}>
+              <Camera size={17}/><strong>{c.name}</strong>
+              <small>{data.bindings.filter(b=>b.camera_id===c.id&&!b.ends_at).map(b=>b.channel).join(" · ") || "No active source"}</small>
+              <span>{data.locations.find(l=>l.id===c.location_id)?.name||"Unassigned"}</span>
+            </button>
+          </div>)}
+          {bulkStatus&&<p role="status">{bulkStatus}</p>}
+          {!!selectedCameras.length&&<form className="setupBulk" onSubmit={assignLocations}>
+            <h3>Assign location to {selectedCameras.length} {selectedCameras.length===1?"camera":"cameras"}</h3>
+            <p>{data.cameras.filter(c=>selectedCameras.includes(c.id)).map(c=>c.name).join(", ")}</p>
+            <label>Location for selected cameras<select name="location" defaultValue="">
+              <option value="">Choose an option</option>
+              <option value="unassigned">Remove location assignment</option>
+              {options}
+            </select></label>
+            <label>Or create a location<input name="new_location" maxLength={100}/></label>
+            <button>Apply location to selected cameras</button>
+          </form>}
         </section>
         <section>
-          <h2>{camera?"Edit camera":"Register camera"}</h2>
+          <h2>{camera?camera.name:"Register a camera manually"}</h2>
+          {camera&&<p>Change the display name or choose a location for this camera.</p>}
+          {camera&&<button type="button" className="setupSecondary"
+            onClick={()=>void previewCamera(camera.id)}>Preview registered footage</button>}
+          {cameraPreview?.camera===camera?.id&&cameraPreview&&(
+            cameraPreview.clip ? <video className="setupCameraPreview" controls playsInline preload="metadata"
+              key={cameraPreview.clip} src={`${root}/${site}/archive/${cameraPreview.clip}/playback`}
+              aria-label={"Footage from "+camera?.name}/> :
+              <p role="status">No playable recording for this camera on the latest archive day.</p>
+          )}
           <form data-kind="cameras" key={edit} onSubmit={submit}>
             <label>Camera name<input name="name" required maxLength={100} defaultValue={camera?.name}/></label>
             <label>Location<select name="location_id" defaultValue={camera?.location_id||""}>

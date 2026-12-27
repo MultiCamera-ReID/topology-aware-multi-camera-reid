@@ -67,6 +67,10 @@ class CameraLocation(BaseModel):
         return self
 
 
+class BulkCameraLocation(CameraLocation):
+    camera_ids: list[UUID] = Field(min_length=1, max_length=500)
+
+
 class Binding(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_id: UUID
@@ -306,21 +310,7 @@ def edit_camera(site: UUID, camera: UUID, body: Camera, db: SessionDep):
     )
 
 
-@router.put("/{site}/cameras/{camera}/location")
-def assign_camera_location(
-    site: UUID, camera: UUID, body: CameraLocation, db: SessionDep
-):
-    require_site(db, site, lock=True)
-    params = {"site": site, "camera": camera}
-    if (
-        db.scalar(
-            text("SELECT id FROM archive_cameras WHERE site_id=:site AND id=:camera"),
-            params,
-        )
-        is None
-    ):
-        raise HTTPException(404, "Unknown camera")
-
+def resolve_camera_location(site, body, db):
     location = None
     if body.new_location_name:
         location = (
@@ -329,7 +319,7 @@ def assign_camera_location(
             INSERT INTO archive_locations(site_id,name) VALUES(:site,:name)
             RETURNING id,name,parent_id
         """),
-                {**params, "name": body.new_location_name},
+                {"site": site, "name": body.new_location_name},
             )
             .mappings()
             .one()
@@ -341,14 +331,46 @@ def assign_camera_location(
             SELECT id,name,parent_id FROM archive_locations
             WHERE site_id=:site AND id=:id
         """),
-                {**params, "id": body.location_id},
+                {"site": site, "id": body.location_id},
             )
             .mappings()
             .one_or_none()
         )
         if location is None:
             raise HTTPException(422, "Choose a location from this site")
+    return location
 
+
+@router.put("/{site}/cameras/bulk/location")
+def assign_camera_locations(site: UUID, body: BulkCameraLocation, db: SessionDep):
+    require_site(db, site, lock=True)
+    cameras = list(dict.fromkeys(body.camera_ids))
+    params = {"site": site, "cameras": cameras}
+    scope = "site_id=:site AND id=ANY(CAST(:cameras AS uuid[]))"
+    found = db.scalar(text(f"SELECT count(*) FROM archive_cameras WHERE {scope}"), params)
+    if found != len(cameras):
+        raise HTTPException(404, "Choose cameras from this site")
+    location = resolve_camera_location(site, body, db)
+    db.execute(
+        text(f"UPDATE archive_cameras SET location_id=:location WHERE {scope}"),
+        {**params, "location": location["id"] if location else None},
+    )
+    db.commit()
+    return {"updated": found, "location": dict(location) if location else None}
+
+
+@router.put("/{site}/cameras/{camera}/location")
+def assign_camera_location(
+    site: UUID, camera: UUID, body: CameraLocation, db: SessionDep
+):
+    require_site(db, site, lock=True)
+    params = {"site": site, "camera": camera}
+    if db.scalar(
+        text("SELECT id FROM archive_cameras WHERE site_id=:site AND id=:camera"), params
+    ) is None:
+        raise HTTPException(404, "Unknown camera")
+
+    location = resolve_camera_location(site, body, db)
     updated = save(
         db,
         """UPDATE archive_cameras SET location_id=:location

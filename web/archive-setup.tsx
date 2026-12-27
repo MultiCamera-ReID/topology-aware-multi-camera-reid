@@ -1,3 +1,4 @@
+import { useWorkspaceActive } from "./workspace-active";
 import { useEffect, useState, type FormEvent } from "react";
 
 type Location = { id: string; name: string };
@@ -11,6 +12,7 @@ type Recording = {
   observed_modified_ns: string;
   registered: boolean;
   needs_review: boolean;
+  settling: boolean;
 };
 type Scan = {
   root: string;
@@ -21,6 +23,12 @@ type Scan = {
   timezone: string;
 };
 type Preview = { jpeg_base64: string; duration_us: number | null };
+type FolderPage = {
+  path: string;
+  parent: string | null;
+  folders: { name: string; path: string }[];
+  truncated: boolean;
+};
 
 type Job = { id: string; source_id: string; item_count: number; done: number; waiting_reason: string | null; failures: Record<string,string> };
 type SourceState = {
@@ -72,10 +80,37 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
   const [checks, setChecks] = useState<Record<string,Reconciliation>>({});
   const [loadingSource, setLoadingSource] = useState<string>();
   const [refreshKey, setRefreshKey] = useState(0);
+  const [showConnection, setShowConnection] = useState(false);
+  const [folderPage, setFolderPage] = useState<FolderPage>();
+  const [browsing, setBrowsing] = useState(false);
+  const [folderError, setFolderError] = useState("");
   const path = "/v2/sites/" + site;
+  const workspaceActive = useWorkspaceActive();
   const setup = path + "/archive-setup";
 
+  function choosePath(value: string) {
+    setRoot(value);
+    setScan(undefined);
+    setPreview(undefined);
+    setError("");
+  }
+
+  async function browse(folder?: string) {
+    setBrowsing(true);
+    setFolderError("");
+    try {
+      setFolderPage(await request<FolderPage>(
+        setup + "/folders" + (folder ? "?" + new URLSearchParams({ path: folder }) : "")
+      ));
+    } catch (reason) {
+      setFolderError(String(reason));
+    } finally {
+      setBrowsing(false);
+    }
+  }
+
   useEffect(() => {
+    if (!workspaceActive) return;
     let active = true;
     let timer: number;
     async function poll() {
@@ -96,7 +131,7 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
     }
     void poll();
     return () => { active = false; window.clearTimeout(timer); };
-  }, [setup, refreshKey]);
+  }, [setup, refreshKey, workspaceActive]);
 
   const currentJob = jobs.find(job => job.id === queued?.id);
   useEffect(() => {
@@ -115,8 +150,8 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
     setError("");
     try {
       const result = await request<Scan>(setup + "/scan", {
-        root: source?.root ?? root,
-        filename_time_format: source?.filename_time_format ?? format,
+        root: source?.root ?? root.trim(),
+        filename_time_format: source?.filename_time_format ?? (format.trim() || "auto"),
         after: after ?? null,
       });
       setScan(result);
@@ -125,7 +160,7 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
       setFailures({});
       setCompleted(new Set());
       setSelected(new Set(result.files.filter(file =>
-        file.folder && file.starts_at && !file.registered && !file.needs_review
+        file.folder && file.starts_at && !file.registered && !file.needs_review && !file.settling
       ).map(file => file.relative_path)));
     } catch (error) {
       setError(String(error));
@@ -174,8 +209,13 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
     }
   }
 
-  const pending = scan?.files.filter(file => file.folder && selected.has(file.relative_path) &&
+  const pending = scan?.files.filter(file => file.folder && !file.settling && selected.has(file.relative_path) &&
     !file.registered && !completed.has(file.relative_path)) ?? [];
+  const needsReview = scan?.files.filter(file =>
+    !file.registered && !completed.has(file.relative_path) &&
+    (file.settling || !file.folder || !(file.starts_at || times[file.relative_path]?.trim()) ||
+      (file.needs_review && !selected.has(file.relative_path)))
+  ).length ?? 0;
 
   async function register(event: FormEvent) {
     event.preventDefault();
@@ -186,7 +226,7 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
       const folders = new Set(pending.map(file => file.folder));
       const job = await request<Job>(setup + "/imports", {
         root: scan.root,
-        filename_time_format: format,
+        filename_time_format: format.trim() || "auto",
         mappings: mappings.filter(item => folders.has(item.folder)).map(
           ({ folder, name, location_id, camera_id }) => ({ folder, name, location_id, camera_id })
         ),
@@ -212,33 +252,84 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
 
   return <section className="guidedArchive">
     <h2 id="archive-folder">Connect an archive folder</h2>
-    <p>Use the server path for a mounted folder. Use camera folders with dated folders above or below them. The scan reads filenames and leaves your video in place.</p>
-    <form onSubmit={event => { event.preventDefault(); void inspect(); }}>
-      <label>Archive root
-        <input required disabled={busy} value={root} placeholder="/archive/recordings" onChange={event => {
-          setRoot(event.target.value);
-          setScan(undefined);
-        }}/>
-      </label>
-      <label>Filename time format
-        <input required disabled={busy} value={format} onChange={event => {
-          setFormat(event.target.value);
-          setScan(undefined);
-        }}/>
-      </label>
-      <small>Auto detects common names such as 20261225_090000.mp4 or 090000.mp4 in a dated folder. Enter a format such as %Y%m%d_%H%M%S to apply the same rule to every file.</small>
-      <button disabled={busy}>Scan folder</button>
-    </form>
+    <p>Choose the folder that holds your camera recordings. PersonReId checks the folder and leaves your videos where they are.</p>
+    <ol className="archiveSteps" aria-label="Connection steps">
+      <li aria-current={!scan ? "step" : undefined}>Choose folder</li>
+      <li aria-current={scan && !queued && !completed.size ? "step" : undefined}>Check recordings</li>
+      <li aria-current={queued || completed.size ? "step" : undefined}>Connect</li>
+    </ol>
+    {sources.length > 0 && !showConnection && !scan && !root && !busy && <>
+      <p>{sources.length} {sources.length === 1 ? "folder connected" : "folders connected"}. Rescan a connected folder below or add another.</p>
+      <button type="button" className="setupSecondary" onClick={() => setShowConnection(true)}>Add another folder</button>
+    </>}
+    {(sources.length === 0 || showConnection || !!scan || !!root || busy) &&
+      <form aria-label="Choose folder" className="archiveFolderForm"
+        onSubmit={event => { event.preventDefault(); void inspect(); }}>
+        <label>Folder path on the PersonReId server
+          <input required maxLength={500} disabled={busy || !!queued} value={root}
+            placeholder="/archive/recordings" onChange={event => choosePath(event.target.value)}/>
+        </label>
+        <div className="setupActions">
+          <button type="button" className="setupSecondary" disabled={busy || browsing || !!queued}
+            onClick={() => folderPage ? setFolderPage(undefined) : void browse()}>
+            {folderPage ? "Close folder browser" : "Browse server folders"}
+          </button>
+          {browsing && <span role="status">Loading folders…</span>}
+        </div>
+        {folderError && <p role="alert">{folderError} You can also paste a folder path above.</p>}
+        {folderPage && <div className="setupFolderBrowser" aria-label="Server folders" aria-busy={browsing}>
+          <strong>{folderPage.path}</strong>
+          <div className="setupActions">
+            {folderPage.parent && <button type="button" className="setupSecondary" disabled={browsing}
+              onClick={() => void browse(folderPage.parent!)}>Parent folder</button>}
+            <button type="button" disabled={browsing || busy || !!queued}
+              onClick={() => { choosePath(folderPage.path); setFolderPage(undefined); }}>Use this folder</button>
+          </div>
+          {!folderPage.folders.length && <small>No subfolders here.</small>}
+          <ul>{folderPage.folders.map(folder => <li key={folder.path}>
+            <button type="button" className="setupSecondary" disabled={browsing}
+              onClick={() => void browse(folder.path)}>{folder.name}</button>
+          </li>)}</ul>
+          {folderPage.truncated && <small>Showing the first 250 folders. Paste a path to open a folder outside this list.</small>}
+        </div>}
+        <small>Use a folder on the server or a shared folder mounted on it. Each camera should have its own folder.</small>
+        <details className="setupHelp">
+          <summary>Where do I find this folder?</summary>
+          <p>A typical recording lives at <code>/archive/recordings/camera-01/2026-12-25/090000.mp4</code>. Enter the top-level recordings folder once.</p>
+          <p>If you only sign in to a recorder website, ask your installer for a readable recording share or export the recordings to a folder on the PersonReId server.</p>
+        </details>
+        <details className="setupHelp">
+          <summary>Fix recording time detection</summary>
+          <label>Filename time format
+            <input maxLength={100} disabled={busy || !!queued} value={format} onChange={event => {
+              setFormat(event.target.value);
+              setScan(undefined);
+            }}/>
+          </label>
+          <small>Auto detects common names like 20261225_090000.mp4. Enter a pattern such as %Y%m%d_%H%M%S if the times are wrong.</small>
+        </details>
+        <div className="setupActions">
+          <button disabled={busy || !!queued || !root.trim()}>Scan folder</button>
+          {busy && !scan && <span role="status">Checking the archive folder…</span>}
+        </div>
+      </form>}
     {error && <p role="alert">{error}</p>}
     {scan && <form onSubmit={register}>
       <h3>Review cameras and recording times</h3>
       <p>{scan.cameras.length} camera folders · {scan.files.length} videos · {scan.timezone}</p>
-      {scan.next_path && <p>Review and register this page before moving to the next page.</p>}
+      <p>Check which camera each folder belongs to. Open a preview to check the picture and recording time before connecting.</p>
+      <div className="archiveScanSummary">
+        <span><strong>{pending.length}</strong> selected to connect</span>
+        <span><strong>{needsReview}</strong> with details to review</span>
+        <span><strong>{scan.files.filter(file => file.registered || completed.has(file.relative_path)).length}</strong> already registered</span>
+      </div>
+      {scan.next_path && <p>These counts cover this page. Review it before moving to the next page.</p>}
       {scan.issues.map(issue => <p key={issue.path} role="alert">{issue.path} ? {issue.reason}</p>)}
       {!scan.files.length && <p>No supported videos found. Check that the folder is mounted and contains video files.</p>}
       <div className="guidedMappings">
         {mappings.map(item => <div className="topologyEdge" key={item.folder}>
           <strong>{item.folder}</strong>
+          <small>{item.saved ? "Uses the saved camera mapping" : "Folder detected in this scan"}</small>
           {!item.saved && <label>Camera mapping<select value={item.camera_id ?? ""} disabled={busy || !!queued}
             onChange={event => updateMapping(item.folder, { camera_id: event.target.value || null })}>
             <option value="">Create a camera</option>
@@ -251,7 +342,7 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
             <option value="">Unassigned</option>
             {locations.map(place => <option key={place.id} value={place.id}>{place.name}</option>)}
           </select></label>
-          <button type="button" disabled={busy} onClick={() => void showFrame(item.sample)}>Preview first frame</button>
+          <button type="button" className="setupSecondary" disabled={busy} onClick={() => void showFrame(item.sample)}>Preview first frame</button>
           {preview?.path === item.sample && <div className="candidatePreview">
             <img alt={"First frame from " + item.sample} src={"data:image/jpeg;base64," + preview.frame.jpeg_base64}/>
             {preview.frame.duration_us != null && <span>{(preview.frame.duration_us / 1e6).toFixed(1)} seconds</span>}
@@ -260,19 +351,20 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
       </div>
       {scan.files.length > 0 && <label className="guidedCheck"><input type="checkbox"
         checked={scan.files.filter(file => file.starts_at && file.folder && !file.registered &&
-          !file.needs_review && !completed.has(file.relative_path)).every(file => selected.has(file.relative_path))
+          !file.needs_review && !file.settling && !completed.has(file.relative_path)).every(file => selected.has(file.relative_path))
           && pending.length > 0}
         disabled={busy || !!queued}
         onChange={event => setSelected(new Set(event.target.checked ? scan.files.filter(file =>
-          file.starts_at && file.folder && !file.registered && !file.needs_review && !completed.has(file.relative_path)
+          file.starts_at && file.folder && !file.registered && !file.needs_review && !file.settling && !completed.has(file.relative_path)
         ).map(file => file.relative_path) : []))}/> Select files with clear recording times</label>}
-      {scan.files.length > 0 && <details open>
-        <summary>Recording files</summary>
+      {scan.files.length > 0 && <details className="setupHelp" key={scan.files[0].relative_path} open={needsReview > 0}>
+        <summary>{needsReview ? "Review recording details" : "View recording files"}</summary>
+        <p>If a recording time could not be read, enter its actual start time with a time zone offset, then select the file to include it.</p>
         <div className="guidedFiles">
           {scan.files.map(file => {
             const name = file.relative_path;
             const done = file.registered || completed.has(name);
-            const ready = Boolean(file.folder && (file.starts_at || times[name]?.trim()));
+            const ready = Boolean(file.folder && !file.settling && (file.starts_at || times[name]?.trim()));
             return <div className="topologyEdge" key={name}>
               <strong>{name}</strong>
               {done ? <span>Registered</span> : <>
@@ -281,6 +373,7 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
                 )} · {scan.timezone}</time>}
                 {file.needs_review && <span role="alert">Previously registered file changed or needs clock review. Confirm before selecting it.</span>}
                 {file.issue && <span>{file.issue}</span>}
+                {file.settling && <span>Recently modified. Wait for the recording to finish and scan again.</span>}
                 {file.folder && <label>Recording start override<input disabled={busy} value={times[name] ?? ""}
                   placeholder="2026-12-25T09:00:00+05:30"
                   onChange={event => {
@@ -301,8 +394,10 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
           })}
         </div>
       </details>}
-      <small>Existing camera names and locations are kept. Edit them in the camera list below.</small>
-      <button disabled={busy || !!queued || !pending.length}>Register {pending.length} selected videos</button>
+      <small>Connecting adds recordings to Cameras. Newly connected folders prepare eligible recordings for search automatically. Follow their activity under Background indexing.</small>
+      <button disabled={busy || !!queued || !pending.length}>
+        {queued ? "Connecting recordings…" : pending.length ? `Connect ${pending.length} selected ${pending.length === 1 ? "video" : "videos"}` : "Select videos to connect"}
+      </button>
       {scan.next_path && <button type="button" disabled={busy || !!queued}
         onClick={() => void inspect(scan.next_path ?? undefined)}>Next page</button>}
       {completed.size > 0 && <a href={"/?site=" + site}>Play registered footage in Cameras</a>}
@@ -334,6 +429,7 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
         {source.summary?.checked_at && <small>Last checked {new Date(source.summary.checked_at).toLocaleString()}</small>}
         {source.summary?.issues?.map(issue => <p key={issue.path + issue.reason}>{issue.path} ? {issue.reason}</p>)}
         <button type="button" disabled={busy || !!queued} onClick={() => {
+          setShowConnection(true);
           setRoot(source.root);
           setFormat(source.filename_time_format);
           void inspect(undefined, source);
@@ -355,7 +451,6 @@ export function ArchiveSetup({ site, locations, cameras, refresh }: {
       </div>)}
     </section>}
     {(sources.length > 0 || completed.size > 0) && <nav className="registryBar" aria-label="Finish setup">
-      <a href={"/topology?site=" + site}>Review camera map</a>
       <a href="#indexing">Prepare footage for search</a>
       <a href={"/storage?site=" + site}>Review storage and retention</a>
       <a href={"/?site=" + site}>Check playback in Cameras</a>

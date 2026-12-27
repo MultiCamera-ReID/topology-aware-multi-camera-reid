@@ -131,3 +131,20 @@
   width: 100%;
   accent-color: #0e665c;
 }
+.index-overview, .index-cameras { display: grid; gap: 12px; }
+.index-overview > .ops-line { justify-content: space-between; }
+.index-overview h3 { font-size: clamp(1.35rem, 3vw, 2rem); }
+.index-overview h3, .index-overview p, .index-cameras h3 { margin: 0; }
+.index-overview progress, .index-camera progress {
+  width: 100%; accent-color: #15766b; height: .75rem;
+}
+.index-camera {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid #dce8e6;
+}
+.index-camera > div { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.index-camera .ops-pill { justify-self: start; }
+.index-cameras .index-switch {
+  display: flex; align-items: center; gap: 6px; white-space: nowrap;
+}
+.index-camera input[type="checkbox"] { width: auto; accent-color: #15766b; }

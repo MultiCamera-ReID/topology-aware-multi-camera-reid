@@ -1,3 +1,4 @@
+import { useWorkspaceActive } from "./workspace-active";
 import { useEffect, useState, type FormEvent } from "react";
 import { operationsApi } from "./indexing-panel";
 import {
@@ -57,8 +58,9 @@ export function MapUpdates({
   const stamp = (value: string) =>
     new Date(value).toLocaleString(undefined, { timeZone: zone });
 
+  const workspaceActive = useWorkspaceActive();
   useEffect(() => {
-    if (!open || busy) return;
+    if (!workspaceActive || !open || busy) return;
     let current = true;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
@@ -79,7 +81,7 @@ export function MapUpdates({
       current = false;
       clearTimeout(timer);
     };
-  }, [open, busy, url]);
+  }, [open, busy, url, workspaceActive]);
 
   async function save(path: string, body: object, confirmation: string) {
     setBusy(true);

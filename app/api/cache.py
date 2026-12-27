@@ -1,10 +1,14 @@
 """Per-site budgets, capacity forecasts, and retention-aware cache cleanup."""
 
+import hashlib
+import hmac
 import json
 import logging
 import os
+import secrets
 import time
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
@@ -14,6 +18,7 @@ from sqlalchemy import text
 from app.api.registry import require_site
 from app.api.runs import SessionDep
 from app.core.archive_media import media_path, media_root
+from app.storage.discovery import DiscoveryError, check_channel_path, safe_candidate
 from app.storage.indexing_health import media_volume
 
 router = APIRouter(prefix="/v2/sites/{site}/cache", tags=["Archive storage"])
@@ -291,6 +296,13 @@ def _safe_file(locator, site):
 
 
 def _segment_bytes(db, site, tracking_id, include_crops=True):
+    return _tracking_bytes(db, site, [tracking_id], include_crops)
+
+
+def _tracking_bytes(db, site, tracking_ids, include_crops=True):
+    if not tracking_ids:
+        return 0
+    params = {"site": site, "work": tracking_ids}
     vectors = db.execute(
         text("""
         SELECT
@@ -299,13 +311,13 @@ def _segment_bytes(db, site, tracking_id, include_crops=True):
              ON m.site_id=v.site_id AND m.id=v.owner_id
            JOIN archive_observations o ON o.site_id=m.site_id AND o.id=m.observation_id
            JOIN archive_tracks t ON t.site_id=o.site_id AND t.id=o.track_id
-           WHERE t.site_id=:site AND t.work_id=:work) +
+           WHERE t.site_id=:site AND t.work_id=ANY(CAST(:work AS uuid[]))) +
           (SELECT coalesce(sum(pg_column_size(v.embedding)),0)
            FROM archive_appearance_vectors v JOIN archive_tracks t
              ON t.site_id=v.site_id AND t.id=v.owner_id
-           WHERE t.site_id=:site AND t.work_id=:work) AS bytes
+           WHERE t.site_id=:site AND t.work_id=ANY(CAST(:work AS uuid[]))) AS bytes
     """),
-        {"site": site, "work": tracking_id},
+        params,
     ).scalar_one()
     if not include_crops:
         return int(vectors)
@@ -314,11 +326,67 @@ def _segment_bytes(db, site, tracking_id, include_crops=True):
         SELECT coalesce(sum(m.file_bytes),0) FROM archive_media m
         JOIN archive_observations o ON o.site_id=m.site_id AND o.id=m.observation_id
         JOIN archive_tracks t ON t.site_id=o.site_id AND t.id=o.track_id
-        WHERE t.site_id=:site AND t.work_id=:work
+        WHERE t.site_id=:site AND t.work_id=ANY(CAST(:work AS uuid[]))
     """),
-        {"site": site, "work": tracking_id},
+        params,
     )
     return int(vectors) + int(crops)
+
+
+def _discard_tracking_output(db, site, tracking_ids):
+    if not tracking_ids:
+        return 0
+    queued = db.execute(
+        text("""
+        INSERT INTO archive_cache_file_deletions(site_id,locator)
+        SELECT DISTINCT :site,m.locator FROM archive_media m
+        JOIN archive_observations o ON o.site_id=m.site_id AND o.id=m.observation_id
+        JOIN archive_tracks t ON t.site_id=o.site_id AND t.id=o.track_id
+        WHERE t.site_id=:site AND t.work_id=ANY(CAST(:work AS uuid[]))
+        ON CONFLICT(site_id,locator) DO NOTHING
+        """),
+        {"site": site, "work": tracking_ids},
+    )
+    # Delete vector/media children in FK order, then track observations.
+    db.execute(
+        text("""
+        DELETE FROM archive_semantic_vectors v USING archive_media m,
+          archive_observations o,archive_tracks t
+        WHERE v.site_id=:site AND v.owner_id=m.id AND m.site_id=:site
+          AND m.observation_id=o.id AND o.site_id=:site AND o.track_id=t.id
+          AND t.site_id=:site AND t.work_id=ANY(CAST(:work AS uuid[]))
+    """),
+        {"site": site, "work": tracking_ids},
+    )
+    db.execute(
+        text("""
+        DELETE FROM archive_appearance_vectors v USING archive_tracks t
+        WHERE v.site_id=:site AND v.owner_id=t.id AND t.site_id=:site
+          AND t.work_id=ANY(CAST(:work AS uuid[]))
+    """),
+        {"site": site, "work": tracking_ids},
+    )
+    db.execute(
+        text("""
+        DELETE FROM archive_media m USING archive_observations o,archive_tracks t
+        WHERE m.site_id=:site AND m.observation_id=o.id AND o.site_id=:site
+          AND o.track_id=t.id AND t.site_id=:site AND t.work_id=ANY(CAST(:work AS uuid[]))
+    """),
+        {"site": site, "work": tracking_ids},
+    )
+    db.execute(
+        text("""
+        DELETE FROM archive_observations o USING archive_tracks t
+        WHERE o.site_id=:site AND o.track_id=t.id AND t.site_id=:site
+          AND t.work_id=ANY(CAST(:work AS uuid[]))
+    """),
+        {"site": site, "work": tracking_ids},
+    )
+    db.execute(
+        text("DELETE FROM archive_tracks WHERE site_id=:site AND work_id=ANY(CAST(:work AS uuid[]))"),
+        {"site": site, "work": tracking_ids},
+    )
+    return queued.rowcount
 
 
 def _measure_existing_media(db):
@@ -405,20 +473,231 @@ def _drain_deletions(db, site):
     return removed, errors
 
 
+class CleanupConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    review_key: str = Field(pattern=r"^[0-9]{10}[.][0-9a-f]{64}$")
+
+
+# Cleanup reviews are short-lived. Restarting the local API invalidates them.
+_review_secret = secrets.token_bytes(32)
+
+
+def _review_key(site, policy, scope, expires):
+    payload = json.dumps(
+        [str(site), expires, dict(policy), scope], sort_keys=True, default=str
+    ).encode()
+    return f"{expires}." + hmac.new(_review_secret, payload, hashlib.sha256).hexdigest()
+
+
+class CameraReset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    camera_id: UUID
+    action: Literal["clear", "rebuild"]
+
+
+class ConfirmCameraReset(CameraReset, CleanupConfirmation):
+    pass
+
+
+CAMERA_SEGMENTS = """
+    SELECT seg.id FROM archive_segments seg
+    JOIN archive_recording_revisions r ON r.id=seg.revision_id
+    JOIN archive_channel_bindings b ON b.id=r.binding_id
+    WHERE seg.site_id=:site AND b.camera_id=:camera
+"""
+
+
+def _camera_reset_scope(site, body, db, *, lock=False):
+    from app.api.on_demand import _estimate
+    from app.api.search_plans import _features
+
+    require_site(db, site, lock=lock)
+    params = {"site": site, "camera": body.camera_id}
+    name = db.scalar(text("""
+        SELECT name FROM archive_cameras WHERE site_id=:site AND id=:camera
+    """), params)
+    if name is None:
+        raise HTTPException(404, "Unknown camera at this site")
+    if lock:
+        db.execute(text("""
+            SELECT id FROM archive_index_schedules
+            WHERE site_id=:site AND camera_id=:camera ORDER BY id FOR UPDATE
+        """), params).all()
+    work = db.execute(text("""
+        SELECT id,segment_id,stage,state,attempt,last_accessed FROM archive_feature_work
+        WHERE site_id=:site AND segment_id IN (""" + CAMERA_SEGMENTS + """)
+        ORDER BY id
+    """ + (" FOR UPDATE" if lock else "")), params).all()
+    recordings = db.execute(text("""
+        SELECT r.id,r.starts_at,r.ends_at,rs.available,src.adapter,src.settings,b.channel,
+               f.external_key,f.modified_ns,f.file_bytes
+        FROM archive_recording_revisions r
+        JOIN archive_revision_status rs ON rs.revision_id=r.id AND rs.current_revision
+        JOIN archive_channel_bindings b ON b.id=r.binding_id
+        JOIN archive_sources src ON src.id=r.source_id
+        LEFT JOIN archive_source_files f ON f.revision_id=r.id
+        WHERE r.site_id=:site AND b.camera_id=:camera
+          AND r.ends_at<=clock_timestamp()
+        ORDER BY r.starts_at,r.id
+    """), params).mappings().all()
+    readable = []
+    for row in recordings:
+        if not row["available"] or row["adapter"] != "local-folder" or row["external_key"] is None:
+            continue
+        try:
+            root, path = safe_candidate(
+                row["settings"].get("root", ""), row["external_key"],
+                os.getenv("ARCHIVE_ROOT", "/archive"),
+            )
+            check_channel_path(root, path, row["channel"], row["settings"])
+            stat = path.stat()
+            if (stat.st_size, stat.st_mtime_ns) == (row["file_bytes"], row["modified_ns"]):
+                readable.append(row["id"])
+        except (DiscoveryError, OSError, ValueError):
+            continue
+    tracking = [row.id for row in work if row.stage == "tracking"]
+    estimate_bytes = _tracking_bytes(db, site, tracking)
+    shared = db.scalars(text("""
+        WITH selected AS (""" + CAMERA_SEGMENTS + """)
+        SELECT q.id FROM archive_processing_requests q
+        WHERE q.site_id=:site AND q.schedule_id IS NULL
+          AND q.state IN ('queued','running','paused')
+          AND EXISTS (
+            SELECT 1 FROM archive_request_work rw JOIN archive_feature_work w ON w.id=rw.work_id
+            JOIN selected ON selected.id=w.segment_id WHERE rw.request_id=q.id)
+          AND EXISTS (
+            SELECT 1 FROM archive_request_work rw JOIN archive_feature_work w ON w.id=rw.work_id
+            WHERE rw.request_id=q.id AND w.segment_id NOT IN (SELECT id FROM selected))
+        ORDER BY q.id
+    """), params).all()
+    reviews = db.scalar(text("""
+        WITH selected AS (""" + CAMERA_SEGMENTS + """)
+        SELECT count(*) FROM archive_journeys j
+        WHERE j.site_id=:site AND j.reviewed_at IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM archive_request_work rw JOIN archive_feature_work w ON w.id=rw.work_id
+            JOIN selected ON selected.id=w.segment_id WHERE rw.request_id=j.request_id)
+    """), params)
+    policy = db.execute(text("""
+        SELECT rolling_days,updated_at FROM archive_cache_policies WHERE site_id=:site
+    """), params).mappings().one()
+    duration = db.scalar(text("""
+        SELECT coalesce(sum(extract(epoch FROM seg.ends_at-seg.starts_at)),0)
+        FROM archive_segments seg
+        WHERE seg.site_id=:site AND seg.revision_id=ANY(CAST(:readable AS uuid[]))
+          AND seg.version='utc5-v1' AND (CAST(:days AS integer) IS NULL OR
+              seg.ends_at>=clock_timestamp()-CAST(:days AS integer)*interval '1 day')
+    """), {**params, "readable": readable, "days": policy["rolling_days"]})
+    features = _features()
+    estimate = _estimate(db, site, {"scope": {"features": features},
+        "fresh_seconds": dict.fromkeys(features, float(duration))})
+    hold = db.execute(text("""
+        SELECT held,reviewed_at FROM archive_index_resets WHERE site_id=:site AND camera_id=:camera
+    """), params).one_or_none()
+    payload = {
+        "camera": name, "action": body.action, "estimated_bytes": estimate_bytes,
+        "first_recording": recordings[0]["starts_at"] if recordings else None,
+        "last_recording": max((row["ends_at"] for row in recordings), default=None),
+        "recordings": len(recordings), "unavailable": len(recordings) - len(readable),
+        "eligible_seconds": float(duration), "work_items": len(work),
+        "running": sum(row.state == "leased" for row in work), "saved_reviews": reviews,
+        "shared_requests": len(shared), "already_held": bool(hold and hold.held),
+        **estimate,
+    }
+    signature = [str(body.camera_id), {key: value for key, value in payload.items() if key not in estimate}, [tuple(row) for row in work],
+                 [tuple(row.values()) for row in recordings], readable, shared,
+                 tuple(hold) if hold else None, features]
+    return params, policy, payload, signature
+
+
+@router.post("/camera-reset/preview")
+def preview_camera_reset(site: UUID, body: CameraReset, db: SessionDep):
+    _, policy, preview, signature = _camera_reset_scope(site, body, db)
+    expiry = int(time.time()) + 300
+    return {**preview, "review_key": _review_key(site, policy, signature, expiry), "expires_at": expiry}
+
+
+@router.post("/camera-reset")
+def apply_camera_reset(site: UUID, body: ConfirmCameraReset, db: SessionDep):
+    expiry = int(body.review_key.split(".")[0])
+    if expiry <= time.time():
+        raise HTTPException(409, "Review expired. Preview the camera reset again.")
+    params, policy, preview, signature = _camera_reset_scope(site, body, db, lock=True)
+    key = _review_key(site, policy, signature, expiry)
+    if not hmac.compare_digest(key, body.review_key):
+        raise HTTPException(409, "Camera or index changed. Preview the reset again.")
+    if preview["shared_requests"]:
+        raise HTTPException(409, "Finish or cancel the shared video-processing requests before clearing this camera.")
+    if body.action == "rebuild" and not preview["eligible_seconds"]:
+        raise HTTPException(409, "No readable recordings match this camera and retention window.")
+
+    db.execute(text("""
+        INSERT INTO archive_index_resets(site_id,camera_id,held) VALUES(:site,:camera,:held)
+        ON CONFLICT(site_id,camera_id) DO UPDATE
+            SET held=EXCLUDED.held,reviewed_at=clock_timestamp()
+    """), {**params, "held": body.action == "clear"})
+    if body.action == "clear":
+        db.execute(text("""
+            INSERT INTO archive_index_camera_pauses(site_id,camera_id) VALUES(:site,:camera)
+            ON CONFLICT DO NOTHING
+        """), params)
+    else:
+        db.execute(text("""
+            DELETE FROM archive_index_camera_pauses WHERE site_id=:site AND camera_id=:camera
+        """), params)
+    db.execute(text("""
+        UPDATE archive_processing_requests q SET state='cancelled',finished_at=clock_timestamp()
+        WHERE q.site_id=:site AND q.state IN ('queued','running','paused')
+          AND EXISTS (
+            SELECT 1 FROM archive_request_work rw JOIN archive_feature_work w ON w.id=rw.work_id
+            WHERE rw.request_id=q.id AND w.segment_id IN (""" + CAMERA_SEGMENTS + """))
+    """), params)
+    db.execute(text("""
+        UPDATE archive_request_work rw SET active=false FROM archive_feature_work w
+        WHERE rw.site_id=:site AND rw.work_id=w.id
+          AND w.segment_id IN (""" + CAMERA_SEGMENTS + """)
+    """), params)
+    db.execute(text("""
+        UPDATE archive_index_schedules SET state='completed',last_error=NULL,
+            updated_at=clock_timestamp()
+        WHERE site_id=:site AND camera_id=:camera AND state<>'completed'
+    """), params)
+    db.execute(text("""
+        UPDATE archive_attempts a SET finished_at=clock_timestamp(),outcome='failed',
+            error_text='Revoked by an operator camera reset'
+        FROM archive_feature_work w WHERE a.work_id=w.id AND a.number=w.attempt
+          AND a.finished_at IS NULL AND w.site_id=:site
+          AND w.segment_id IN (""" + CAMERA_SEGMENTS + """)
+    """), params)
+    tracking_ids = db.scalars(text("""
+        SELECT id FROM archive_feature_work WHERE site_id=:site AND stage='tracking'
+          AND segment_id IN (""" + CAMERA_SEGMENTS + """)
+    """), params).all()
+    queued_files = _discard_tracking_output(db, site, tracking_ids)
+    db.execute(text("""
+        UPDATE archive_feature_work SET state='evicted',output_count=NULL,
+            expires=NULL,lease_owner=NULL,last_accessed=clock_timestamp()
+        WHERE site_id=:site AND segment_id IN (""" + CAMERA_SEGMENTS + """)
+    """), params)
+    db.commit()
+    return {"held": body.action == "clear", "queued_files": queued_files,
+            "work_items": preview["work_items"], "unavailable": preview["unavailable"]}
+
+
 @router.get("/cleanup-preview")
 def preview_cleanup(site: UUID, db: SessionDep):
     return _cleanup(site, db, preview=True)
 
 
 @router.post("/cleanup")
-def cleanup(site: UUID, db: SessionDep):
-    return _cleanup(site, db)
+def cleanup(site: UUID, body: CleanupConfirmation, db: SessionDep):
+    return _cleanup(site, db, confirmation=body.review_key)
 
 
-def _cleanup(site, db, *, preview=False):
+def _cleanup(site, db, *, preview=False, confirmation=None):
     """Choose the same inactive segments for preview and execution."""
     require_site(db, site, lock=True)
-    if not preview:
+    if not preview and confirmation is None:
         db.execute(
             text(
                 "DELETE FROM archive_journeys WHERE site_id=:site AND expires_at<=now()"
@@ -428,7 +707,7 @@ def _cleanup(site, db, *, preview=False):
     policy = (
         db.execute(
             text("""
-        SELECT max_bytes,max_age,crop_retention,rolling_days FROM archive_cache_policies
+        SELECT max_bytes,max_age,crop_retention,rolling_days,updated_at FROM archive_cache_policies
         WHERE site_id=:site FOR UPDATE
     """),
             {"site": site},
@@ -438,7 +717,7 @@ def _cleanup(site, db, *, preview=False):
     )
     if policy is None:
         raise HTTPException(404, "Cache policy not found")
-    before = status(db, site, sample=not preview)["usage"]["total_bytes"]
+    before = status(db, site, sample=not preview and confirmation is None)["usage"]["total_bytes"]
     over_budget = before > int(policy["max_bytes"])
     candidates = (
         db.execute(
@@ -547,7 +826,7 @@ def _cleanup(site, db, *, preview=False):
     # has reached its explicit retention deadline.
     chosen = []
     seen = set()
-    for row in sorted([*candidates, *expired], key=lambda x: x["last_accessed"]):
+    for row in sorted([*candidates, *expired], key=lambda x: (x["last_accessed"], x["tracking_id"])):
         if row["tracking_id"] in seen:
             continue
         is_expired = row["tracking_id"] in expired_ids
@@ -556,17 +835,22 @@ def _cleanup(site, db, *, preview=False):
         seen.add(row["tracking_id"])
         chosen.append(row)
 
-    if preview:
+    if preview or confirmation is not None:
         projected = before
         vectors = expired_segments = 0
         examples = {}
+        scope = []
+        reviewed = []
         for item in chosen:
             whole = item["tracking_id"] in expired_ids
             if not whole and projected <= int(policy["max_bytes"]):
                 continue
-            projected -= _segment_bytes(
+            size = _segment_bytes(
                 db, site, item["tracking_id"], include_crops=whole
             )
+            projected -= size
+            reviewed.append(item)
+            scope.append((item["tracking_id"], item["segment_id"], item["last_accessed"], whole, size))
             if len(examples) < 12:
                 examples[item["segment_id"]] = (
                     "Images and index" if whole else "Index only"
@@ -575,6 +859,15 @@ def _cleanup(site, db, *, preview=False):
                 expired_segments += 1
             else:
                 vectors += 1
+        expires = int(time.time()) + 300 if preview else int(confirmation.split(".")[0])
+        key = _review_key(site, policy, scope, expires)
+        if confirmation is not None:
+            if expires <= time.time() or not hmac.compare_digest(key, confirmation):
+                raise HTTPException(409, "Cleanup scope changed or expired. Preview cleanup again.")
+            # A newly protected item can be skipped, never replaced with a
+            # different segment that was outside the operator's review.
+            chosen = reviewed
+    if preview:
         affected = (
             db.execute(
                 text("""
@@ -596,6 +889,8 @@ def _cleanup(site, db, *, preview=False):
             else []
         )
         return {
+            "review_key": key,
+            "expires_at": expires,
             "vector_only_segments": vectors,
             "expired_evidence_segments": expired_segments,
             "estimated_managed_bytes_released": max(0, before - projected),
@@ -649,9 +944,9 @@ def _cleanup(site, db, *, preview=False):
         if over_budget and item["tracking_id"] not in expired_ids:
             if projected_bytes <= int(policy["max_bytes"]):
                 continue
-            projected_bytes -= _segment_bytes(
-                db, site, item["tracking_id"], include_crops=False
-            )
+        projected_bytes -= _segment_bytes(
+            db, site, item["tracking_id"], include_crops=item["tracking_id"] in expired_ids
+        )
         db.execute(
             text("""
             UPDATE archive_request_work rw SET active=false
@@ -692,66 +987,7 @@ def _cleanup(site, db, *, preview=False):
             )
             segments += 1
             continue
-        locators = (
-            db.execute(
-                text("""
-            SELECT m.locator FROM archive_media m
-            JOIN archive_observations o ON o.site_id=m.site_id AND o.id=m.observation_id
-            JOIN archive_tracks t ON t.site_id=o.site_id AND t.id=o.track_id
-            WHERE t.site_id=:site AND t.work_id=:work
-        """),
-                {"site": site, "work": item["tracking_id"]},
-            )
-            .scalars()
-            .all()
-        )
-        for locator in locators:
-            db.execute(
-                text("""
-                INSERT INTO archive_cache_file_deletions(site_id,locator)
-                VALUES(:site,:locator) ON CONFLICT(site_id,locator) DO NOTHING
-            """),
-                {"site": site, "locator": locator},
-            )
-        # Delete vector/media children in FK order, then track observations.
-        db.execute(
-            text("""
-            DELETE FROM archive_semantic_vectors v USING archive_media m,
-              archive_observations o,archive_tracks t
-            WHERE v.site_id=:site AND v.owner_id=m.id AND m.site_id=:site
-              AND m.observation_id=o.id AND o.site_id=:site AND o.track_id=t.id
-              AND t.site_id=:site AND t.work_id=:work
-        """),
-            {"site": site, "work": item["tracking_id"]},
-        )
-        db.execute(
-            text("""
-            DELETE FROM archive_appearance_vectors v USING archive_tracks t
-            WHERE v.site_id=:site AND v.owner_id=t.id AND t.site_id=:site
-              AND t.work_id=:work
-        """),
-            {"site": site, "work": item["tracking_id"]},
-        )
-        db.execute(
-            text("""
-            DELETE FROM archive_media m USING archive_observations o,archive_tracks t
-            WHERE m.site_id=:site AND m.observation_id=o.id AND o.site_id=:site
-              AND o.track_id=t.id AND t.site_id=:site AND t.work_id=:work
-        """),
-            {"site": site, "work": item["tracking_id"]},
-        )
-        db.execute(
-            text("""
-            DELETE FROM archive_observations o USING archive_tracks t
-            WHERE o.site_id=:site AND o.track_id=t.id AND t.site_id=:site
-              AND t.work_id=:work
-        """),
-            {"site": site, "work": item["tracking_id"]},
-        )
-        db.execute(
-            text("DELETE FROM archive_tracks WHERE site_id=:site AND work_id=:work"),
-            {"site": site, "work": item["tracking_id"]},
-        )
+        files_queued += _discard_tracking_output(db, site, [item["tracking_id"]])
         db.execute(
             text("""
             UPDATE archive_feature_work SET state='evicted',output_count=NULL,
@@ -761,7 +997,6 @@ def _cleanup(site, db, *, preview=False):
         """),
             {"site": site, "segment": item["segment_id"]},
         )
-        files_queued += len(locators)
         segments += 1
 
     # Clean abandoned attempt files only after their retention age and while no
@@ -774,7 +1009,7 @@ def _cleanup(site, db, *, preview=False):
     """),
         {"site": site},
     )
-    if not leased:
+    if not leased and confirmation is None:
         referenced = set(
             db.execute(
                 text("""
@@ -869,7 +1104,7 @@ def maintenance_loop(stop):
                     ).all()
                     for site in sites:
                         with get_engine().connect() as connection:
-                            cleanup(site, connection)
+                            _cleanup(site, connection)
                 sites = db.scalars(
                     text("""
                     SELECT DISTINCT site_id FROM archive_cache_file_deletions

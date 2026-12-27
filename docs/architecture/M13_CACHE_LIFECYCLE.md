@@ -26,13 +26,14 @@ the first cleanup cannot immediately expire pre-existing results.
 The API endpoints are visible in Swagger at `/docs`. For a site ID, use
 `GET /v2/sites/{site}/cache` to inspect usage. `PUT /v2/sites/{site}/cache`
 accepts `{"max_bytes":10737418240,"max_age_days":30,"crop_retention_days":30}`.
-Run `POST /v2/sites/{site}/cache/cleanup` for immediate cleanup. The cache
-settings screen is part of the later M15 administration UI.
+Request `GET /v2/sites/{site}/cache/cleanup-preview` before manual cleanup.
+Submit its `review_key` in the JSON body of `POST /v2/sites/{site}/cache/cleanup`
+within five minutes. If the scope or saved policy changes, request another preview.
 
 ## Expiry and eviction
 
 The API runs maintenance every five minutes and exposes
-`POST /v2/sites/{site}/cache/cleanup` for an immediate pass. It considers the
+`POST /v2/sites/{site}/cache/cleanup` for a reviewed pass. It considers the
 least recently accessed complete tracking segments whose related feature jobs
 are all older than the configured idle expiry. Segments with active queued,
 running or paused request subscribers, or a running lease, are protected.

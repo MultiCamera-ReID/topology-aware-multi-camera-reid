@@ -434,9 +434,24 @@ def lease_one(conn, *, worker_id, lease_seconds=300):
                        OR (w.state='failed' AND w.attempt<3)
                        OR (w.state='leased' AND w.expires<=clock_timestamp()
                            AND w.attempt<3))
+                  AND NOT EXISTS (
+                    SELECT 1 FROM archive_segments segment
+                    JOIN archive_recording_revisions revision ON revision.id=segment.revision_id
+                    JOIN archive_channel_bindings binding ON binding.id=revision.binding_id
+                    JOIN archive_index_resets reset
+                      ON reset.site_id=w.site_id AND reset.camera_id=binding.camera_id
+                    WHERE segment.id=w.segment_id AND reset.held
+                  )
                   AND EXISTS (
                     SELECT 1 FROM archive_request_work rw
-                    WHERE rw.site_id=w.site_id AND rw.work_id=w.id AND rw.active)
+                    JOIN archive_processing_requests rq ON rq.id=rw.request_id
+                    JOIN archive_sites site ON site.id=rw.site_id
+                    LEFT JOIN archive_index_schedules schedule ON schedule.id=rq.schedule_id
+                    LEFT JOIN archive_index_camera_pauses pause
+                      ON pause.site_id=rw.site_id AND pause.camera_id=schedule.camera_id
+                    WHERE rw.site_id=w.site_id AND rw.work_id=w.id AND rw.active
+                      AND (rq.schedule_id IS NULL OR
+                           (NOT site.indexing_paused AND pause.camera_id IS NULL)))
                   AND NOT EXISTS (
                     SELECT 1 FROM archive_work_dependencies d
                     JOIN archive_feature_work prerequisite

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   Aperture,
   CalendarDays,
@@ -17,6 +17,7 @@ import { CameraWall, type Place } from "./camera-wall";
 import { SearchPlan } from "./search-plan";
 import { StoragePanel } from "./storage-panel";
 import { TopologyMap } from "./topology-map";
+import { WorkspaceActive, useWorkspaceActive } from "./workspace-active";
 import "./archive.css";
 
 type Entry = { id: string; name: string };
@@ -41,8 +42,7 @@ type Info = {
   locations: Place[];
   sources: { id: string; adapter: string }[];
 };
-const query = new URLSearchParams(location.search);
-const route = location.pathname;
+
 const links = [
   ["/", "Cameras", Grid2X2],
   ["/coverage", "Coverage", CalendarDays],
@@ -53,8 +53,11 @@ const links = [
   ["/storage", "Storage", HardDrive],
 ] as const;
 export const archivePage =
-  links.some(([path]) => route === path) &&
-  !(route === "/" && query.has("run"));
+  isArchiveUrl(new URL(location.href));
+
+function isArchiveUrl(url: URL) {
+  return links.some(([path]) => url.pathname === path) && !url.searchParams.has("run");
+}
 const millis = (s: string) => Date.parse(s);
 const clock = (s: string, zone: string) =>
   new Date(s).toLocaleTimeString("en-GB", { timeZone: zone });
@@ -84,108 +87,208 @@ function Load<T>({
 }) {
   const [data, set] = useState<{ url: string; value?: T; error?: string }>();
   const [retry, refresh] = useState(0);
+  const active = useWorkspaceActive();
   useEffect(() => {
+    if (!active) return;
     let live = true;
     read<T>(url)
       .then((value) => live && set({ url, value }))
-      .catch((e) => live && set({ url, error: e.message }));
+      .catch((e) => live && set(previous => previous?.url === url
+        ? { ...previous, error: e.message } : { url, error: e.message }));
     return () => {
       live = false;
     };
-  }, [url, retry]);
+  }, [url, retry, active]);
   if (!data || data.url !== url) return <p role="status">Loading…</p>;
-  if (data.error)
-    return (
+  return <>
+    {data.error && (
       <p role="alert">
         {data.error}{" "}
         <button onClick={() => refresh(retry + 1)}>Try again</button>
       </p>
-    );
-  return children(data.value!);
+    )}
+    {data.value !== undefined && children(data.value)}
+  </>;
 }
+type Workspace = {
+  key: string;
+  url: URL;
+  scroll?: [number, number];
+  focus?: HTMLElement;
+  media?: HTMLMediaElement[];
+};
+
+function workspace(url: URL): Workspace {
+  const params = new URLSearchParams(url.search);
+  params.delete("site");
+  params.sort();
+  return { key: url.pathname + "?" + params, url };
+}
+
 export function Archive() {
+  return <Load<Site[]> url="/v2/sites">{sites => {
+    const requested = new URLSearchParams(location.search).get("site");
+    const current = sites.find(site => site.id === requested) ??
+      sites.find(site => site.id === localStorage.getItem("archive.site")) ?? sites[0];
+    return <ArchiveWorkspaces key={current?.id} sites={sites} current={current} />;
+  }}</Load>;
+}
+
+function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }) {
+  const site = current?.id ?? "";
+  const [initial] = useState(() => workspace(new URL(location.href)));
+  const [active, setActive] = useState(initial);
+  const [open, setOpen] = useState([initial]);
+  const entries = useRef(new Map([[initial.key, initial]]));
+  const mounted = useRef(new Map<string, HTMLDivElement>());
+  const selected = useRef(initial);
+  const changed = useRef(false);
+  const anchor = useRef(initial.url.hash);
+  const route = active.url.pathname;
+  const href = (path: string) => path + "?site=" + site;
+
+  function show(next: Workspace, hash: string) {
+    if (selected.current !== next) {
+      const previous = selected.current;
+      previous.scroll = [window.scrollX, window.scrollY];
+      previous.media = Array.from(mounted.current.get(previous.key)?.querySelectorAll("video:not([data-workspace-clock]), audio") ?? [])
+        .filter((media): media is HTMLMediaElement => media instanceof HTMLMediaElement && !media.paused && !media.ended);
+      previous.media.forEach(media => media.pause());
+      selected.current = next;
+      setActive(next);
+    }
+    anchor.current = hash;
+  }
+
+  function lookup(url: URL, key?: string) {
+    const next = workspace(url);
+    const found = entries.current.get(key ?? next.key);
+    if (found) return found;
+    entries.current.set(next.key, next);
+    setOpen(all => [...all, next]);
+    return next;
+  }
+
+  useEffect(() => {
+    const restoration = history.scrollRestoration;
+    history.scrollRestoration = "manual";
+    history.replaceState({ archiveWorkspace: initial.key }, "");
+    const pop = () => {
+      const url = new URL(location.href);
+      show(lookup(url, history.state?.archiveWorkspace), url.hash);
+    };
+    window.addEventListener("popstate", pop);
+    return () => {
+      history.scrollRestoration = restoration;
+      window.removeEventListener("popstate", pop);
+    };
+  }, [initial]);
+
+  useLayoutEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const target = Array.from(mounted.current.get(active.key)?.querySelectorAll("[id]") ?? [])
+        .find(element => "#" + element.id === anchor.current);
+      if (target) target.scrollIntoView();
+      else window.scrollTo(...(active.scroll ?? [0, 0]));
+      if (!target) active.focus?.focus({ preventScroll: true });
+      active.media?.forEach(media => {
+        if (media.isConnected && !media.closest("[hidden]")) void media.play().catch(() => {});
+      });
+      active.media = [];
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active]);
+
+  function switchSite(id: string) {
+    if (changed.current && !window.confirm("Switch sites? Unsaved work in these tabs will be cleared.")) return;
+    localStorage.setItem("archive.site", id);
+    location.assign(route + "?site=" + id);
+  }
+
+  function navigate(event: MouseEvent<HTMLDivElement>) {
+    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
+    if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+    const url = new URL(link.href);
+    if (url.origin !== location.origin || !isArchiveUrl(url)) return;
+    const destination = url.searchParams.get("site");
+    if (destination && destination !== site) return;
+    event.preventDefault();
+    if (site) url.searchParams.set("site", site);
+    const fallback = url.pathname === "/investigate" && link.hasAttribute("data-workspace-tab") &&
+      !entries.current.has("/investigate?")
+      ? [...entries.current.values()].reverse().find(entry => entry.url.pathname === "/investigate")
+      : undefined;
+    const next = link.getAttribute("href")?.startsWith("#") ? selected.current : fallback ?? lookup(url);
+    const address = new URL(next.url);
+    address.hash = url.hash;
+    if (address.href !== location.href || next !== selected.current) {
+      history.pushState({ archiveWorkspace: next.key }, "", address);
+    }
+    if (next === selected.current && url.hash) {
+      Array.from(mounted.current.get(next.key)?.querySelectorAll("[id]") ?? [])
+        .find(element => "#" + element.id === url.hash)?.scrollIntoView();
+    }
+    show(next, url.hash);
+  }
+
   return (
-    <Load<Site[]> url="/v2/sites">
-      {(sites) => {
-        const current =
-          sites.find((s) => s.id === query.get("site")) ??
-          sites.find((s) => s.id === localStorage.getItem("archive.site")) ??
-          sites[0];
-        const site = current?.id ?? "";
-        const href = (path: string) => path + "?site=" + site;
-        return (
-          <div className="arc">
-            <aside>
-              <a className="arcLogo" href={href("/")}>
-                <Aperture /> PersonReId
-              </a>
-              <nav>
-                {links.map(([path, title, Icon]) => (
-                  <a
-                    key={path}
-                    href={href(path)}
-                    aria-current={route === path ? "page" : undefined}
-                  >
-                    <Icon />
-                    {title}
-                  </a>
-                ))}
-              </nav>
-            </aside>
-            <div className="desk">
-              <div className="bar">
-                <select
-                  aria-label="Active site"
-                  value={site}
-                  onChange={(e) => {
-                    localStorage.setItem("archive.site", e.target.value);
-                    location.assign(route + "?site=" + e.target.value);
-                  }}
-                >
-                  {!site && <option value="">No sites</option>}
-                  {sites.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-                <span>{current?.timezone}</span>
-                <button aria-label="Refresh" onClick={() => location.reload()}>
-                  <RefreshCw />
-                </button>
-              </div>
-              {route === "/registry" ? (
-                <Registry initial={site} />
-              ) : !current ? (
-                <section className="sheet">
-                  <h1>Connect your first archive</h1>
-                  <a href="/registry">Set up a site and cameras →</a>
-                </section>
-              ) : route === "/investigate" ? (
-                <SearchPlan
-                  initial={site}
-                  resume={query.get("request") || ""}
-                />
-              ) : (
-                <section className="sheet">
-                  {route === "/storage" ? (
-                    <StoragePanel key={site} site={site} zone={current.timezone} />
-                  ) : route === "/history" ? (
-                    <Past site={current} />
-                  ) : route === "/topology" ? (
-                    <TopologyMap key={site} site={site} zone={current.timezone} />
-                  ) : (
-                    <Load<Info> url={base(site)}>
-                      {(info) => <Cameras key={current.id} info={info} site={current} />}
-                    </Load>
-                  )}
-                </section>
-              )}
+    <div className="arc" onClick={navigate}>
+      <aside>
+        <a className="arcLogo" href={href("/")}><Aperture /> PersonReId</a>
+        <nav>{links.map(([path, title, Icon]) => (
+          <a key={path} href={href(path)} data-workspace-tab aria-current={route === path ? "page" : undefined}>
+            <Icon />{title}
+          </a>
+        ))}</nav>
+      </aside>
+      <div className="desk">
+        <div className="bar">
+          <select aria-label="Active site" value={site} onChange={event => switchSite(event.target.value)}>
+            {!site && <option value="">No sites</option>}
+            {sites.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+          <span>{current?.timezone}</span>
+          <button aria-label="Refresh" onClick={() => {
+            if (!changed.current || window.confirm("Reload and clear unsaved work in these tabs?")) location.reload();
+          }}><RefreshCw /></button>
+        </div>
+        {open.map(entry => {
+          const path = entry.url.pathname;
+          const visible = entry === active;
+          return <WorkspaceActive.Provider key={entry.key} value={visible}>
+            <div hidden={!visible} inert={!visible} ref={element => {
+              if (element) mounted.current.set(entry.key, element);
+              else mounted.current.delete(entry.key);
+            }} onFocusCapture={event => { entry.focus = event.target as HTMLElement; }}
+              onChangeCapture={() => { changed.current = true; }}>
+              {path === "/registry" ? <Registry initial={site} switchSite={switchSite} /> :
+                !current ? <section className="sheet"><h1>Connect your first archive</h1>
+                  <a href="/registry">Set up a site and cameras ?</a></section> :
+                path === "/investigate" ? <SearchPlan initial={site}
+                  resume={entry.url.searchParams.get("request") || ""}
+                  setRequestUrl={request => {
+                    entry.url.hash = "";
+                    entry.url.searchParams.set("site", site);
+                    if (request) entry.url.searchParams.set("request", request);
+                    else entry.url.searchParams.delete("request");
+                    if (selected.current === entry)
+                      history.replaceState({ archiveWorkspace: entry.key }, "", entry.url);
+                  }} /> :
+                <section className="sheet">{path === "/storage" ?
+                  <StoragePanel site={site} zone={current.timezone}
+                    initialCamera={entry.url.searchParams.get("camera") || ""} /> :
+                  path === "/history" ? <Past site={current} /> :
+                  path === "/topology" ? <TopologyMap site={site} zone={current.timezone} /> :
+                  <Load<Info> url={base(site)}>{info => <Cameras info={info} site={current}
+                    coverage={path === "/coverage"} initialDay={entry.url.searchParams.get("day") || ""}
+                    />}</Load>}
+                </section>}
             </div>
-          </div>
-        );
-      }}
-    </Load>
+          </WorkspaceActive.Provider>;
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -219,10 +322,21 @@ export function Watch({
   zone: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const workspaceActive = useWorkspaceActive();
+  const suspended = useRef(false);
   const [offset, set] = useState(0);
   const [error, fail] = useState(false);
   const [open, show] = useState(false);
   const [eventTime, setEventTime] = useState(at);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!workspaceActive && dialog?.open) {
+      suspended.current = true;
+      dialog.close();
+    } else if (workspaceActive && open && dialog && !dialog.open) {
+      dialog.showModal();
+    }
+  }, [open, workspaceActive]);
   const point = Math.max(0, (millis(open ? eventTime : at) - millis(start)) / 1000);
   const duration = (millis(end) - millis(start)) / 1000;
   const [jump, move] = useState(0);
@@ -244,7 +358,10 @@ export function Watch({
       >
         <Play /> Play footage
       </button>
-      <dialog ref={ref} onClose={() => show(false)} className="viewer">
+      <dialog ref={ref} onClose={() => {
+        if (suspended.current) suspended.current = false;
+        else show(false);
+      }} className="viewer">
         <div className="line">
           <strong>
             {label} · {clock(eventTime, zone)} · {zone}
@@ -259,7 +376,7 @@ export function Watch({
         {open && !error && (
           <video
             controls
-            autoPlay
+            autoPlay={workspaceActive}
             muted
             playsInline
             key={offset}
@@ -295,18 +412,21 @@ export function Watch({
   );
 }
 
-function Cameras({ site, info }: { site: Site; info: Info }) {
-  const [date, set] = useState(query.get("day") || "");
+function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info; coverage: boolean; initialDay: string }) {
+  const [date, set] = useState(initialDay);
   const [filter, search] = useState("");
   const [expanded, expand] = useState<string[]>([]);
   const [minute, choose] = useState("");
   const [locations, setLocations] = useState(info.locations);
   const [assignments, setAssignments] = useState<Record<string, string | null>>({});
+  useEffect(() => {
+    setLocations(info.locations);
+    setAssignments({});
+  }, [info]);
   const toggle = (id: string) =>
     expand((old) =>
       old.includes(id) ? old.filter((x) => x !== id) : [...old, id],
     );
-  const coverage = route === "/coverage";
   const cameras = info.cameras.filter((c) =>
     c.name.toLowerCase().includes(filter.trim().toLowerCase()),
   ).map(camera => ({

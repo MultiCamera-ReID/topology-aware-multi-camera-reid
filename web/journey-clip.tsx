@@ -1,3 +1,4 @@
+import { useWorkspaceActive } from "./workspace-active";
 import { useEffect, useRef, useState } from "react";
 import { useData, type Observation, type Visit } from "./evidence";
 import { cameraUrl } from "./person-lock";
@@ -80,8 +81,9 @@ export function JourneyClip({
         )
     : frame;
   const src = "/v1/runs/" + run;
+  const workspaceActive = useWorkspaceActive();
   useEffect(() => {
-    if (!playing) return;
+    if (!workspaceActive || !playing) return;
     if (missing) {
       const id = setTimeout(finish, 1400);
       return () => clearTimeout(id);
@@ -132,6 +134,7 @@ export function JourneyClip({
     );
     return () => clearTimeout(id);
   }, [
+    workspaceActive,
     playing,
     missing,
     loaded,
@@ -165,7 +168,7 @@ export function JourneyClip({
         aria-label="Open this visit in camera"
       >
         {videoMode ? (
-          <video
+          <video data-workspace-clock
             ref={video}
             muted
             playsInline

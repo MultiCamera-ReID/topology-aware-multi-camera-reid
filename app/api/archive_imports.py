@@ -2,7 +2,6 @@
 
 import json
 import logging
-import time
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -11,12 +10,17 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from app.api.archive_setup import Connect, connect_source, mounted_root
-from app.api.discovery import ImportCandidate, register_candidate, source_config
+from app.api.discovery import (
+    ImportCandidate,
+    register_candidate,
+    source_config,
+    verify_observation,
+)
 from app.api.registry import require_site
 from app.api.runs import SessionDep
 from app.storage.database import get_session_factory
 from app.storage.discovery import DiscoveryError, configured_root, safe_candidate
-from app.storage.guided_archive import scan_page
+from app.storage.guided_archive import is_settling, scan_page
 
 router = APIRouter(tags=["Guided archive imports"])
 SETUP = "/v2/sites/{site}/archive-setup"
@@ -25,7 +29,6 @@ JOB_FIELDS = (
     "id,source_id,item_count,done,failures,waiting_reason,created_at,updated_at"
 )
 LOG = logging.getLogger(__name__)
-QUIET_SECONDS = 60
 
 
 class Batch(Connect):
@@ -56,6 +59,15 @@ def enqueue(site: UUID, body: Batch, db: SessionDep):
         raise HTTPException(
             422, "Each selected file needs one reviewed camera mapping."
         )
+    require_site(db, site)
+    for item in body.files:
+        try:
+            _, path = safe_candidate(body.root, item.relative_path, mounted_root())
+            verify_observation(path, item)
+        except (DiscoveryError, OSError) as error:
+            raise HTTPException(422, "A selected recording is unavailable. Scan again.") from error
+        if is_settling(item.observed_modified_ns):
+            raise HTTPException(409, "A recording was recently modified. Wait for it to finish and scan again.")
     source = connect_source(site, body, db)
     payload = body.model_dump_json(include={"files"})
     row = (
@@ -347,10 +359,7 @@ def scan_next_source(db):
                     {"path": last_path, "reason": file["issue"] or "Unmapped camera"}
                 )
                 continue
-            if (
-                time.time_ns() - int(file["observed_modified_ns"])
-                < QUIET_SECONDS * 10**9
-            ):
+            if file["settling"]:
                 summary["waiting"] += 1
                 continue
             attempted += 1
