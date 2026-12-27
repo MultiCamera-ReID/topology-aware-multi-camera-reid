@@ -1,5 +1,7 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { useWorkspaceActive } from "./workspace-active";
+import { usePhotoPicker, inputLabel } from "./photo-picker";
+import { SearchPhoto } from "./search-photo";
 import { Watch } from "./archive";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowLeft, LockKeyhole, Search, SlidersHorizontal } from "lucide-react";
@@ -26,6 +28,7 @@ type Capability = {
 };
 type Area = { mode: "all" | "exact" | "nearby"; ids: string[] };
 type Interpretation = {
+  input_mode?: string;
   conflicts?: string[];
   area?: Area;
   status: string;
@@ -145,6 +148,8 @@ type AssociationSummary = {
   changed_pairs: number;
 };
 type SearchResults = {
+  input_mode?: string;
+  saved_review?: boolean;
   status: string;
   progress?: {
     total: number;
@@ -167,10 +172,11 @@ const api = async <T,>(
   path: string,
   method = "GET",
   body?: object,
+  headers: Record<string, string> = {},
 ): Promise<T> => {
   const response = await fetch(path, {
     method,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json().catch(() => ({}));
@@ -250,9 +256,11 @@ export function SearchPlan({
 }) {
   const [sites, setSites] = useState<Site[]>([]);
   const siteId = initial;
+  const photo = useMemo(() => new SearchPhoto(siteId), [siteId]);
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
+  const [day, setDay] = useState("");
   const [prompt, setPrompt] = useState("");
   const [followUp, setFollowUp] = useState("");
   const [result, setResult] = useState<Result>();
@@ -344,6 +352,7 @@ export function SearchPlan({
     });
   }
   const [reviewTitle, title] = useState("");
+  const [resultIssue, setResultIssue] = useState("");
   const [phase, setPhase] = useState("");
   const [refreshId, refreshNow] = useState(0);
   const [issues, setIssues] = useState<string[]>([]);
@@ -362,6 +371,25 @@ export function SearchPlan({
     }
   }
   const [searchResults, setSearchResults] = useState<SearchResults>();
+  const key = useRef({plan:"",value:""});
+  const liveResults = useRef<{request:string; promise:Promise<SearchResults>} | undefined>(undefined);
+  const submitted = useRef({request:"",headers:{} as Record<string,string>});
+  const [needsPhoto, requirePhoto] = useState(false);
+  const attachment = usePhotoPicker(photo, busy, () => {
+    setResult(undefined); setContext(""); setPending(""); setError(""); setFollowUp("");
+    markDirty(true); requirePhoto(false);
+  });
+  const selectionStart = useRef(0);
+  useEffect(() => {
+    if (!attachment.ready) { selectionStart.current=0; return; }
+    if (!selectionStart.current) selectionStart.current = Date.now();
+    const delay = Math.min(900000,selectionStart.current+3600000-Date.now());
+    const timer = setTimeout(()=>{
+      attachment.remove();
+      requirePhoto(true);
+    },Math.max(0,delay));
+    return () => clearTimeout(timer);
+  },[attachment.ready, result, requestId]);
   const site = sites.find((item) => item.id === siteId);
   const plannedIds =
     result?.interpretation.camera_scope?.included_camera_ids ?? [];
@@ -399,6 +427,7 @@ export function SearchPlan({
     setSelected(value.interpretation.camera_scope?.included_camera_ids ?? []);
   }
   function restore(scope?: Interpretation) {
+    setDay("");
     setFrom(localInput(scope?.time_range?.starts_at, zone));
     setUntil(localInput(scope?.time_range?.ends_at, zone));
     setArea(scope?.area ?? undefined);
@@ -423,6 +452,16 @@ export function SearchPlan({
       {panel === "time" ? (
         <>
           <legend>Archive time - {zone}</legend>
+          <label>Full day
+            <input type="date" value={day} onChange={event=>{
+              const date = event.target.value;
+              setDay(date);
+              setFrom(date ? date+"T00:00" : "");
+              const midnight = Date.parse(date+"T00:00:00Z");
+              setUntil(date ? new Date(midnight + 86400000).toISOString().slice(0,10)+"T00:00" : "");
+              changed("time");
+            }}/>
+          </label>
           <label>
             Start
             <input
@@ -430,7 +469,7 @@ export function SearchPlan({
               step="1"
               value={from}
               onChange={(e) => {
-                setFrom(e.target.value);
+                setDay(""); setFrom(e.target.value);
                 changed("time");
               }}
             />
@@ -442,7 +481,7 @@ export function SearchPlan({
               step="1"
               value={until}
               onChange={(e) => {
-                setUntil(e.target.value);
+                setDay(""); setUntil(e.target.value);
                 changed("time");
               }}
             />
@@ -543,7 +582,11 @@ export function SearchPlan({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!siteId || busy) return;
+    if (!siteId || busy || attachment.blocked) return;
+    if (!attachment.ready && (needsPhoto || !prompt.trim())) {
+      setError(needsPhoto ? "Attach the photo again or choose text only." : "Add a photo or describe the person.");
+      return;
+    }
     if (context && pending) return refine(event, pending, context);
     if (!canReplaceReview()) return;
     setBusy(true);
@@ -557,6 +600,7 @@ export function SearchPlan({
         `/v2/sites/${siteId}/search-plans`,
         "POST",
         { prompt, ...filters() },
+        photo.headers(),
       );
       accept(value);
       if (value.processing?.plan_id) {
@@ -590,6 +634,7 @@ export function SearchPlan({
           starts_at: result.interpretation.time_range!.starts_at,
           ends_at: result.interpretation.time_range!.ends_at,
         },
+        photo.headers(),
       );
       accept(value);
       if (value.processing?.plan_id) {
@@ -624,6 +669,7 @@ export function SearchPlan({
             !dirty &&
             result?.interpretation.camera_scope?.basis === "user_reviewed",
         },
+        photo.headers(),
       );
       accept(value);
       setContext(value.processing?.plan_id || plan);
@@ -638,6 +684,7 @@ export function SearchPlan({
   async function startSearch() {
     const plan = result?.processing?.plan_id;
     if (
+      busy || requestId ||
       !siteId ||
       !plan ||
       !result?.processing?.can_submit ||
@@ -651,11 +698,12 @@ export function SearchPlan({
     setError("");
     setSearchResults(undefined);
     try {
+      if (key.current.plan !== plan) key.current = {plan, value:crypto.randomUUID()};
       const response = await fetch(
         `/v2/sites/${siteId}/search-plans/${plan}/submit`,
         {
           method: "POST",
-          headers: { "Idempotency-Key": crypto.randomUUID() },
+          headers: { "Idempotency-Key": key.current.value, ...photo.headers() },
         },
       );
       const data = await response.json().catch(() => ({}));
@@ -669,6 +717,7 @@ export function SearchPlan({
             ? data.detail
             : `Search could not start (${response.status})`,
         );
+      submitted.current = {request:data.id,headers:photo.headers()};
       setRequestId(data.id);
       setRequestUrl(data.id);
       requestAnimationFrame(() => {
@@ -682,6 +731,7 @@ export function SearchPlan({
     }
   }
   useEffect(() => {
+    setResultIssue("");
     setPhase("");
     setIndexedOnly(false);
     setIssues([]);
@@ -698,7 +748,7 @@ export function SearchPlan({
       active = true;
       try {
         const status = await api<{
-          prompt: string;
+          prompt: string | null;
           interpretation?: Interpretation;
           status: string;
           evicted: number;
@@ -709,7 +759,7 @@ export function SearchPlan({
         }>(`/v2/sites/${siteId}/work-requests/${requestId}`);
         if (stopped) return;
         const counts = status.work;
-        title(status.prompt);
+        title(status.prompt || "");
         setIndexedOnly(Boolean(status.indexed_only));
         saveScope(status.interpretation);
         setPhase(
@@ -739,17 +789,30 @@ export function SearchPlan({
           }));
           if (counts.complete <= previous) return;
         }
-        const completed = await api<SearchResults>(
-          `/v2/sites/${siteId}/search-requests/${requestId}/results`,
-        );
+        // Share in-flight ranking across workspace changes. Later visits replay the saved IDs.
+        if (liveResults.current?.request !== requestId) {
+          const promise = api<SearchResults>(
+            `/v2/sites/${siteId}/search-requests/${requestId}/results`,
+            "GET", undefined, submitted.current.request === requestId ? submitted.current.headers : {},
+          ).finally(() => {
+            if (liveResults.current?.request === requestId) liveResults.current = undefined;
+          });
+          liveResults.current = {request:requestId,promise};
+        }
+        const completed = await liveResults.current.promise;
         if (!stopped) {
           previous = counts.complete;
-          setError("");
+          if (completed.status !== "processing") submitted.current={request:"",headers:{}};
+          setResultIssue("");
           setSearchResults(completed);
           if (completed.status !== "processing") finished = true;
         }
       } catch (reason) {
-        if (!stopped) setError(String(reason));
+        finished = true;
+        if (!stopped) {
+          setResultIssue(String(reason).replace(/^Error: /,""));
+          setSearchResults(undefined);
+        }
       } finally {
         active = false;
       }
@@ -779,16 +842,14 @@ export function SearchPlan({
           <p className="eyebrow">ARCHIVE INVESTIGATION</p>
           <h1>Search camera archive</h1>
           <p>
-            Describe a person and a time. PersonReId searches the registered
-            archive locally and shows matching observations.
+            Share a photo, describe someone, or use both. Choose when to look in indexed footage.
           </p>
         </div>
       </section>
-      <form id={fieldId + "-builder"} className="prompt-form" onSubmit={submit}>
+      <form id={fieldId + "-builder"} className="prompt-form" onSubmit={submit} {...attachment.events}>
         <label htmlFor={fieldId + "-prompt"}>What are you looking for?</label>
         <textarea
           id={fieldId + "-prompt"}
-          required
           maxLength={2000}
           value={prompt}
           disabled={busy}
@@ -799,13 +860,18 @@ export function SearchPlan({
             resolve([]);
             setResult(undefined);
           }}
-          placeholder="A person in a red jacket near the east entrance yesterday between 9 AM and 11 AM"
+          placeholder={attachment.ready ? "Optional details, such as a red jacket or a location" : "A person in a red jacket near the east entrance yesterday between 9 AM and 11 AM"}
         />
+        {attachment.panel}
+        {needsPhoto && !attachment.ready && <div className="plan-note">Attach the photo again to rerun this search.
+          {prompt.trim() && <button type="button" className="watch" onClick={()=>requirePhoto(false)}>Use text only</button>}
+        </div>}
         <div className="filter-actions">
+          {attachment.trigger}
           <button
             className="plan-button"
             disabled={
-              busy ||
+              busy || attachment.blocked ||
               !site ||
               !!from !== !!until ||
               (area && area.mode !== "all" && !area.ids.length)
@@ -821,7 +887,7 @@ export function SearchPlan({
               type="button"
               disabled={busy}
               onClick={() => {
-                setFrom("");
+                setDay(""); setFrom("");
                 setUntil("");
                 changed("time");
               }}
@@ -889,6 +955,8 @@ export function SearchPlan({
                 "needs clarification"}
             </span>
           </div>
+          {attachment.ready && <div className="photo-summary">{attachment.thumbnail}
+            <p><strong>{inputLabel(result.interpretation.input_mode)}</strong><br/>{prompt || "Selected person"}</p></div>}
           {result.interpretation.clarifications?.map((item) => {
             const field = /place|area|location/i.test(item)
               ? "location"
@@ -905,7 +973,7 @@ export function SearchPlan({
                       disabled={busy}
                       onClick={() => {
                         if (field === "time") {
-                          setFrom("");
+                          setDay(""); setFrom("");
                           setUntil("");
                         } else setArea(undefined);
                         changed(field);
@@ -979,7 +1047,7 @@ export function SearchPlan({
               {result.conversation.map((turn, index) => (
                 <p className={turn.role} key={`${index}-${turn.prompt}`}>
                   <strong>{turn.role === "user" ? "You" : "PersonReId"}</strong>
-                  <span>{turn.prompt}</span>
+                  <span>{turn.prompt || "Selected photo"}</span>
                 </p>
               ))}
             </div>
@@ -1052,7 +1120,7 @@ export function SearchPlan({
                     {[
                       ...(result.interpretation.attributes?.colors ?? []),
                       ...(result.interpretation.attributes?.clothing ?? []),
-                    ].join(", ") || "No appearance details specified"}
+                    ].join(", ") || (attachment.ready ? "Selected person" : "No appearance details specified")}
                   </strong>
                 </article>
                 <article>
@@ -1205,7 +1273,7 @@ export function SearchPlan({
                   <p role="status">
                     {result.processing.segment_count
                       ? "Resolve overlapping recordings in Setup before searching."
-                      : "No indexed footage in this scope. Choose another interval or schedule indexing in Setup."}{" "}
+                      : "No searchable footage. Choose another interval or check indexing in Setup."}{" "}
                     <a href={`/registry?site=${siteId}#indexing`}>
                       Open background indexing
                     </a>
@@ -1292,24 +1360,37 @@ export function SearchPlan({
         <section id={fieldId + "-results"} className="plan-result live-results" aria-live="polite">
           <div className="result-title">
             <div>
-              <p className="eyebrow">ARCHIVE SEARCH</p>
+              <p className="eyebrow">Archive search</p>
               <h2>
-                {(searchResults?.status ?? phase).replaceAll("_", " ") ||
+                {resultIssue ? "Review unavailable" : (searchResults?.status ?? (phase==="completed" || phase==="partial" ? "Finding matches" : phase)).replaceAll("_", " ") ||
                   "queued"}
               </h2>
             </div>
-            <span className="status-pill">Archive search</span>
+            <span className="status-pill">{inputLabel(saved?.input_mode)}</span>
           </div>
+          {resultIssue && <div role="alert" className="plan-note">{resultIssue}{" "}
+            <button className="watch" onClick={()=>{setResultIssue("");refreshNow(n=>n+1);}}>Retry review</button>
+          </div>}
           <p>{reviewTitle}</p>
-          {reviewTitle && (
+          {saved?.input_mode && saved.input_mode !== "text" && <button type="button" className="watch" disabled={busy}
+            onClick={()=>{
+              if(!canReplaceReview())return;
+              attachment.remove();setPrompt(reviewTitle);restore(saved);requirePhoto(true);
+              document.getElementById(fieldId+"-prompt")?.focus();
+            }}>Search again with a photo</button>}
+          {searchResults?.saved_review && <p>Saved review. Showing the original order.</p>}
+          {searchResults?.status==="partial_results" && <p>Partial coverage. Only searchable intervals are included.</p>}
+          {searchResults && searchResults.status!=="processing" && <h3>{searchResults.results.length?"Possible matches":"No matches"}</h3>}
+          {reviewTitle && (!saved?.input_mode || saved.input_mode==="text") && (
             <button
               className="watch"
               onClick={() => {
+                attachment.remove();
                 setPrompt(reviewTitle);
                 restore(saved);
                 setContext("");
                 setResult(undefined);
-                document.getElementById("prompt")?.focus();
+                document.getElementById(fieldId+"-prompt")?.focus();
               }}
             >
               Use this prompt again
@@ -1321,11 +1402,12 @@ export function SearchPlan({
                 className="watch"
                 disabled={busy}
                 onClick={() => {
-                  setPrompt(reviewTitle);
+                  attachment.remove();
+                setPrompt(reviewTitle);
                   restore(saved);
                   setContext("");
                   setResult(undefined);
-                  document.getElementById("prompt")?.focus();
+                  document.getElementById(fieldId+"-prompt")?.focus();
                 }}
               >
                 Replan indexed search
@@ -1357,6 +1439,8 @@ export function SearchPlan({
               {issues.slice(0, 6).join(", ")}. Check the mapped source in Setup.
             </p>
           )}
+          <details hidden={!searchResults?.coverage?.some(c => c.missing_seconds > 0)}>
+            <summary>View gaps by camera</summary>
           {searchResults?.coverage
             ?.filter((c) => c.missing_seconds > 0)
             .map((c) => (
@@ -1365,6 +1449,7 @@ export function SearchPlan({
                 missing.
               </p>
             ))}
+          </details>
           {searchResults?.status === "processing" && (
             <p>
               {searchResults.progress?.complete ?? 0} of{" "}
@@ -1578,7 +1663,7 @@ export function SearchPlan({
                 <span>{stamp(match.observed_at, zone)}</span>
                 <details>
                 <summary>Match details</summary>
-                <span>Cosine similarity {match.similarity.toFixed(3)}</span>
+                <span>{searchResults.input_mode==="combined"?"Combined ranking score":"Cosine similarity"} {match.similarity.toFixed(4)}</span>
                 <span>
                   Detection confidence{" "}
                   {(match.evidence.confidence ?? 0).toFixed(2)}

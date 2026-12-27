@@ -1,6 +1,6 @@
 # PersonReId revised implementation plan
 
-**Current roadmap for projectV2 · 28 December 2026** — [R8h-local](V2_R8H_LOCAL.md) is accepted. Begin the [dedicated R9 plan](V2_R9_IMPLEMENTATION_PLAN.md) for EDIT-020 through EDIT-024 before starting M16.
+**Current roadmap for projectV2 · 28 December 2026** — [R8h-local](V2_R8H_LOCAL.md) and [R9a–R9c](V2_R9_IMPLEMENTATION_PLAN.md#r9c--deliver-the-search-and-history-workflow) passed local acceptance. Continue with R9d before starting M16.
 
 Keep R0 through R7 as the implementation baseline. R8 and R9 refine the operator workflow before installation and recovery. M17 remains the final fine-tuning and evaluation milestone. The original M0 through M15 records describe the earlier implementation.
 
@@ -430,7 +430,7 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next implementation session.** Start [R9a](V2_R9_IMPLEMENTATION_PLAN.md#r9a--define-temporary-image-input) with temporary photo handling and support for text, image and combined requests in the V2 planner. Reserve the full Sequence 2 archive for the full-site checks.
+**Next implementation session.** Start [R9d](V2_R9_IMPLEMENTATION_PLAN.md#r9d--simplify-setup) by simplifying folder connection and indexing status in Setup. Reserve the full Sequence 2 archive for the full-site checks.
 
 ### R7b local playback evidence
 

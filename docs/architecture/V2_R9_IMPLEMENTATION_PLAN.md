@@ -1,6 +1,6 @@
 # R9 implementation plan — First-time use and image search
 
-**Planned · 28 December 2026 · projectV2**
+**In progress · 28 December 2026 · projectV2**
 [Requirements for EDIT-020 through EDIT-024](../guides/EDIT.md#first-time-use-and-image-search) · [Project roadmap](V2_REVISED_IMPLEMENTATION_PLAN.md)
 
 An operator should be able to connect a recording folder, see which footage is searchable, find someone from a photo or description, review the actual clips and reopen a saved investigation. The first screen of each task should answer what is happening and what to do next.
@@ -11,7 +11,7 @@ An operator should be able to connect a recording folder, see which footage is s
 
 ## Delivery order
 
-Work in table order for a single developer. Dependencies identify which changes must work together. All stages are pending.
+Work in table order for a single developer. Dependencies identify which changes must work together. R9a through R9c passed local acceptance. R9d is next.
 
 | Stage | Deliverable | Requirements | Depends on |
 |---|---|---|---|
@@ -38,6 +38,18 @@ Keep the original in browser memory. Process detection and the selected crop loc
 - Reject a reference from another site or session. Simulate expiry, cancellation, worker timeout and restart. Reattach without losing dates or text.
 - Rehearse additive migrations and rollback on a database copy. Compare pre-existing plan, request, map and journey IDs and replay a historical text search.
 
+### R9a local acceptance · 28 December 2026
+
+**Passed for planning.** The [browser client](../../web/search-photo.ts) sends the file to the [local API](../../app/api/search_photos.py) for detection and selection. Under `/v2/sites/{site}/search-photo`, POST to `/detect` for oriented boxes, PUT to the base path with `X-Photo-Crop` set to `full` or left,top,right,bottom, and POST to `/clear` for removal. Use a fresh random `X-Photo-Session` and include the returned `X-Photo-Reference` on subsequent planning, review, replacement and removal requests. Only a non-secret revision and input mode accompany normal plan data in the database.
+
+The single API process retains up to 32 selections within 64 MiB of RGB pixels. Two uploads can be active at once. References expire after 15 minutes idle or one hour total. The upgraded archive text worker handles detection. Authenticated ownership remains part of M16. R9a blocked image submission until R9b added ranking. The operator-facing picker belongs to R9c.
+
+- [Photo tests](../../tests/unit/test_search_photos.py) covered validation, scope, expiry and worker cleanup. The full unit run passed 147 tests with three optional dependency or weight skips. The production web build passed.
+- A Sequence 1 camera 0 frame returned ten candidate boxes. Selecting one without dates requested a time window. Dates alone with that selection produced an image plan. Adding a red jacket produced a combined plan. Scope editing preserved image mode. Edge exercised the client directly through detection, selection, replacement, planning and removal.
+- Restarting the isolated API invalidated the previous reference (410). Reattaching and resending the same dates and text preserved the interpreted window and attributes.
+- The eight-camera preview passed the archive workspace browser checks at 1440 and 390 pixels. Its updated worker detected ten candidates on the same frame without submitting a search.
+- No migration was needed at revision `0027_archive_map_review`. On a database copy after four test plans, rolling back the API and upgrading again preserved sorted ID checksums for 45 plans, 26 requests, three map revisions, 15 journeys and 24 feature jobs. A historical text search returned 20 results on both versions.
+
 ## R9b — Retrieve from the existing index
 
 Extend [archive retrieval](../../app/api/archive_search.py) and the local [worker](../../scripts/processing/archive_worker.py). Use the base appearance encoder and the exact preprocessing fingerprint used for indexed tracks. Validate vector dimension, normalization and model compatibility. Query encoding is the only new image inference needed at search time after person selection.
@@ -58,6 +70,22 @@ Apply site, recording revision, time, selected cameras, indexed attempts and fea
 - Exercise no coverage, partial coverage, zero candidates, model mismatch, unavailable worker, stale map and changed index. Never silently broaden scope or fall back to a different search mode.
 - Compare text results with the baseline on unchanged data. Inspect work records for **zero new video jobs** from planning, search, refinement, replay and journey review. Distinguish unrelated scheduled work by ID.
 
+### R9b local acceptance · 28 December 2026
+
+**Passed for indexed retrieval.** The operator-facing **Share image** control and persistent review snapshots are still R9c work. There is no schema migration. Use an updated archive worker. The existing `all` and `text` roles can encode search inputs. An `ARCHIVE_ROLE=appearance` worker supports detection and image encoding without loading the text encoder or claiming ingestion jobs.
+
+1. Carry the R9a session and reference headers through plan, edits, submission and GET `/v2/sites/{site}/search-requests/{request}/results`. A selected crop travels losslessly in memory to the worker. The query uses the indexed appearance encoder and descriptor pipeline. Model ID, preprocessing, dimension and unit norm must match.
+2. Image-only plans pin tracking and appearance attempts. Combined plans also require the text index. Gaps remain visible. To drop an input, explicitly change the selection and review a new plan. Worker failure, expired images and changed evidence do not trigger fallback or video processing.
+3. [Ranking](../../app/search/archive_ranking.py) uses appearance cosine for images and equal-weight reciprocal rank fusion for combined requests. Each independent list contains at most 768 unique tracks. Sum one contribution per list using 1 / (60 + rank). The combined score is for ordering only. The response includes per-track ranks. Chronological searches scope each shortlist by time, compute relevance within it and present results in requested time order.
+4. Lock a returned archive sighting to start a journey. The query photo has no camera, timestamp or path. Before R9c, repeating retrieval needs the live selection.
+
+**Verification on an isolated database copy**
+
+- [Ranking tests](../../tests/unit/test_archive_ranking.py) compared a deterministic 1,000-track fixture against exhaustive top 100. Depths 100, 256, 512 and 640 matched 86, 59, 59 and 80 positions respectively. Both 700 and 768 matched all 100. We chose 768 for headroom. This bounded method can differ from exhaustive ranking on other archives.
+- A real Sequence 1 camera 0 frame produced ten boxes. With a selected crop and a 12-second window starting at 12:46:04 Asia/Kolkata on 25 December 2026, both modes returned 20 unique tracks on partial coverage. Adding a red jacket description retained 17 of the 20. Both opened evidence and a journey from the top archive result. A warm run took 0.70 seconds for image and 1.22 seconds for combined results, excluding selection and planning. These are individual checks. R9h measures latency distributions and M17 evaluates accuracy.
+- An appearance-only worker returned 20 tracks and repeated the same order with the text worker stopped. A single-camera scope excluded other cameras. An empty observation window returned zero candidates. No coverage blocked submission. Simulated stale map, attempt and model plans returned 409. Unit checks covered worker failure, invalid vectors, changed preprocessing, duplicated crops and stable ties.
+- The historical text top 20 retained identical ordered track IDs, media IDs and scores. All 24 feature job IDs were unchanged across planning, refinement, submission, replay and journey checks. No new video work was created. The unit suite passed 166 tests with three optional dependency or weight skips.
+
 ## R9c — Deliver the search and History workflow
 
 Build one [Search form](../../web/search-plan.tsx) with **Share image**, **Set date and time**, **Set location** and **Plan this search**. Support choose, paste and drop, thumbnail, replace, remove and manual crop. For multiple people ask which person to use. Offer manual selection if detection fails. Explain local use and expiry beside the photo.
@@ -71,6 +99,19 @@ Persist a bounded snapshot of submitted result IDs, ordering, scope, versions an
 1. Run the six input cases in EDIT-020, including a group photo, an overnight range and a date-only picker with an image. Confirm existing coverage queries still work.
 2. Leave for Storage during planning, return, replace the image and submit once. Verify one request, correct crop and no lost edits. Repeat on mobile and by keyboard.
 3. Play a match, lock it, review, export and reopen through History after expiry and restart. Test missing media and an expired review. Confirm no second inference on replay and no query photo in exports.
+
+### R9c local acceptance · 28 December 2026
+
+**Passed locally.** Open Search, use **Share image**, paste or drop a photo, and choose one person. A single detection is selected automatically. Use **Crop** to draw a box or adjust its edges with the keyboard. Leave the description blank for appearance search or add supported clothing and colour details. Choose a full day or explicit start and end dates in the site time zone. Check the proposed scope before confirming.
+
+History shows the input type. Migration [0028](../../alembic/versions/0028_search_replay.py) adds two nullable request fields. The first successful indexed result retrieval saves up to 100 ordered track, observation and media references with scores and optional ranks. The linked plan supplies scope, versions and map revision. Saved journeys remain linked to the request. Query photos, credentials and vectors are excluded. Older text reviews without saved references still require a worker on first opening.
+
+The site crop retention period at save time sets the review deadline, defaulting to 30 days. Replay checks the deadline, reviewed index attempts, current recording, site, camera, time and evidence files. Missing or expired evidence blocks replay. Cleanup can remove expired references while retaining the expiry timestamp. A new photo search after expiry requires reattachment.
+
+- The [Edge walkthrough](../../scripts/processing/r9c_browser.py) passed at 1440 and 390 pixels on an isolated copy with a real Sequence 1 group frame. It delays a planning response across a Storage visit, replaces the photo, adjusts the crop by keyboard and checks one submission with an empty prompt and full day. Both runs returned 20 possible matches, played a clip, locked a result, saved a reviewed journey, downloaded PNG and reopened History in order.
+- Additional checks covered all six EDIT-020 cases, an ambiguous location, conflicting dates, coverage questions, a damaged photo, paste, drop, manual fallback and an overnight combined search. The same 24 feature job IDs remained throughout.
+- After restarting the API with the worker stopped, History restored the ordered results and saved journey and produced a PDF. Simulated missing evidence and expiry returned 410. The [reference tests](../../tests/unit/test_search_replay.py) also check missing files and mismatched IDs.
+- The production build passed. The unit suite passed 168 tests with three optional dependency or weight skips. Full-site performance and accuracy checks remain scheduled separately.
 
 ## R9d — Simplify Setup
 

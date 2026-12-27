@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Registry } from "./registry";
 import { CameraWall, type Place } from "./camera-wall";
+import { inputLabel } from "./photo-picker";
 import { SearchPlan } from "./search-plan";
 import { StoragePanel } from "./storage-panel";
 import { TopologyMap } from "./topology-map";
@@ -685,7 +686,9 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
 
 type Job = {
   id: string;
-  prompt: string;
+  prompt: string | null;
+  input_mode?: string;
+  review_expired?: boolean;
   start: string;
   end: string;
   state: string;
@@ -714,7 +717,8 @@ function Past({ site }: { site: Site }) {
             {jobs.map((j) => (
               <article className="panel" key={j.id}>
                 <div className="line">
-                  <strong>{j.prompt}</strong>
+                  <span className="status-pill">{inputLabel(j.input_mode)}</span>
+                  <strong>{j.prompt || "Search by photo"}</strong>
                   <a
                     className="watch"
                     href={"/investigate?site=" + site.id + "&request=" + j.id}
@@ -729,7 +733,7 @@ function Past({ site }: { site: Site }) {
                   Submitted {when(j.created_at)} ·{" "}
                   {["cancelled", "paused"].includes(j.state)
                     ? j.state
-                    : j.evicted
+                    : j.review_expired || j.evicted
                       ? "Expired"
                       : j.failed
                         ? "Issues"

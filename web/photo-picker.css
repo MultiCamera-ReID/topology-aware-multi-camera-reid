@@ -1,0 +1,150 @@
+.prompt-form,
+.photo-picker {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.prompt-form input[hidden] {
+  display: none;
+}
+.photo-picker {
+  margin: 0;
+  border: 1px solid #cce0dc;
+  background: #f6fbfa;
+  padding: 14px;
+  border-radius: 12px;
+  display: grid;
+  gap: 12px;
+}
+.photo-tools,
+.photo-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.photo-tools button,
+.filter-actions .filter-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.photo-tools button:not(.plan-button) {
+  background: white;
+  color: #155850;
+  border: 1px solid #a6c7c3;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font: inherit;
+  cursor: pointer;
+}
+.photo-tools strong {
+  margin-right: auto;
+}
+.person-frame {
+  position: relative;
+  justify-self: center;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #142f31;
+}
+.person-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 52vh;
+  width: auto;
+  height: auto;
+}
+.person-frame.cropping {
+  touch-action: none;
+  cursor: crosshair;
+}
+.person-frame .person-outline {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  min-width: 0;
+  display: block;
+  background: transparent;
+  border: 2px solid #78ffcf;
+  box-shadow: 0 0 0 1px #102e31;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.person-frame .person-outline span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: #76f9cd;
+  color: #072b2a;
+  font: 700 13px/20px sans-serif;
+  width: 20px;
+  border-radius: 0 0 4px 0;
+}
+.person-frame button.person-outline:is(:focus-visible, :hover) {
+  background: #88ffcc44;
+  outline: 3px solid white;
+  outline-offset: -4px;
+  z-index: 2;
+}
+.person-frame.cropping .person-outline {
+  box-shadow: 0 0 0 100vmax #001b23a8;
+  pointer-events: none;
+}
+.photo-edges {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.photo-edges label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.photo-edges input {
+  width: 100%;
+  min-width: 0;
+  accent-color: #116e66;
+}
+.person-thumbnail {
+  width: 66px;
+  height: 88px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #d9eeea;
+}
+.photo-summary {
+  margin: 14px 0;
+  padding: 12px;
+  background: #f4f9f8;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.photo-summary p {
+  flex: 1;
+  min-width: 120px;
+  margin: 0;
+}
+.prompt-form small,
+.photo-picker small {
+  color: #496260;
+  line-height: 1.5;
+}
+@media (max-width: 600px) {
+  .filter-actions .plan-button {
+    width: 100%;
+    justify-content: center;
+  }
+  .photo-picker {
+    padding: 10px;
+  }
+  .photo-tools button {
+    flex: 1;
+  }
+  .photo-tools strong {
+    flex: 1 1 50%;
+  }
+}
