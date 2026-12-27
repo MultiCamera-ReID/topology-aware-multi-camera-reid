@@ -11,6 +11,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 
+from app.storage.map_search import pinned_map
+
 from app.api.on_demand import PlanRequest, _inspect, _scope, inspect_index_snapshot
 from app.api.registry import require_site
 from app.api.runs import SessionDep
@@ -205,16 +207,8 @@ def _evaluate(db, site, media, anchor_scope, scope, revision):
             422,
             "This sighting is outside the indexed scope or lacks an appearance vector.",
         )
-    topology = (
-        db.execute(
-            text("""SELECT edges,layout FROM archive_topology_revisions
-                WHERE site_id=:site AND revision=:revision"""),
-            {"site": site, "revision": revision},
-        )
-        .mappings()
-        .one_or_none()
-    )
-    edges = topology["edges"] if topology else []
+    topology = pinned_map(db, site, revision)
+    edges = topology["edges"] if topology else None
     first = rows[0]
     reference = {
         "track_id": first["reference_id"],

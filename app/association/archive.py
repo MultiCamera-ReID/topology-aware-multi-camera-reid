@@ -62,11 +62,13 @@ def _graph(camera_ids, edges, when=None, permanent_only=False):
 
 def rank_reference(reference, candidates, edges):
     """Apply the same soft topology scoring to a single reference shortlist."""
-    cameras = [reference["camera_id"], *(item["camera_id"] for item in candidates)]
-    graph, camera_index = _graph(cameras, edges, permanent_only=True)
-    has_timed_edges = any(
-        edge.get("effective_from") or edge.get("effective_to") for edge in edges
-    )
+    graph = None
+    if edges is not None:
+        cameras = [reference["camera_id"], *(item["camera_id"] for item in candidates)]
+        graph, camera_index = _graph(cameras, edges, permanent_only=True)
+        has_timed_edges = any(
+            edge.get("effective_from") or edge.get("effective_to") for edge in edges
+        )
 
     def view(row):
         return View(
@@ -75,16 +77,20 @@ def rank_reference(reference, candidates, edges):
             row["track_end"].timestamp(),
         )
 
-    anchor = view(reference)
+    anchor = view(reference) if graph is not None else None
     ranked = []
     for candidate in candidates:
-        other = view(candidate)
         cosine = float(candidate["similarity"])
         if not isfinite(cosine):
             continue
         base = (min(1.0, max(-1.0, cosine)) + 1) / 2
-        detail = {"score": base, "reason": "same_camera", "time": None}
-        if anchor.camera != other.camera:
+        detail = {
+            "score": base,
+            "reason": "appearance_only" if anchor is None else "same_camera",
+            "time": None,
+        }
+        if anchor is not None and reference["camera_id"] != candidate["camera_id"]:
+            other = view(candidate)
             first = min((anchor, other), key=lambda v: (v.start + v.end, v.camera))
             when = datetime.fromtimestamp(first.end, tz=reference["observed_at"].tzinfo)
             pair_graph = (
@@ -129,14 +135,15 @@ def associate_results(rows, camera_ids, topology_edges, topology_revision, reque
             "topology_links": 0,
             "changed_pairs": 0,
         }
-    permanent_graph, camera_index = _graph(
-        camera_ids, topology_edges, permanent_only=True
-    )
+    permanent_graph = None
+    if topology_revision:
+        permanent_graph, camera_index = _graph(camera_ids, topology_edges, permanent_only=True)
+    else:
+        camera_index = {camera: i for i, camera in enumerate(sorted(set(camera_ids)))}
     has_effective_periods = any(
         edge.get("effective_from") or edge.get("effective_to")
         for edge in topology_edges
     )
-    appearance_graph, _ = _graph(camera_ids, [])
     tracks = []
     for row in rows:
         vector = row.get("appearance_vector")
@@ -186,6 +193,8 @@ def associate_results(rows, camera_ids, topology_edges, topology_revision, reque
             cosine = float(np.clip(av @ bv, -1, 1))
             base = (cosine + 1) / 2
             baseline[i, j] = baseline[j, i] = base
+            if permanent_graph is None:
+                continue
             first, second = (i, j)
             if tracks[first].view.start > tracks[second].view.start:
                 first, second = second, first
@@ -236,11 +245,15 @@ def associate_results(rows, camera_ids, topology_edges, topology_revision, reque
                 }
             )
 
-    appearance_groups, _ = resolve(appearance_graph, tracks, baseline)
-    topology_groups, _ = resolve(permanent_graph, tracks, topology)
+    appearance_groups, _ = resolve(None, tracks, baseline)
+    topology_groups = (
+        resolve(permanent_graph, tracks, topology)[0]
+        if permanent_graph is not None else {}
+    )
     for row in rows:
         row["appearance_group"] = appearance_groups[str(row["track_id"])]
-        row["topology_group"] = topology_groups[str(row["track_id"])]
+        if topology_groups:
+            row["topology_group"] = topology_groups[str(row["track_id"])]
         row.pop("appearance_vector", None)
         row.pop("track_start", None)
         row.pop("track_end", None)

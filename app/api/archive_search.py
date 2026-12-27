@@ -18,6 +18,7 @@ from app.association.archive import associate_results
 from app.core.archive_media import media_path
 from app.reid.registry import archive_identity
 from app.reid.semantic import MODEL
+from app.storage.map_search import pinned_map, require_available, search_preference
 
 router = APIRouter(prefix="/v2/sites/{site}", tags=["Archive search"])
 
@@ -34,7 +35,7 @@ def submit_search(
     params = {"site": site, "plan": plan, "key": idempotency_key}
     row = (
         db.execute(
-            text("""SELECT scope,expires_at FROM archive_processing_plans
+            text("""SELECT scope,expires_at,topology_revision,interpretation FROM archive_processing_plans
         WHERE site_id=:site AND id=:plan AND original_prompt IS NOT NULL
         FOR UPDATE"""),
             params,
@@ -59,6 +60,15 @@ def submit_search(
 
     # Serialize the short snapshot attachment with this site's cleanup.
     require_site(db, site, lock=True)
+    preference = search_preference(db, site)
+    require_available(preference)
+    revision = (preference["revision"] or 0) if preference else 0
+    version = preference["version"] if preference else 0
+    if (
+        row["topology_revision"] != revision
+        or (row["interpretation"] or {}).get("map_search_version") != version
+    ):
+        raise HTTPException(409, "The search map setting changed. Plan the search again and review the new scope.")
     ids = [UUID(key) for key in snapshot]
     db.execute(
         text("""SELECT id FROM archive_feature_work
@@ -178,15 +188,7 @@ async def search_results(site: UUID, request: UUID, db: SessionDep):
         limit,
         archive_identity(plan["scope"]["features"].get("appearance", "")),
     )
-    topology_row = (
-        db.execute(
-            text("""SELECT edges FROM archive_topology_revisions
-        WHERE site_id=:site AND revision=:revision"""),
-            {"site": site, "revision": plan["topology_revision"] or 0},
-        )
-        .mappings()
-        .one_or_none()
-    )
+    topology_row = pinned_map(db, site, plan["topology_revision"])
     topology_edges = topology_row["edges"] if topology_row else []
     camera_ids = (
         db.execute(

@@ -19,6 +19,7 @@ from sqlalchemy import text
 
 from app.api.registry import require_site
 from app.api.runs import SessionDep
+from app.storage.map_search import pinned_map, search_preference
 
 router = APIRouter(prefix="/v2/sites/{site}/topology", tags=["Site topology"])
 Label = Annotated[
@@ -84,6 +85,48 @@ class SaveDraft(BaseModel):
     base_revision: int = Field(ge=0)
     edges: list[Edge] = Field(max_length=5000)
     layout: dict[UUID, Position] = Field(max_length=2000)
+
+
+class SetSearchMap(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int | None = Field(gt=0)
+    expected_version: int = Field(ge=0)
+
+
+def public_search_preference(preference):
+    return {
+        "revision": preference["revision"] if preference else None,
+        "version": preference["version"] if preference else 0,
+        "available": not preference or preference["revision"] is None
+        or preference["edges"] is not None,
+    }
+
+
+@router.get("/search")
+def get_search_map(site: UUID, db: SessionDep):
+    require_site(db, site)
+    return public_search_preference(search_preference(db, site))
+
+
+@router.put("/search")
+def set_search_map(site: UUID, body: SetSearchMap, db: SessionDep):
+    require_site(db, site, lock=True)
+    preference = public_search_preference(search_preference(db, site))
+    if preference["version"] != body.expected_version:
+        raise HTTPException(409, "The search map setting changed. Reload the setting and try again.")
+    if body.revision == preference["revision"]:
+        return preference
+    pinned_map(db, site, body.revision)
+    db.execute(
+        text("""INSERT INTO archive_map_search(site_id,revision,version)
+                VALUES (:site,:revision,1)
+                ON CONFLICT (site_id) DO UPDATE
+                SET revision=EXCLUDED.revision,version=archive_map_search.version+1"""),
+        {"site": site, "revision": body.revision},
+    )
+    updated = public_search_preference(search_preference(db, site))
+    db.commit()
+    return updated
 
 
 def draft_row(db, site):

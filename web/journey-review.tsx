@@ -65,6 +65,7 @@ type JourneyResult = {
 };
 type Verdict = "accepted" | "rejected";
 const reasons: Record<string, string> = {
+  appearance_only: "Appearance similarity",
   same_camera: "Another track on the same camera",
   unknown_route: "No configured transition",
   unknown_travel_time: "Connected cameras with unknown travel time",
@@ -472,12 +473,12 @@ export function JourneyReview({
             <h4>Reviewed scope</h4>
             <p>
               {stamp(result.scope.starts_at)} to {stamp(result.scope.ends_at)} ?
-              Map revision {result.topology_revision}
+              {result.topology_revision ? `Map revision ${result.topology_revision}` : "Map off"}
             </p>
             {coverage(result.coverage)}
             <p>
               Compared {result.compatible_track_count} eligible tracks. Ranked{" "}
-              {result.reranked_count} by appearance and camera relationships.
+              {result.reranked_count} by {result.topology_revision ? "appearance and camera relationships." : "appearance."}
               Review each candidate against the footage.
             </p>
           </div>

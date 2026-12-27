@@ -225,7 +225,7 @@ def _edge_overlaps(edge, time_range):
     return True
 
 
-def _locations(prompt, locations, cameras, topology_edges, time_range, area=None):
+def _locations(prompt, locations, cameras, topology_edges, time_range, area=None, *, map_enabled=True):
     lower = prompt.lower()
     found = []
     for location in sorted(locations, key=lambda row: len(row["name"]), reverse=True):
@@ -296,7 +296,12 @@ def _locations(prompt, locations, cameras, topology_edges, time_range, area=None
                 "excluded": excluded,
             }
         )
-        if near and local_cameras and not excluded:
+        if near and local_cameras and not excluded and not map_enabled:
+            warnings.append(
+                "The camera map is off for search. The proposed scope uses the named location only. "
+                "Select more locations or cameras to widen it."
+            )
+        if near and local_cameras and not excluded and map_enabled:
             neighbor_ids = set()
             for edge in topology_edges:
                 left = edge.get("source_camera_id")
@@ -412,6 +417,7 @@ def interpret(
     area=None,
     overrides=(),
     inherited=None,
+    map_enabled=True,
 ):
     """Parse explicit supported fields; clarify instead of guessing."""
     current = now or datetime.now(UTC)
@@ -509,7 +515,8 @@ def interpret(
         )
     locations_found, camera_ids, excluded_ids, place_clarifications, place_warnings = (
         _locations(
-            normalized, locations, cameras, topology_edges, time_range or inherited
+            normalized, locations, cameras, topology_edges, time_range or inherited,
+            map_enabled=map_enabled,
         )
     )
     if area:
@@ -537,6 +544,7 @@ def interpret(
             topology_edges,
             time_range or inherited,
             area,
+            map_enabled=map_enabled,
         )
         if area["ids"] and not camera_ids:
             place_clarifications.append("No cameras here. Choose another location.")
@@ -618,11 +626,13 @@ def interpret(
         "camera_scope": {
             "included_camera_ids": camera_ids,
             "excluded_camera_ids": excluded_ids,
-            "basis": "location_and_topology" if locations_found else "all_site_cameras",
+            "basis": (
+                "location_and_topology" if map_enabled else "location"
+            ) if locations_found else "all_site_cameras",
         },
         "sort": sort,
         "limit": quantity,
-        "topology_aware": bool(locations_found),
+        "topology_aware": bool(map_enabled and locations_found),
         "statistic": (
             "observed_person_tracklet_leader"
             if tracklet_stat and re.search(r"\b(most|fewest)\b", lower)

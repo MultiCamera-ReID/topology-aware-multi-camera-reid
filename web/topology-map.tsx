@@ -34,6 +34,7 @@ type Content = { layout: Record<string, Point>; edges: Edge[] };
 type Revision = Content & { revision: number };
 type SavedDraft = Content & { version: number; base_revision: number };
 type RecoveryDraft = { base: number; content: Content; version?: number };
+type SearchMap = { revision: number | null; version: number; available: boolean };
 type HistoryEntry = {
   revision: number;
   created_at: string;
@@ -299,6 +300,8 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   const [savedDraft, setSavedDraft] = useState<SavedDraft | null>(null);
   const [draftVersion, setDraftVersion] = useState(0);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [searchMap, setSearchMap] = useState<SearchMap>();
+  const [searchRevision, setSearchRevision] = useState<number>();
   const [undo, setUndo] = useState<Content[]>([]);
   const [redo, setRedo] = useState<Content[]>([]);
   const [selectedCamera, selectCamera] = useState("");
@@ -399,14 +402,16 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
       request<Revision>(url),
       request<HistoryEntry[]>(url + "/history"),
       request<SavedDraft | null>(url + "/draft"),
+      request<SearchMap>(url + "/search"),
     ])
-      .then(([info, revision, revisions, saved]) => {
+      .then(([info, revision, revisions, saved, preference]) => {
         if (abort.cancelled) return;
         loaded.current = true;
         setRegistry(info);
         setPublished(revision);
         setHistory(revisions);
         setSavedDraft(saved);
+        setSearchMap(preference);
         let recovery: RecoveryDraft | null = null;
         try {
           recovery = JSON.parse(
@@ -454,12 +459,14 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
       request<Revision>(url),
       request<HistoryEntry[]>(url + "/history"),
       request<Registry>("/v2/sites/" + site),
+      request<SearchMap>(url + "/search"),
     ])
-      .then(([revision, revisions, info]) => {
+      .then(([revision, revisions, info, preference]) => {
         if (!live) return;
         setRegistry(info);
         setPublished(previous => previous && previous.revision > revision.revision ? previous : revision);
         setHistory(previous => previous.length > revisions.length ? previous : revisions);
+        setSearchMap(previous => previous && previous.version > preference.version ? previous : preference);
       })
       .catch(reason => { if (live) setError(String(reason)); });
     return () => { live = false; };
@@ -483,6 +490,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   const placeName = (id: string | null) =>
     registry.locations.find((place) => place.id === id)?.name ?? "Unassigned";
   const stale = base !== currentRevision.revision;
+  const targetRevision = searchRevision ?? currentRevision.revision;
   const matchesSaved = Boolean(
     savedDraft && savedDraft.base_revision === base &&
     contentKey(savedDraft) === contentKey(draft),
@@ -635,6 +643,22 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
     setMessage("Map draft saved.");
   }
 
+  async function applySearchMap(revision: number | null) {
+    if (!searchMap) return;
+    try {
+      const saved = await request<SearchMap>(
+        url + "/search",
+        { revision, expected_version: searchMap.version },
+        "PUT",
+      );
+      setSearchMap(saved);
+      setMessage(revision ? `Search will use map revision ${revision}.` : "Map use is off for new searches.");
+    } catch (reason) {
+      setSearchMap(await request<SearchMap>(url + "/search").catch(() => searchMap));
+      throw reason;
+    }
+  }
+
   async function loadSavedDraft() {
     const saved = await request<SavedDraft | null>(url + "/draft");
     if (!saved) {
@@ -754,6 +778,53 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
           This draft is based on revision {base}. Load the current revision
           before publishing.
         </p>
+      )}
+      {searchMap && (
+        <section className="site-map-review" aria-label="Camera map for search">
+          <h2>Camera map for search</h2>
+          <p>
+            {!searchMap.available
+              ? `Revision ${searchMap.revision} is unavailable. Select another published revision or turn map use off.`
+              : searchMap.revision
+                ? `New searches use published revision ${searchMap.revision}.`
+                : "Map use is off for new searches."}
+          </p>
+          {searchMap.version === 0 && currentRevision.revision > 0 && (
+            <p>Earlier versions of PersonReId used the latest published map automatically. Choose a revision here to use it for new searches.</p>
+          )}
+          {currentRevision.revision > 0 && (
+            <div className="site-map-actions">
+              <label>
+                Published revision{" "}
+                <select
+                  value={targetRevision}
+                  disabled={busy}
+                  onChange={(event) => setSearchRevision(Number(event.target.value))}
+                >
+                  {[...new Set([currentRevision.revision, ...history.map((item) => item.revision)])].map(revision => (
+                    <option value={revision} key={revision}>
+                      Revision {revision}
+                      {revision === currentRevision.revision ? " · latest" : ""}
+                      {revision === searchMap.revision ? " · in use" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                disabled={busy || targetRevision === searchMap.revision}
+                onClick={() => void perform(() => applySearchMap(targetRevision))}
+              >
+                Use this map for search
+              </button>
+            </div>
+          )}
+          {!currentRevision.revision && <p>Publish a map to make it available for search.</p>}
+          {searchMap.revision !== null && (
+            <button disabled={busy} onClick={() => void perform(() => applySearchMap(null))}>
+              Turn off map for search
+            </button>
+          )}
+        </section>
       )}
       <MapGeneration
         site={site}

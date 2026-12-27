@@ -263,6 +263,7 @@ export function SearchPlan({
   const [overrides, resolve] = useState<string[]>([]);
   const [dirty, markDirty] = useState(false);
   const [expired, expire] = useState(false);
+  const [mapChanged, setMapChanged] = useState(false);
   const [saved, saveScope] = useState<Interpretation>();
   const [pending, setPending] = useState("");
   const [context, setContext] = useState("");
@@ -367,6 +368,7 @@ export function SearchPlan({
   }
   function accept(value: Result) {
     setResult(value);
+    setMapChanged(false);
     markDirty(false);
     openPanel("");
     setSelected(value.interpretation.camera_scope?.included_camera_ids ?? []);
@@ -602,6 +604,7 @@ export function SearchPlan({
       !result?.processing?.can_submit ||
       dirty ||
       expired ||
+      mapChanged ||
       scopeChanged
     )
       return;
@@ -617,6 +620,10 @@ export function SearchPlan({
         },
       );
       const data = await response.json().catch(() => ({}));
+      if (response.status === 409 && typeof data.detail === "string" &&
+          data.detail.startsWith("The search map setting changed.")) {
+        setMapChanged(true);
+      }
       if (!response.ok)
         throw new Error(
           typeof data.detail === "string"
@@ -885,7 +892,8 @@ export function SearchPlan({
               </>
             )}
             {expired && <span>Review expired. Update before starting.</span>}
-            {(dirty || expired || result.status === "clarification") && (
+            {mapChanged && <span>Review the proposal under the current search map setting.</span>}
+            {(dirty || expired || mapChanged || result.status === "clarification") && (
               <button
                 form={fieldId + "-builder"}
                 className="plan-button"
@@ -1015,9 +1023,9 @@ export function SearchPlan({
                 <article>
                   <span>Topology</span>
                   <strong>
-                    {result.interpretation.topology_aware
-                      ? `Applied · revision ${result.interpretation.topology_revision}`
-                      : "No location constraint"}
+                    {result.interpretation.topology_revision
+                      ? `Map revision ${result.interpretation.topology_revision}`
+                      : "Map off"}
                   </strong>
                 </article>
                 <article>
@@ -1168,6 +1176,7 @@ export function SearchPlan({
                     !result.processing.can_submit ||
                     dirty ||
                     expired ||
+                    mapChanged ||
                     scopeChanged ||
                     Boolean(requestId)
                   }
@@ -1361,7 +1370,10 @@ export function SearchPlan({
                 </details>
               ) : null;
             })}
-          {searchResults?.association && (
+          {searchResults?.association && !searchResults.association.topology_revision && (
+            <p className="plan-note">Map use was off for this search. Groups are based on appearance.</p>
+          )}
+          {!!searchResults?.association?.topology_revision && (
             <details>
               <summary>Compare topology and appearance</summary>
               <div className="association-summary">
@@ -1502,9 +1514,8 @@ export function SearchPlan({
                 </span>
                 <span>
                   Appearance group{" "}
-                  {match.appearance_group?.slice(-6) ?? "unavailable"} ·
-                  Topology group{" "}
-                  {match.topology_group?.slice(-6) ?? "unavailable"}
+                  {match.appearance_group?.slice(-6) ?? "unavailable"}
+                  {match.topology_group && ` · Topology group ${match.topology_group.slice(-6)}`}
                 </span>
               </div>
             </article>

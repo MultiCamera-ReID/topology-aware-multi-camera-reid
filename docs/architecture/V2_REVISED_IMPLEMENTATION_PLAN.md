@@ -204,7 +204,7 @@ Request synchronized Sequence 2 MP4s and their conversion manifest at R7, or ret
 
 ## R8 Operator experience and archive controls
 
-The [operator review](../guides/EDIT.md#operator-experience-after-r7e) defines the requested behaviour. R8a through R8d are closed for the local preview. R8e is in progress.
+The [operator review](../guides/EDIT.md#operator-experience-after-r7e) defines the requested behaviour. R8a through R8e are closed for the local preview.
 
 ### Sequence and dependencies
 
@@ -312,9 +312,13 @@ After restarting the isolated worker and lifting the site pause, the selected ca
 
 Two browser sessions on the isolated SCOUT site verified draft reload, retry after a failed save, rejection of a stale write, and recovery by loading the saved draft. Publishing created a new revision and left the earlier revision intact.
 
-**Next increment.** Store a site-level **Use this map for search** choice and pinned version separately. Default new sites to off. Show existing sites their previous behaviour and require explicit opt-in before applying a map to new searches. Keep historical runs reproducible.
+**Search activation.** Migration 0026 stores an independent site preference for a published revision. The default is off, including for existing sites. Camera Map explains the former behaviour and lets the operator choose a revision. Publishing keeps the selected revision pinned. Plans record both the revision and preference version. Submission rejects stale plans, and existing requests and journeys resolve the revision recorded when the search was planned.
 
-Propagate the effective choice through search planning, execution, grouping, reranking and journey comparison. Record it with each request. Revalidate a changed plan before submission. With the map off, allow explicit filters and observed sightings without graph inference.
+With the map off, exact filters and camera selection still work. A nearby request proposes the named location and explains how to widen the scope. Appearance grouping and journey matching skip graph construction and scoring. With the map on, it can expand nearby scope, affect cross-camera association and rerank journey candidates. Text hits retain their appearance relevance score.
+
+**Local checks.** On the indexed SCOUT fixture, the same nearby prompt proposed one camera when off and two with the connected revision enabled. An exact filter remained one camera. Publishing another revision kept the active choice. Switching off before submission required a new proposal, and replaying an already submitted request kept its prior search. An isolated unavailable-revision fixture blocked planning and recovered when the map was switched off. Real search grouping and journey matching used their recorded revision after the site setting changed. Unit tests exercised a known route that changes journey ranking and verified that graph construction and scoring are skipped when the map is off.
+
+Browser checks verified activation, switching revisions, stale setting conflicts and persistence across reload. Search blocked a stale proposal and offered the location picker for reviewing its scope.
 
 **Acceptance tests**
 
@@ -407,7 +411,7 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next implementation session.** Wire the R8e search opt-in and pinned map revision through planning, results and journeys. Existing local footage is sufficient.
+**Next implementation session.** Start R8f with the map suggestions workflow and clearer version history. Existing local footage is sufficient.
 
 ### R7b local playback evidence
 

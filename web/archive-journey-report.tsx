@@ -20,6 +20,10 @@ type Report = {
   dirty: boolean;
 };
 
+function mapLabel(revision: number) {
+  return revision ? `Published map revision ${revision}` : "Camera map off";
+}
+
 const WIDTH = 1060;
 function sheet(height: number) {
   const canvas = document.createElement("canvas");
@@ -93,7 +97,7 @@ function drawMap(report: Report) {
     82,
   );
   ctx.fillText(
-    `Site time zone ${report.zone}  |  Map revision ${report.topologyRevision}`,
+    `Site time zone ${report.zone}  |  ${mapLabel(report.topologyRevision)}`,
     32,
     108,
   );
@@ -154,7 +158,7 @@ function drawMap(report: Report) {
     626,
   );
   ctx.fillText(
-    "Movement between cameras is inferred. Missing footage may contain additional visits.",
+    "Footage between sightings may contain additional visits.",
     32,
     651,
   );
@@ -190,7 +194,7 @@ async function pdfBytes(report: Report, map: HTMLCanvasElement) {
     height: (map.height * 792) / WIDTH,
   });
   const lines = [
-    `Site time zone ${report.zone}. Published map revision ${report.topologyRevision}.`,
+    `Site time zone ${report.zone}. ${mapLabel(report.topologyRevision)}.`,
     `Appearance model ${report.model}`,
     "Evidence images and recordings follow the site's storage policy.",
     ...report.coverage.flatMap((row) => [

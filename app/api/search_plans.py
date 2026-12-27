@@ -22,10 +22,12 @@ from pydantic import (
 from sqlalchemy import text
 
 from app.api.on_demand import PlanRequest, make_indexed_plan
+from app.api.registry import require_site
 from app.api.runs import SessionDep
 from app.search.prompts import _local_time, interpret
 from app.search.refinement import merge_followup
 from app.storage.database import get_settings
+from app.storage.map_search import require_available, search_preference
 from app.storage.scheduler import inspect_scope
 
 router = APIRouter(prefix="/v2/sites/{site}/search-plans", tags=["Prompt planning"])
@@ -109,7 +111,7 @@ class ScopeEdit(BaseModel):
 
 @router.get("/capabilities")
 def get_capabilities(site: UUID, db: SessionDep):
-    _site_context(db, site)
+    require_site(db, site)
     return {
         "site_id": str(site),
         "capabilities": [
@@ -186,23 +188,21 @@ def _site_context(db, site):
         .mappings()
         .all()
     )
-    revision = (
-        db.execute(
-            text(
-                "SELECT revision,edges FROM archive_topology_revisions "
-                "WHERE site_id=:site ORDER BY revision DESC LIMIT 1"
-            ),
-            {"site": site},
-        )
-        .mappings()
-        .one_or_none()
-    )
+    preference = search_preference(db, site)
+    require_available(preference)
     return (
         row["timezone"],
         [dict(item) for item in locations],
         [dict(item) for item in cameras],
-        revision,
+        preference,
     )
+
+
+def _record_search_map(interpretation, preference):
+    revision = (preference["revision"] or 0) if preference else 0
+    interpretation["topology_revision"] = revision
+    interpretation["map_search_version"] = preference["version"] if preference else 0
+    interpretation["topology_aware"] = bool(revision and interpretation.get("topology_aware"))
 
 
 def _fingerprint(value):
@@ -251,10 +251,11 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep):
         timezone,
         locations,
         cameras,
-        (topology["edges"] if topology else []),
+        (topology["edges"] or []) if topology else [],
+        map_enabled=bool(topology and topology["revision"]),
         **_filters(body, timezone, locations),
     )
-    parsed["topology_revision"] = topology["revision"] if topology else 0
+    _record_search_map(parsed, topology)
     if parsed["status"] != "ready":
         return {
             "status": parsed["status"],
@@ -462,19 +463,31 @@ def refine_prompt(site: UUID, plan: UUID, body: FollowUpRequest, db: SessionDep)
         timezone,
         locations,
         cameras,
-        (topology["edges"] if topology else []),
+        (topology["edges"] or []) if topology else [],
+        map_enabled=bool(topology and topology["revision"]),
         **_filters(body, timezone, locations, previous_row["interpretation"]),
     )
     interpretation = merge_followup(
         dict(previous_row["interpretation"] or {}), parsed, body.prompt
     )
     previous = previous_row["interpretation"] or {}
-    if (
+    preserve_cameras = (
         body.preserve_cameras
         and previous.get("camera_scope", {}).get("basis") == "user_reviewed"
-    ):
+    )
+    if preserve_cameras:
         interpretation["camera_scope"] = previous["camera_scope"]
-    interpretation["topology_revision"] = topology["revision"] if topology else 0
+    _record_search_map(interpretation, topology)
+    if (
+        not preserve_cameras
+        and body.area is None
+        and previous.get("map_search_version") != interpretation["map_search_version"]
+        and interpretation["status"] != "unsupported"
+    ):
+        interpretation["status"] = "clarification"
+        interpretation["clarifications"].append(
+            "The search map setting changed. Choose an exact location, nearby locations, or all cameras to review the new scope."
+        )
     if interpretation["status"] != "ready":
         details = interpretation.get("clarifications", []) + interpretation.get(
             "limitations", []
@@ -625,7 +638,7 @@ def revise_scope(site: UUID, plan: UUID, body: ScopeEdit, db: SessionDep):
     )
     if original is None:
         raise HTTPException(404, "Unknown prompt search plan")
-    _, _, cameras, topology = _site_context(db, site)
+    timezone, _, cameras, topology = _site_context(db, site)
     allowed = {camera["id"] for camera in cameras}
     if not set(body.camera_ids) <= allowed:
         raise HTTPException(422, "Choose cameras registered to this site")
@@ -638,10 +651,11 @@ def revise_scope(site: UUID, plan: UUID, body: ScopeEdit, db: SessionDep):
     interpretation["time_range"] = {
         "starts_at": body.starts_at,
         "ends_at": body.ends_at,
-        "timezone": _site_context(db, site)[0],
+        "timezone": timezone,
         "source": "user_reviewed",
     }
-    interpretation["topology_revision"] = topology["revision"] if topology else 0
+    _record_search_map(interpretation, topology)
+    interpretation["topology_aware"] = False
     request = PlanRequest(
         camera_ids=body.camera_ids,
         starts_at=body.starts_at,
