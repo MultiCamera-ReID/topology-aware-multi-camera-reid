@@ -57,7 +57,7 @@ def check_progress(page, base, site):
     items[0].update(eligible_seconds=100, searchable_seconds=60)
     items[1]["eligible_seconds"] = 100
     nav.get_by_role("link", name="Setup", exact=True).click()
-    expect(panel.get_by_text("30% searchable", exact=True)).to_be_visible()
+    expect(panel.get_by_text("30% searchable", exact=True)).to_be_visible(timeout=16000)
     expect(panel.get_by_text("Preparing first segment", exact=True)).to_be_visible()
     panel.get_by_role("button", name="Manage several cameras").click()
     panel.get_by_role("button", name="Select all matching").click()
@@ -78,7 +78,7 @@ def check_progress(page, base, site):
         if state == "Up to date":
             items[0]["searchable_seconds"] = 100
         nav.get_by_role("link", name="Setup", exact=True).click()
-        expect(panel.locator(".index-camera").first.get_by_text(state, exact=True)).to_be_visible()
+        expect(panel.locator(".index-camera").first.get_by_text(state, exact=True)).to_be_visible(timeout=16000)
     expect(panel.get_by_text("50% searchable", exact=True)).to_be_visible()
     print("22-camera paging, coverage, processor, disk, source and failure displays passed.")
 

@@ -1,3 +1,4 @@
+import { IndexFeedProvider, IndexIndicator } from "./indexing-panel";
 import { FindPerson, FrameSearch, usePresentation, type FrameDraft } from "./paused-frame";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import {
@@ -244,6 +245,7 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
   }
 
   return (
+    <IndexFeedProvider key={site} site={site}>
     <FrameSearch.Provider value={openFrame}>
     <div className="arc" onClick={navigate}>
       <aside>
@@ -260,6 +262,7 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
             {!site && <option value="">No sites</option>}
             {sites.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
+          {site && <IndexIndicator site={site} />}
           <span>{current?.timezone}</span>
           {current&&<button className="siteAdminButton" aria-label="Site administration" title="Site administration"
             onClick={()=>{setCreateSite(false);admin.current?.showModal();}}><Settings2/></button>}
@@ -325,6 +328,7 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
       </div>
     </div>
     </FrameSearch.Provider>
+    </IndexFeedProvider>
   );
 }
 

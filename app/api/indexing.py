@@ -214,7 +214,7 @@ def _stage_progress(db, site):
         FROM ranked GROUP BY camera_id,stage
         UNION ALL
         SELECT NULL,stage,count(*),sum(elapsed),sum(footage),NULL
-        FROM ranked WHERE sample<=12 GROUP BY stage
+        FROM ranked WHERE sample<=12 AND finished_at>=now()-interval '24 hours' GROUP BY stage
         UNION ALL
         SELECT j.camera_id,j.stage,0,j.elapsed,j.footage,
             jsonb_build_object('camera_id',j.camera_id,'camera',j.camera,

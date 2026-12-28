@@ -199,3 +199,23 @@
 }
 .index-stage-list [data-status="Done"] { border-color: #127262; color: #155749; }
 .index-stage-list [data-status="Running"] { border-color: #2469a2; color: #184a74; background: #edf6ff; }
+
+.arc .bar .index-indicator {
+  display: block;
+  max-width: min(40vw, 480px);
+  overflow-wrap: anywhere;
+  color: #105c55;
+  background: #e5f5ef;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.index-overview .indexStatus + small, .index-overview .indexStatus + small + small {
+  display: block;
+  margin-block: 4px;
+}
+@media (max-width: 760px) {
+  .arc .bar { flex-wrap: wrap; }
+  .arc .bar .index-indicator { order: 5; max-width: 100%; }
+  .index-cameras .index-switch { white-space: normal; }
+}

@@ -1,5 +1,5 @@
-import { operationsApi } from "./indexing-panel";
-import { useEffect, useMemo, useState } from "react";
+import { IndexFeed } from "./indexing-panel";
+import { useContext, useMemo, useState } from "react";
 import { Watch } from "./archive";
 import { coverageIntervals, coverageLabels, minuteOnDay, type ArchiveDay, type CoverageKind } from "./archive-coverage";
 import "./coverage-view.css";
@@ -71,41 +71,31 @@ export function CoverageView({ day, site, zone, cameras, locations, setDate }: {
       return { camera, intervals, totals, category, place: placeNames.get(camera.location_id ?? "") };
     });
   }, [cameras, day.recordings, from, locations, to]);
-  const [reasons, setReasons] = useState<Record<string,string>>({});
-  useEffect(() => {
-    let stopped = false;
-    const url = `/v2/sites/${site}/indexing-schedules`;
-    setReasons({});
-    Promise.all([
-      operationsApi<{camera_id:string; state:string; start_after:string; end_before:string|null}[]>(url),
-      operationsApi<{paused:boolean; volume:{paused:boolean}; workers:{recent_workers:number}}>(url + "/workspace"),
-      operationsApi<{cameras:{camera_id:string;paused:boolean;reset_held?:boolean}[]}>(url + "/coverage"),
-    ]).then(([schedules, workspace, coverage]) => {
-      if (stopped) return;
-      const messages: Record<string,string> = {};
-      for (const row of rows) {
-        const id = row.camera.id;
-        const camera = coverage.cameras.find(item => item.camera_id === id);
-        for (const span of row.intervals) {
-          if (span.kind !== "recorded") continue;
-          const plans = schedules.filter(item => item.state !== "completed" && item.camera_id === id &&
-            Date.parse(item.start_after) < span.end && (!item.end_before || Date.parse(item.end_before) > span.start));
-          const key = id + "/" + span.start;
-          if (workspace.paused || camera?.paused || camera?.reset_held) messages[key] = "Indexing paused.";
-          else if (workspace.volume.paused) messages[key] = "Indexing paused for storage.";
-          else if (!plans.length) messages[key] = "No schedule covers this time.";
-          else if (plans.every(item => item.state === "paused")) messages[key] = "Schedule paused.";
-          else if (!plans.some(item => item.state === "active")) messages[key] = "Schedule needs attention.";
-          else if (!plans.some(item => item.state === "active" && Date.parse(item.start_after) <= span.start &&
-            (!item.end_before || Date.parse(item.end_before) >= span.end))) messages[key] = "Check schedule boundaries for this interval.";
-          else if (!workspace.workers.recent_workers) messages[key] = "No recent worker activity.";
-          else messages[key] = span.explanation === "Queued" ? "Queued for indexing." : "Scheduled for indexing.";
-        }
+  const {rows: schedules, workspace, coverage, pollError} = useContext(IndexFeed);
+  const reasons = useMemo(() => {
+    if (!workspace || !coverage || pollError) return {};
+    const messages: Record<string,string> = {};
+    for (const row of rows) {
+      const id = row.camera.id;
+      const camera = coverage.find(item => item.camera_id === id);
+      for (const span of row.intervals) {
+        if (span.kind !== "recorded") continue;
+        const plans = schedules.filter(item => item.state !== "completed" && item.camera_id === id &&
+          Date.parse(item.start_after) < span.end && (!item.end_before || Date.parse(item.end_before) > span.start));
+        const key = id + "/" + span.start;
+        if (workspace.paused || camera?.paused || camera?.reset_held) messages[key] = "Indexing paused.";
+        else if (workspace.volume.paused) messages[key] = "Indexing paused for storage.";
+        else if (!plans.length) messages[key] = "No schedule covers this time.";
+        else if (plans.every(item => item.state === "paused")) messages[key] = "Schedule paused.";
+        else if (!plans.some(item => item.state === "active")) messages[key] = "Schedule needs attention.";
+        else if (!plans.some(item => item.state === "active" && Date.parse(item.start_after) <= span.start &&
+          (!item.end_before || Date.parse(item.end_before) >= span.end))) messages[key] = "Check schedule boundaries for this interval.";
+        else if (!workspace.workers.recent_workers) messages[key] = "No recent worker activity.";
+        else messages[key] = span.explanation === "Queued" ? "Queued for indexing." : "Scheduled for indexing.";
       }
-      setReasons(messages);
-    }).catch(() => { if (!stopped) setReasons({}); });
-    return () => { stopped = true; };
-  }, [site, rows]);
+    }
+    return messages;
+  }, [rows, schedules, workspace, coverage, pollError]);
   const scoped = rows.filter(({ camera }) =>
     camera.name.toLowerCase().includes(query.trim().toLowerCase()) &&
     (!location || (camera.location_id ?? "unassigned") === location));

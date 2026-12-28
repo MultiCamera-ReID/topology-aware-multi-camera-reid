@@ -1,6 +1,6 @@
 # R10 implementation plan — Operator experience and investigation workflows
 
-**28 December 2026 · projectV2 · In progress.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). R10a through R10g passed local browser checks. Next is R10h (EDIT-036), Setup and indexing feedback.
+**28 December 2026 · projectV2 · In progress.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). R10a through R10h passed local browser checks. Next is R10i (EDIT-037 and EDIT-038), navigation and work preservation.
 
 ## Start here
 
@@ -156,6 +156,16 @@ Show draft, published revision and **Use this map for search** independently. Ex
 Show coverage, active camera, segment, stage, elapsed time, completed steps and last successful refresh. Retain per-camera tracking, photo and text durations. Distinguish sample totals, time per video minute, footage remaining and estimated wall time. Derive estimates only from comparable completed work and an active schedule. Explain sample selection and suppress estimates on stale or insufficient data. Distinguish idle, no schedule, paused, queued, storage blocked, offline and unreachable status.
 
 **Pass when** an already open panel advances through all stages and segment completion without reload. Test controlled poll responses and one real transition. A timer alone never changes searchable coverage. Check all tabs, camera pause/resume, worker loss and recovery, stale requests, filters and reset cancellation. Indexing controls leave playback intact.
+
+### R10h local verification
+
+- The site indicator opens **Setup > Background indexing**. Header, Setup and Coverage use the same site snapshot. The three reads refresh together five seconds after the last poll finishes. Failure keeps the last good coverage, marks it stale, stops the live clock and hides estimates. A site change discards the previous feed.
+- **Searchable** is the proportion of eligible recording time covered by all three current features. The live segment clock and completed-step counter are separate. Active means in progress. Switches control future indexing. **Preview index reset** opens the existing camera-specific Storage review and requires separate confirmation.
+- **Estimate** uses elapsed processing seconds divided by footage seconds for each stage, summed and multiplied by remaining camera-seconds. Each stage needs 3 to 12 matching completions within 24 hours. A single recent worker, current work and active schedules covering the archive for every pending camera are required. This is approximate because of partial segments, environment and scene variation. A missing estimate does not stop processing.
+- **Read-only browser checks.** Run `scripts/processing/setup_timing_browser.py --site <eight-camera-site>` against the local preview. Edge at 1440 and 390 px kept step details open across controlled tracking, photo and text updates without changing coverage on a timer. Desktop checks include worker loss, failed refresh and recovery. The read-only `check_progress` fixture from `r8c_browser.py` exercised 22-channel paging, selection, folder loss, disk pressure and failure states.
+- **Isolated QA.** Edge checked the indicator across all seven tabs, filtering, camera pause/resume, reset preview cancellation and return via the header. Playback held its paused time and resumed. A site change with an outstanding status request used the destination site's link. The production web build and PostgreSQL coverage fixture passed. The estimate appeared with three samples per stage and disappeared with two. A processor loss stopped elapsed feedback, and retry restored the active job after a failed status request. The eight-camera preview is local evidence. Full-scale throughput remains a separate dataset check.
+
+- **Real completion.** A separate PostgreSQL copy and API leased a five-minute Camera 7 segment for the final text stage. The local archive worker encoded 503 existing crops and submitted them through the normal endpoint. In the open browser, searchable camera-seconds stayed at 9,268 during the elapsed-time check and advanced to 9,568 after publication. The live job disappeared without a reload. This exercised a final-stage rerun on an existing segment, not a full reindex of the original archive.
 
 ## R10i — Keep navigation and work predictable
 
