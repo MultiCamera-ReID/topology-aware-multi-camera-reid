@@ -179,6 +179,29 @@ def history(site: UUID, db: SessionDep, offset: int = Query(0, ge=0)):
     )
 
 
+def presented_frames(src, video, offset, length, rate):
+    """Keep the original frame for each presentation tick emitted by the preview."""
+    origin = video.start_time or 0
+    if offset:
+        src.seek(origin + int(offset / video.time_base), stream=video)
+    last = -1
+    for index, frame in enumerate(src.decode(video)):
+        if index >= 12000:
+            raise HTTPException(422, "Video timestamps could not be resolved")
+        if frame.pts is None:
+            continue
+        delta = float((frame.pts - origin) * video.time_base) - offset
+        if delta < -0.000001:
+            continue
+        if delta >= length:
+            break
+        tick = max(0, int(delta * rate + 0.00001))
+        if tick <= last:
+            continue
+        yield tick, frame, offset + delta
+        last = tick
+
+
 def render(path, offset, length, poster, max_width=960):
     """Seek from a keyframe and omit all preroll and audio."""
     import av
@@ -186,9 +209,6 @@ def render(path, offset, length, poster, max_width=960):
     data = io.BytesIO()
     with av.open(str(path)) as src:
         video = src.streams.video[0]
-        origin = video.start_time or 0
-        if offset:
-            src.seek(origin + int(offset / video.time_base), stream=video)
         rate = min(30, max(1, round(video.average_rate or 10)))
         width = min(max_width, video.width) // 2 * 2
         height = min(1080, round(width * video.height / video.width)) // 2 * 2
@@ -201,25 +221,13 @@ def render(path, offset, length, poster, max_width=960):
                 stream.options = {"preset": "ultrafast", "crf": "25"}
                 stream.codec_context.thread_count = 1
             last = -1
-            for index, frame in enumerate(src.decode(video)):
-                if index >= 12000:
-                    raise HTTPException(422, "Video timestamps could not be resolved")
-                if frame.pts is None:
-                    continue
-                delta = float((frame.pts - origin) * video.time_base) - offset
-                if delta < -0.000001:
-                    continue
-                if delta >= length:
-                    break
+            for tick, frame, _ in presented_frames(src, video, offset, length, rate):
                 if poster:
                     image = frame.to_image()
                     image.thumbnail((480, 270))
                     jpg = io.BytesIO()
                     image.save(jpg, format="JPEG")
                     return jpg.getvalue()
-                tick = max(0, int(delta * rate + 0.00001))
-                if tick <= last:
-                    continue
                 frame = frame.reformat(width, height, format="yuv420p")
                 frame.pict_type = av.video.frame.PictureType.NONE
                 frame.pts, frame.time_base = tick, Fraction(1, rate)
@@ -265,6 +273,47 @@ def stream_recording(site: UUID, revision: UUID, request: Request, db: SessionDe
     return FileResponse(
         path, media_type="video/mp4", headers={"Cache-Control": "private, no-store"}
     )
+
+
+@router.post("/archive/{revision}/frame")
+def displayed_frame(
+    site: UUID,
+    revision: UUID,
+    db: SessionDep,
+    offset: float = Query(ge=0, le=31536000),
+    seconds: int = Query(ge=1, le=30),
+    presented: float = Query(ge=0, le=30),
+):
+    """Resolve a converted preview timestamp against its current recording."""
+    import av
+
+    row = current_recording(site, revision, db)
+    path = source_path(row)
+    length = min(seconds, (row["ends_at"] - row["starts_at"]).total_seconds() - offset)
+    db.close()
+    if not 0 <= presented < length:
+        raise HTTPException(416, "Outside recording interval")
+    try:
+        with av.open(str(path)) as src:
+            video = src.streams.video[0]
+            rate = min(30, max(1, round(video.average_rate or 10)))
+            for tick, frame, elapsed in presented_frames(src, video, offset, length, rate):
+                if tick / rate < presented - 0.00001:
+                    continue
+                if abs(tick / rate - presented) > 0.00001:
+                    break
+                if frame.width * frame.height > 16_000_000:
+                    raise HTTPException(413, "Frame exceeds the 16 megapixel photo limit.")
+                image = io.BytesIO()
+                frame.to_image().save(image, format="JPEG", quality=95)
+                source_path(row)
+                return Response(image.getvalue(), media_type="image/jpeg", headers={
+                    "Cache-Control": "private, no-store",
+                    "X-Recording-Time": (row["starts_at"] + timedelta(seconds=elapsed)).isoformat(),
+                })
+    except (av.FFmpegError, OSError, ValueError, IndexError, ZeroDivisionError) as exc:
+        raise HTTPException(422, "Unable to decode this recording.") from exc
+    raise HTTPException(422, "The displayed frame could not be verified.")
 
 
 @router.get("/archive/{revision}/playback")

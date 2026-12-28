@@ -1,3 +1,4 @@
+import type { FrameDraft } from "./paused-frame";
 import { reviewStatus } from "./review-status";
 import { useId, useRef } from "react";
 import { useWorkspaceActive } from "./workspace-active";
@@ -279,11 +280,13 @@ function ProcessingEstimate({
 export function SearchPlan({
   initial,
   resume,
+  capture,
   interval,
   savedJourney = "",
   setRequestUrl,
 }: {
   initial: string;
+  capture?: FrameDraft;
   resume: string;
   savedJourney?: string;
   interval?: { camera: string; start: string; end: string; zone: string };
@@ -431,10 +434,30 @@ export function SearchPlan({
   const liveResults = useRef<{request:string; promise:Promise<SearchResults>} | undefined>(undefined);
   const submitted = useRef({request:"",headers:{} as Record<string,string>});
   const [needsPhoto, requirePhoto] = useState(false);
+  const [showOrigin, setShowOrigin] = useState(Boolean(capture));
   const attachment = usePhotoPicker(photo, busy, () => {
     setResult(undefined); setContext(""); setPending(""); setError(""); setFollowUp("");
     markDirty(true); requirePhoto(false);
-  });
+  }, () => setShowOrigin(false));
+  useEffect(() => {
+    if (!capture?.image) return;
+    const file = capture.image;
+    capture.image = undefined;
+    void attachment.attachFrame(file);
+  }, [capture]);
+  useEffect(() => {
+    if (!showOrigin || !capture) return;
+    const clearFrame = () => {
+      attachment.remove();
+      requirePhoto(true);
+    };
+    const timer = window.setTimeout(clearFrame, 15 * 60 * 1000);
+    window.addEventListener("pagehide", clearFrame);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pagehide", clearFrame);
+    };
+  }, [capture, showOrigin]);
   const selectionStart = useRef(0);
   useEffect(() => {
     if (!attachment.ready) { selectionStart.current=0; return; }
@@ -961,6 +984,20 @@ export function SearchPlan({
           <p>Use a photo, a description or both. Choose when to search.</p>
         </div>
       </section>
+      {capture && <section className="paused-source" aria-label="Playback reference">
+        <div>
+          {showOrigin && <strong>{capture.camera} / <time dateTime={capture.observed}>
+            {localInput(capture.observed, zone).replace("T", " ")}.{new Date(capture.observed).getUTCMilliseconds().toString().padStart(3,"0")}
+          </time> ({zone})</strong>}
+          <p>{showOrigin ? "Check the selected person. Choose when and where to search separately." :
+            "Playback paused at your original position."}</p>
+        </div>
+        <button type="button" className="watch" onClick={() => {
+          if (canReplaceReview()) capture.cancel();
+        }}>
+          {requestId ? "Return to playback" : "Cancel and return to playback"}
+        </button>
+      </section>}
       <form id={fieldId + "-builder"} className="prompt-form" onSubmit={submit} {...attachment.events}>
         <label htmlFor={fieldId + "-prompt"}>What are you looking for?</label>
         <textarea

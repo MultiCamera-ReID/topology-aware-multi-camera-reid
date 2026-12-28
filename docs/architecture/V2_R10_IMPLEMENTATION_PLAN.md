@@ -1,6 +1,6 @@
 # R10 implementation plan — Operator experience and investigation workflows
 
-**28 December 2026 · projectV2 · Planned.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). R10a and R10b passed local browser checks. Continue with R10c.
+**28 December 2026 · projectV2 · Planned.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). R10a through R10c passed local browser checks. Continue with R10d.
 
 ## Start here
 
@@ -68,11 +68,17 @@ On 28 December 2026 the eight-camera Sequence 1 preview passed the production we
 
 ## R10c — Search from paused footage
 
-**Work.** Connect `web/playback.tsx` to `web/photo-picker.tsx` and `web/search-photo.ts`. Freeze the displayed source frame and presentation timestamp. Map selection boxes to original pixels across scaling, letterboxing and rotation. If playback cannot provide the frame, use a site-authorized still from that exact revision and time or explain why it is unavailable. Never silently substitute a nearby person or frame.
+**Work.** Connect the archive wall and recording dialog to the existing photo picker. Freeze the displayed source frame and presentation timestamp. Map selection boxes to original pixels across scaling, letterboxing and rotation. If playback cannot provide the frame, use a site-authorized still from that exact revision and time or explain why it is unavailable. Never silently substitute a nearby person or frame.
 
 Offer **Find this person**, detection boxes, retry, manual crop and preview. Keep source camera/time separate from editable target cameras/time. Reuse R9 temporary selection limits, session binding and expiry. Release temporary data on replacement, cancellation or site change. Preserve the previous draft and paused position.
 
 **Pass when** single, multiple, missed and unavailable detections, zoomed playback, expired selection and cancellation all have a usable outcome. Confirm selection opens review without submitting. Check that query bytes and tokens never enter persistent browser storage, URLs, logs or History.
+
+### R10c local verification
+
+- [Browser walkthrough](../../scripts/processing/r10c_browser.py) passed in Edge on the eight-camera preview. It used the expanded native camera at 1440 px and the converted recording dialog at 390 px. It verified multiple detections, a simulated single detection, worker retry, manual crop when no person was detected, an unavailable still and selection expiry using the browser clock.
+- The source camera and time appeared independently of the reviewed scope. The reviewed image-only search included eight cameras and submitted zero requests. Cancel kept the same paused position and preserved the original Search draft. The selected photo was cleared on cancellation or expiry.
+- The production build and 13 targeted unit tests passed. [Frame tests](../../tests/unit/test_displayed_frame.py) verified the source timestamp and original dimensions when preview frames are dropped, and rejected off-tick timestamps and unavailable recordings. Browser tests covered the local footage and Edge. Other codecs and browsers remain part of release verification.
 
 ## R10d — Review and export a journey
 

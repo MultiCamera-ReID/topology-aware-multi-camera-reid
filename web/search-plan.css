@@ -83,3 +83,21 @@
 .review-overview ul { max-height: 10rem; overflow-y: auto; }
 .plan-result > details > summary { padding-block: 10px; font-weight: 600; }
 .match-card .watch { width: fit-content; max-width: 100%; }
+
+.paused-source {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:14px;
+  margin-block:16px;
+  border:1px solid #b5dbd4;
+  background:#edf7f4;
+  border-radius:12px;
+}
+.paused-source p { margin:4px 0; }
+
+.paused-source time { font-variant-numeric: tabular-nums; }
+.arc .cameraTile > .watch { align-self: start; margin: 6px 10px; }
+.arc .cameraTile > [role="alert"] { margin: 8px; display: block; }

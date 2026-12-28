@@ -1,3 +1,4 @@
+import { FindPerson, usePresentation } from "./paused-frame";
 import { indexState, minuteOnDay, type Segment } from "./archive-coverage";
 import { useWorkspaceActive } from "./workspace-active";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -25,10 +26,11 @@ function timeFormatter(zone: string) {
   return formatter;
 }
 
-function ClockVideo({ url, target, playing, onError }: {
+function ClockVideo({ url, target, playing, onError, presentation }: {
+  presentation: ReturnType<typeof usePresentation>;
   url: string; target: number; playing: boolean; onError: () => void;
 }) {
-  const ref = useRef<HTMLVideoElement>(null);
+  const ref = presentation.video;
   const [status, setStatus] = useState("Loading preview");
   const playRejected = useRef(false);
   const latest = useRef({ target, playing });
@@ -65,7 +67,7 @@ function ClockVideo({ url, target, playing, onError }: {
   useEffect(() => { if (ref.current) sync(ref.current); }, [target, playing]);
 
   return <>
-    <video data-workspace-clock ref={ref} muted playsInline preload="metadata"
+    <video data-workspace-clock ref={presentation.connect} muted playsInline preload="metadata"
       onLoadedMetadata={event => sync(event.currentTarget)}
       onCanPlay={event => { setStatus(""); sync(event.currentTarget); }}
       onSeeked={event => sync(event.currentTarget)}
@@ -76,7 +78,8 @@ function ClockVideo({ url, target, playing, onError }: {
   </>;
 }
 
-function RecordingView({ site, clip, time, playing, compact }: {
+function RecordingView({ site, clip, time, playing, compact, presentation }: {
+  presentation: ReturnType<typeof usePresentation>;
   site: string; clip: TimedClip; time: number; playing: boolean; compact: boolean;
 }) {
   const [fallback, setFallback] = useState(compact || !clip.native);
@@ -97,7 +100,7 @@ function RecordingView({ site, clip, time, playing, compact }: {
       setFailed(false);
     }}>Retry preview</button>
   </div>;
-  return <ClockVideo key={attempt + ":" + url} url={url} playing={playing}
+  return <ClockVideo presentation={presentation} key={attempt + ":" + url} url={url} playing={playing}
     target={(elapsed - offset) / 1000}
     onError={() => { if (fallback) setFailed(true); else setFallback(true); }}/>;
 }
@@ -185,6 +188,24 @@ function LocationEditor({ site, camera, places, save }: {
   </form>;
 }
 
+function TilePreview({ site, clip, time, playing, compact, label, zone }: {
+  site: string; clip: TimedClip; time: number; playing: boolean; compact: boolean; label: string; zone: string;
+}) {
+  const presentation = usePresentation();
+  const base = "/v2/sites/" + site + "/archive/" + clip.id;
+  const offset = Math.floor(Math.max(0,time - clip.from) / CLIP_MS) * CLIP_MS / 1000;
+  return <>
+    <div className="still">
+      <RecordingView presentation={presentation} site={site} clip={clip} time={time}
+        playing={playing} compact={compact}/>
+      <time>{archiveTime(time, zone)}</time>
+    </div>
+    {!playing && <FindPerson presentation={presentation} camera={label} start={clip.start}
+      end={clip.end} base={base} offset={offset} seconds={12}
+      native={true}/>}
+  </>;
+}
+
 export function CameraWall({ site, zone, day, minute, cameras, locations, saveLocation, details }: {
   site: string; zone: string; day: Day; minute: string; cameras: Camera[]; locations: Place[];
   details: (camera: Camera, time: number) => ReactNode;
@@ -261,6 +282,7 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
           }
         }}>{playing ? "Pause all" : "Play all"}</button>
         <button disabled={!timeline.usable} onClick={() => move(timeline.start)}>Restart</button>
+        {playing && timeline.usable && <small>Pause to select a person in a camera.</small>}
         <time className="wallClock" dateTime={new Date(time).toISOString()}>{archiveTime(time, zone)}</time>
         <small>{zone}</small>
         <button onClick={() => setFocus(undefined)} hidden={!focused}>Back to grid</button>
@@ -303,12 +325,9 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
           : active[0]?.issue || (next ? "Next footage at " + archiveTime(next.from, zone)
             : list.length ? "No footage at this time" : "No recording on this day");
         return <article key={camera.id} className="cameraTile">
-          <div className="still">
-            {clip ? <RecordingView key={clip.id + ":" + (compact && !focused)} site={site}
-              clip={clip} time={time} playing={playing && workspaceActive} compact={compact && !focused}/>
-              : <span>{message}</span>}
-            {clip && <time>{archiveTime(time, zone)}</time>}
-          </div>
+          {clip ? <TilePreview key={clip.id + ":" + (compact && !focused)} site={site} clip={clip}
+            time={time} playing={playing && workspaceActive} compact={compact && !focused}
+            label={camera.name} zone={zone}/> : <div className="still"><span>{message}</span></div>}
           <div className="tileInfo">
             <div className="line">
               <strong>{camera.name}</strong>

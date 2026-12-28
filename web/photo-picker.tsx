@@ -22,11 +22,13 @@ export function usePhotoPicker(
   photo: SearchPhoto,
   busy: boolean,
   invalidate: () => void,
+  clearOrigin?: () => void,
 ) {
   const active = useWorkspaceActive();
   const file = useRef<HTMLInputElement>(null);
   const photoFile = useRef<File | undefined>(undefined);
   const generation = useRef(0);
+  const playbackSource = useRef(false);
   const [source, show] = useState<Source>();
   const [boxes, detect] = useState<PhotoBox[]>([]);
   const [chosen, choose] = useState<PhotoBox>();
@@ -66,7 +68,9 @@ export function usePhotoPicker(
     window.addEventListener("paste", paste);
     return () => window.removeEventListener("paste", paste);
   });
-  function remove() {
+  function remove(keepOrigin = false) {
+    playbackSource.current = keepOrigin;
+    if (!keepOrigin) clearOrigin?.();
     generation.current++;
     photo.clear();
     photoFile.current = undefined;
@@ -78,7 +82,7 @@ export function usePhotoPicker(
     warn("");
     invalidate();
   }
-  async function attach(item?: File) {
+  async function attach(item?: File, playback = false) {
     if (!item || busy) return;
     if (
       !["image/png", "image/jpeg", "image/webp"].includes(item.type) ||
@@ -89,7 +93,7 @@ export function usePhotoPicker(
       warn("Choose a JPEG, PNG or WebP photo up to 8 MiB.");
       return;
     }
-    remove();
+    remove(playback);
     photoFile.current = item;
     const index = generation.current;
     report("Finding people…");
@@ -226,7 +230,8 @@ export function usePhotoPicker(
         <div role="alert" className="plan-note">
           {issue}
           {source && photoFile.current && !chosen && !manual && !progress && !!issue && (
-            <button type="button" disabled={busy} onClick={() => void attach(photoFile.current)}>
+            <button type="button" disabled={busy}
+              onClick={() => void attach(photoFile.current, playbackSource.current)}>
               Retry detection
             </button>
           )}
@@ -269,7 +274,7 @@ export function usePhotoPicker(
                 <Crop size={16} /> Crop
               </button>
             )}
-            <button type="button" onClick={remove}>
+            <button type="button" onClick={() => remove()}>
               <X size={16} /> Remove
             </button>
           </div>
@@ -403,6 +408,7 @@ export function usePhotoPicker(
   );
   return {
     trigger,
+    attachFrame: (item: File) => attach(item, true),
     panel,
     thumbnail,
     remove,

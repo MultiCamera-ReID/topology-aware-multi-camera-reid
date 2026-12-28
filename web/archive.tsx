@@ -1,3 +1,4 @@
+import { FindPerson, FrameSearch, usePresentation, type FrameDraft } from "./paused-frame";
 import { reviewStatus } from "./review-status";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
@@ -100,6 +101,7 @@ function Load<T>({
   </>;
 }
 type Workspace = {
+  capture?: FrameDraft;
   key: string;
   url: URL;
   scroll?: [number, number];
@@ -128,6 +130,7 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
   const admin = useRef<HTMLDialogElement>(null);
   const [createSite,setCreateSite] = useState(false);
   const [initial] = useState(() => workspace(new URL(location.href)));
+  const serial = useRef(0);
   const [active, setActive] = useState(initial);
   const [open, setOpen] = useState([initial]);
   const entries = useRef(new Map([[initial.key, initial]]));
@@ -223,7 +226,26 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
     show(next, url.hash);
   }
 
+  function openFrame(file: File, camera: string, observed: string) {
+    const previous = selected.current;
+    const next = workspace(new URL(href("/investigate"), location.origin));
+    // Leave the ordinary Search draft mounted. Browser history gets only navigation state.
+    next.key = "paused-frame-" + ++serial.current;
+    next.capture = { image: file, camera, observed, cancel() {
+      if (selected.current !== next) return;
+      show(previous, previous.url.hash);
+      entries.current.delete(next.key);
+      setOpen(all => all.filter(entry => entry !== next));
+      history.replaceState({ archiveWorkspace: previous.key }, "", previous.url);
+    }};
+    entries.current.set(next.key, next);
+    setOpen(all => [...all, next]);
+    history.pushState({ archiveWorkspace: next.key }, "", next.url);
+    show(next, "");
+  }
+
   return (
+    <FrameSearch.Provider value={openFrame}>
     <div className="arc" onClick={navigate}>
       <aside>
         <a className="arcLogo" href={href("/")}><Aperture /> PersonReId</a>
@@ -269,7 +291,7 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
               {path === "/registry" ? <Registry current={current} /> :
                 !current ? <section className="sheet"><h1>Connect your first archive</h1>
                   <a href="/registry">Set up a site and cameras ?</a></section> :
-                path === "/investigate" ? <SearchPlan initial={site}
+                path === "/investigate" ? <SearchPlan initial={site} capture={entry.capture}
                   resume={entry.url.searchParams.get("request") || ""}
                   savedJourney={entry.url.searchParams.get("journey") || ""}
                   interval={{
@@ -303,6 +325,7 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
         })}
       </div>
     </div>
+    </FrameSearch.Provider>
   );
 }
 
@@ -332,6 +355,8 @@ export function Watch({
   const [error, fail] = useState(false);
   const [open, show] = useState(false);
   const [eventTime, setEventTime] = useState(at);
+  const presentation = usePresentation();
+  const [paused, setPaused] = useState(false);
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (!workspaceActive && dialog?.open) {
@@ -354,6 +379,7 @@ export function Watch({
       <button
         className="watch"
         onClick={() => {
+          setPaused(false);
           setEventTime(at);
           seek(point - 5);
           show(true);
@@ -380,7 +406,11 @@ export function Watch({
         {open && !error && (
           <video
             controls
-            autoPlay={workspaceActive}
+            ref={presentation.connect}
+            onPause={() => setPaused(true)}
+            onPlay={() => setPaused(false)}
+            onEnded={() => setPaused(true)}
+            autoPlay={workspaceActive && !paused}
             muted
             playsInline
             key={offset}
@@ -395,6 +425,10 @@ export function Watch({
           </p>
         )}
         <div className="line">
+          {open && !error && !paused && <small>Pause to select a person.</small>}
+          {open && !error && paused && <FindPerson presentation={presentation}
+            camera={label} start={start} end={end} offset={offset} seconds={15}
+            base={media(site, id).replace(/\/playback$/, "")} />}
           <button disabled={!offset} onClick={() => seek(offset - 15)}>
             ← Earlier
           </button>
