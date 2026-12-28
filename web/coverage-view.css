@@ -30,13 +30,13 @@
   gap: 8px;
   margin: 0;
 }
-.coverage-counts > div, .coverage-legend li {
+.coverage-counts > button, .coverage-legend li {
   border-radius: 9px;
   background: #fff;
   padding: 10px;
   border: 1px solid #d7e7e3;
 }
-.coverage-counts dd { margin: 2px 0 0; font-size: 1.35rem; font-weight: 700; }
+.coverage-counts > button strong { display:block; margin: 2px 0 0; font-size: 1.35rem; font-weight: 700; }
 .coverage-range { justify-content: space-between; align-items: center; }
 .coverage-range h2 { font-size: 1.2rem; }
 .coverage-legend { padding: 0; list-style: none; }
@@ -65,11 +65,11 @@
 .coverage-interval-actions { align-items: center; }
 @media (max-width: 500px) {
   .coverage-controls label { flex: 1 1 135px; }
-  .coverage-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .coverage-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .coverage-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .arc .coverage-legend small { display: none; }
   .coverage-overview { padding: 10px; }
-  .coverage-counts > div, .coverage-legend li { padding: 8px; }
+  .coverage-counts > button, .coverage-legend li { padding: 8px; }
 }
 
 
@@ -96,3 +96,6 @@
   padding: 6px 9px;
 }
 .arc .coverage-time-filter[open] .coverage-controls { margin-top: 8px; }
+
+.coverage-counts > button { color: inherit; display: block; text-align: left; }
+.coverage-overview button[aria-pressed="true"] { background: #09665f; color: white; }

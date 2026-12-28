@@ -51,13 +51,14 @@ export type CoverageInterval = {
 export function coverageIntervals(clips: ArchiveClip[], start: number, end: number) {
   const edges = new Set([start, end]);
   const include = (value: number) => { if (value > start && value < end) edges.add(value); };
-  const recordings = clips.map(clip => ({
+  const recordings = clips.filter(clip => Date.parse(clip.end) > Date.parse(clip.start)).map(clip => ({
     clip, start: Date.parse(clip.start), end: Date.parse(clip.end),
     segments: clip.segments.map(segment => ({
       start: Date.parse(segment.starts_at), end: Date.parse(segment.ends_at),
       state: indexState(segment),
     })),
   }));
+
   for (const row of recordings) {
     include(row.start);
     include(row.end);
@@ -82,7 +83,7 @@ export function coverageIntervals(clips: ArchiveClip[], start: number, end: numb
     } else {
       const segment = row.segments.find(span => span.start <= start && span.end >= end);
       next = { start, end, clip: row.clip, kind: segment?.state === "Searchable" ? "ready" : "recorded",
-        explanation: segment?.state };
+        explanation: segment?.state ?? "No index for this interval. Check the schedule in Setup." };
     }
     const previous = intervals.at(-1);
     if (previous?.kind === next.kind && previous.clip?.id === next.clip?.id &&

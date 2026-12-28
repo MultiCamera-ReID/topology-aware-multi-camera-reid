@@ -1,10 +1,10 @@
 # R10 implementation plan — Operator experience and investigation workflows
 
-**28 December 2026 · projectV2 · Planned.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). No stage below has passed yet.
+**28 December 2026 · projectV2 · Planned.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). R10a passed local browser checks. Continue with R10b.
 
 ## Start here
 
-Start **R10a** on the eight-camera Sequence 1 development preview. First reproduce the conflicting saved-journey heading and overlapping coverage counts on the same build. Record the revision, worker state and indexed window. Preserve the existing working preview. Use an isolated copy for changes to data, schedules, maps or storage.
+R10a began on the eight-camera Sequence 1 development preview. First reproduce the conflicting saved-journey heading and overlapping coverage counts on the same build. Record the revision, worker state and indexed window. Preserve the existing working preview. Use an isolated copy for changes to data, schedules, maps or storage.
 
 Implement R10a through R10j in order. Each row lists minimum dependencies if a change needs to be isolated. Apply accessibility and state preservation throughout. R10i and R10j consolidate and retest them. Run R10k and the pending [R9h checks](V2_R9_IMPLEMENTATION_PLAN.md#r9h--local-acceptance-before-m16) together on the final local build. Record both decisions before M16 starts.
 
@@ -40,6 +40,14 @@ In `web/archive-coverage.ts` and `web/coverage-view.tsx`, merge overlapping inte
 - Delayed results, complete, partial, no matches, paused, cancelled, worker failure, expired evidence and missing clips all show the correct state. A saved route opens without a submission or a false running label.
 - A fixed eight-camera example with three complete and five partial cameras reports eight playable and exactly eight classified. Verify missing, overlapping, unreadable and zero-length intervals separately. Filtering changes the list predictably.
 - Camera 2 on 25 Dec 2026, 12:45–12:50 Asia/Kolkata opens the exact interval in a separate draft on the reviewed fixture. Live coverage may change. Preserve playback, zoom and the original draft.
+
+### R10a local verification
+
+On 28 December 2026 the production web build passed on the Sequence 1 preview. The browser checks below use the eight-camera site on port 5177. Run both scripts with the site ID via `--site` and the preview origin via `--url`.
+
+- [Review status](../../scripts/processing/review_status_browser.py) opened a saved journey with the ranking response held, then simulated expired evidence, unavailable worker and retry, empty and partial results, failure, pause and cancellation. The browser observed zero search submissions.
+- [Coverage](../../scripts/processing/coverage_browser.py) passed at 1440 and 390 pixels. Browser fixtures reproduced three full and five partial cameras, missing, overlapping, zero-length and unavailable recordings, and paused and completed schedules. Camera 2 opened 25 Dec 2026, 12:45?12:50 Asia/Kolkata and returning restored the original draft. The browser checked time filters and interval navigation on the preview.
+- Fixtures intercepted responses in the browser. Live worker interruption, full-site performance and the independent operator trial remain separate checks.
 
 ## R10b — Simplify search and results
 

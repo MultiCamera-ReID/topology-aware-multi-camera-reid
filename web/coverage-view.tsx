@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { operationsApi } from "./indexing-panel";
+import { useEffect, useMemo, useState } from "react";
 import { Watch } from "./archive";
 import { coverageIntervals, coverageLabels, minuteOnDay, type ArchiveDay, type CoverageKind } from "./archive-coverage";
 import "./coverage-view.css";
@@ -29,13 +30,19 @@ export function CoverageView({ day, site, zone, cameras, locations, setDate }: {
 }) {
   const [query, setQuery] = useState("");
   const [location, setLocation] = useState("");
-  const [filter, setFilter] = useState<"all" | "ready" | "recorded" | "unavailable">("all");
+  const categories = {
+    ready: "Fully searchable", partial: "Partly searchable", waiting: "Waiting for indexing",
+    unavailable: "Recording unavailable", gap: "No recording",
+  };
+  type Category = keyof typeof categories;
+  const [filter, setFilter] = useState<Category | "all" | "incomplete" | "recorded" | "issues">("all");
   const [fullDay, setFullDay] = useState(false);
   const [minute, setMinute] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const start = Date.parse(day.start), end = Date.parse(day.end);
-  const first = day.recordings.reduce((value, clip) => Math.min(value, Date.parse(clip.start)), end);
-  const last = day.recordings.reduce((value, clip) => Math.max(value, Date.parse(clip.end)), start);
+  const valid = day.recordings.filter(clip => Date.parse(clip.end) > Date.parse(clip.start));
+  const first = valid.reduce((value, clip) => Math.min(value, Date.parse(clip.start)), end);
+  const last = valid.reduce((value, clip) => Math.max(value, Date.parse(clip.end)), start);
   const hasRecordings = first < last;
   const minuteAt = useMemo(() => minute ? minuteOnDay(day, minute, zone) : null,
     [day.start, day.end, minute, zone]);
@@ -59,16 +66,58 @@ export function CoverageView({ day, site, zone, cameras, locations, setDate }: {
       const intervals = coverageIntervals(byCamera.get(camera.id) ?? [], from, to);
       const totals = { ready: 0, recorded: 0, unavailable: 0, gap: 0 };
       for (const interval of intervals) totals[interval.kind] += interval.end - interval.start;
-      return { camera, intervals, totals, place: placeNames.get(camera.location_id ?? "") };
+      const category: Category = totals.ready ? (totals.recorded ? "partial" : "ready")
+        : totals.recorded ? "waiting" : totals.unavailable ? "unavailable" : "gap";
+      return { camera, intervals, totals, category, place: placeNames.get(camera.location_id ?? "") };
     });
   }, [cameras, day.recordings, from, locations, to]);
-  const searchable = rows.filter(row => row.totals.ready > 0).length;
-  const playable = rows.filter(row => row.totals.ready + row.totals.recorded > 0).length;
-  const waiting = rows.filter(row => row.totals.recorded > 0).length;
-  const list = rows.filter(({ camera, totals }) =>
+  const [reasons, setReasons] = useState<Record<string,string>>({});
+  useEffect(() => {
+    let stopped = false;
+    const url = `/v2/sites/${site}/indexing-schedules`;
+    setReasons({});
+    Promise.all([
+      operationsApi<{camera_id:string; state:string; start_after:string; end_before:string|null}[]>(url),
+      operationsApi<{paused:boolean; volume:{paused:boolean}; workers:{recent_workers:number}}>(url + "/workspace"),
+      operationsApi<{cameras:{camera_id:string;paused:boolean;reset_held?:boolean}[]}>(url + "/coverage"),
+    ]).then(([schedules, workspace, coverage]) => {
+      if (stopped) return;
+      const messages: Record<string,string> = {};
+      for (const row of rows) {
+        const id = row.camera.id;
+        const camera = coverage.cameras.find(item => item.camera_id === id);
+        for (const span of row.intervals) {
+          if (span.kind !== "recorded") continue;
+          const plans = schedules.filter(item => item.state !== "completed" && item.camera_id === id &&
+            Date.parse(item.start_after) < span.end && (!item.end_before || Date.parse(item.end_before) > span.start));
+          const key = id + "/" + span.start;
+          if (workspace.paused || camera?.paused || camera?.reset_held) messages[key] = "Indexing paused.";
+          else if (workspace.volume.paused) messages[key] = "Indexing paused for storage.";
+          else if (!plans.length) messages[key] = "No schedule covers this time.";
+          else if (plans.every(item => item.state === "paused")) messages[key] = "Schedule paused.";
+          else if (!plans.some(item => item.state === "active")) messages[key] = "Schedule needs attention.";
+          else if (!plans.some(item => item.state === "active" && Date.parse(item.start_after) <= span.start &&
+            (!item.end_before || Date.parse(item.end_before) >= span.end))) messages[key] = "Check schedule boundaries for this interval.";
+          else if (!workspace.workers.recent_workers) messages[key] = "No recent worker activity.";
+          else messages[key] = span.explanation === "Queued" ? "Queued for indexing." : "Scheduled for indexing.";
+        }
+      }
+      setReasons(messages);
+    }).catch(() => { if (!stopped) setReasons({}); });
+    return () => { stopped = true; };
+  }, [site, rows]);
+  const scoped = rows.filter(({ camera }) =>
     camera.name.toLowerCase().includes(query.trim().toLowerCase()) &&
-    (!location || (camera.location_id ?? "unassigned") === location) &&
-    (filter === "all" || totals[filter] > 0));
+    (!location || (camera.location_id ?? "unassigned") === location));
+  const playable = scoped.filter(row => row.totals.ready + row.totals.recorded > 0).length;
+  const waiting = scoped.filter(row => row.totals.recorded > 0).length;
+  const list = scoped.filter(({ category, totals }) => {
+    if (filter === "all") return true;
+    if (filter === "recorded") return totals.recorded > 0;
+    if (filter === "issues") return totals.unavailable > 0;
+    if (filter === "incomplete") return category !== "ready" || totals.gap + totals.unavailable > 0;
+    return category === filter;
+  });
   const canReset = !!(query || location || filter !== "all" || minute);
   const reset = () => { setQuery(""); setLocation(""); setFilter("all"); setMinute(""); };
 
@@ -82,13 +131,19 @@ export function CoverageView({ day, site, zone, cameras, locations, setDate }: {
         <button type="button" onClick={() => setDate("")}>Latest date</button>
         <span>Times shown in {zone}</span>
       </div>
-      <dl className="coverage-counts">
-        <div><dt>Can watch</dt><dd>{playable} of {rows.length}</dd></div>
-        <div><dt>Can search</dt><dd>{searchable} of {rows.length}</dd></div>
-        <div><dt>Need indexing</dt><dd>{waiting} of {rows.length}</dd></div>
-      </dl>
+      <p>Can watch / {playable} of {scoped.length} cameras / {time(from)} to {time(to)}</p>
+      <div className="coverage-counts">
+        {Object.entries(categories).map(([key, label]) =>
+          <button key={key} aria-pressed={filter === key}
+            onClick={() => setFilter(filter === key ? "all" : key as Category)}>
+            {label}<strong>{scoped.filter(row => row.category === key).length}</strong>
+          </button>)}
+      </div>
+      <button aria-pressed={filter === "incomplete"} onClick={() => setFilter(filter === "incomplete" ? "all" : "incomplete")}>
+        Show incomplete cameras and gaps
+      </button>
       <div className="coverage-overview-note">
-        <p>{minuteAt !== null ? "Counts reflect the selected minute." : "Some cameras are searchable for part of the day."}</p>
+        <p>{minuteAt !== null ? "Counts reflect the selected minute." : "Search readiness covers playable footage only. Gaps appear separately."}</p>
         {waiting > 0 && <a href={`/registry?site=${site}#indexing`}>Check indexing</a>}
       </div>
     </section>
@@ -112,9 +167,10 @@ export function CoverageView({ day, site, zone, cameras, locations, setDate }: {
         <label>Footage status
           <select value={filter} onChange={event => setFilter(event.target.value as typeof filter)}>
             <option value="all">All statuses</option>
-            <option value="ready">Has searchable footage</option>
+            <option value="incomplete">Incomplete or gaps</option>
+            {Object.entries(categories).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
             <option value="recorded">Has watch-only footage</option>
-            <option value="unavailable">Has unavailable recordings</option>
+            <option value="issues">Has unavailable recordings</option>
           </select>
         </label>
         <label>Minute to check <input type="time" aria-label="Filter by minute" value={minute}
@@ -144,13 +200,14 @@ export function CoverageView({ day, site, zone, cameras, locations, setDate }: {
         </ul>
         <p>Open a camera to see exact times, play a clip or start a search.</p>
         <div className="timeline coverage-rows">
-          {list.map(({ camera, place, intervals, totals }) => (
+          {list.map(({ camera, place, intervals, totals, category }) => (
             <details key={camera.id} className="panel coverage-camera" open={!!expanded[camera.id]}
               onToggle={event => {
                 const open = event.currentTarget.open;
                 if (open !== !!expanded[camera.id]) setExpanded(old => ({...old, [camera.id]: open}));
               }}>
               <summary>
+                <span>{categories[category]}{totals.gap > 0 && category !== "gap" && " - Recording gaps"}{totals.unavailable > 0 && category !== "unavailable" && " - Source issue"}</span>
                 <span className="coverage-camera-heading">
                   <strong>{camera.name}</strong>
                   <small>{place ?? "Location unassigned"}</small>
@@ -175,8 +232,12 @@ export function CoverageView({ day, site, zone, cameras, locations, setDate }: {
                       <strong>{time(start)} to {time(end)}</strong>
                       <span>{coverageLabels[kind]}</span>
                       {kind === "unavailable" && explanation && <small>{explanation}</small>}
-                      {kind === "recorded" && explanation === "Failed" && <small>Indexing needs attention.</small>}
-                      {kind === "recorded" && explanation === "Processing" && <small>Indexing in progress.</small>}
+                      {kind === "recorded" && <small>
+                        {explanation === "Failed" ? "Indexing needs attention." :
+                          explanation === "Processing" ? "Indexing in progress." :
+                          explanation === "Expired" ? "Search data expired." :
+                          reasons[camera.id + "/" + start] ?? "Check indexing status."}{" "}
+                        <a href={`/registry?site=${site}#indexing`}>Check indexing</a></small>}
                     </div>
                     <div className="coverage-interval-actions">
                       {clip && <Watch site={site} id={clip.id} start={clip.start} end={clip.end}

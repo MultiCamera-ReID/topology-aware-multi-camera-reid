@@ -17,7 +17,7 @@ def check(browser, width):
     payload = page.request.get(api).json()
     page.goto(f"{args.url}/coverage?site={args.site}")
     overview = page.get_by_role("region", name="Coverage overview")
-    expect(overview.get_by_text("Can search")).to_be_visible()
+    expect(overview.locator(".coverage-counts button").first).to_be_visible()
     expect(page.get_by_role("list", name="Coverage legend")).to_be_visible()
     expect(page.get_by_text("Recorded hours", exact=False)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
@@ -49,6 +49,66 @@ def check(browser, width):
     expect(page.get_by_text("Recorded hours", exact=False)).to_be_visible()
 
     camera_id = payload["recordings"][0]["camera"]
+    ids = list(dict.fromkeys(row["camera"] for row in payload["recordings"]))
+    template = next(row for row in payload["recordings"] if row["segments"])
+    def sample(i, camera):
+        segments = [dict(segment, stages=dict(a="complete", b="complete", c="complete"))
+                    for segment in template["segments"]]
+        middle = page.evaluate("(r) => new Date((Date.parse(r.start)+Date.parse(r.end))/2).toISOString()", template)
+        span = dict(segments[0], starts_at=template["start"], ends_at=template["end"] if i < 3 else middle)
+        return dict(template, camera=camera, segments=[span], issue=None)
+    fixture = [sample(i,c) for i,c in enumerate(ids)]
+    page.route(api, lambda route: route.fulfill(json=dict(payload,recordings=fixture)))
+    page.reload()
+    cards = overview.locator(".coverage-counts button strong")
+    expect(cards).to_have_text(["3","5","0","0","0"])
+    overview.locator(".coverage-counts button").nth(1).click()
+    expect(page.locator(".coverage-camera")).to_have_count(5)
+    page.get_by_role("button", name="Clear filters").click()
+    page.unroute(api)
+    # Mixed sources: one overlap, one absent camera, one zero-duration clip.
+    mixed = fixture[:6] + [fixture[0], dict(fixture[6], end=fixture[6]["start"])]
+    page.route(api, lambda route: route.fulfill(json=dict(payload, recordings=mixed)))
+    page.reload()
+    expect(cards).to_have_text(["2","3","0","1","2"])
+    page.unroute(api)
+    schedules = api.removesuffix("/archive") + "/indexing-schedules"
+    page.route(schedules+"/workspace", lambda route: route.fulfill(json={"paused": False,"volume":{"paused":False},"workers":{"recent_workers":1}}))
+    page.route(schedules+"/coverage", lambda route: route.fulfill(json={"cameras":[]}))
+    for state, message in [("completed","No schedule covers this time."), ("paused","Schedule paused.")]:
+        plan = dict(camera_id=ids[3], state=state, start_after=template["start"], end_before=template["end"])
+        page.route(schedules, lambda route: route.fulfill(json=[plan]))
+        page.route(api, lambda route: route.fulfill(json=dict(payload, recordings=fixture)))
+        page.reload()
+        expect(cards).to_have_text(["3","5","0","0","0"])
+        overview.locator(".coverage-counts button").nth(1).click()
+        camera.locator("summary").click()
+        expect(camera.get_by_text(message, exact=False).first).to_be_visible()
+        page.unroute(schedules)
+        page.unroute(api)
+    target = ids[2]
+    clip = dict(template, camera=target, start="2026-12-25T07:15:00Z", end="2026-12-25T07:20:00Z")
+    clip["segments"] = [dict(fixture[0]["segments"][0], starts_at=clip["start"], ends_at=clip["end"])]
+    page.route(api, lambda route: route.fulfill(json=dict(payload, recordings=[clip])))
+    page.reload()
+    expect(cards).to_have_text(["1","0","0","0","7"])
+    page.locator("nav").get_by_text("Search", exact=True).click()
+    page.locator("textarea:visible").first.fill("original draft")
+    page.locator("nav").get_by_text("Coverage", exact=True).click()
+    overview.locator(".coverage-counts button").nth(0).click()
+    camera.locator("summary").click()
+    camera.get_by_text("Search this interval", exact=True).first.click()
+    from urllib.parse import parse_qs, urlsplit
+    params = parse_qs(urlsplit(page.url).query)
+    assert params["camera"] == [target] and params["start"] == ["2026-12-25T07:15:00.000Z"]
+    assert params["end"] == ["2026-12-25T07:20:00.000Z"]
+    expect(page.locator("textarea:visible").first).to_have_value("")
+    expect(page.get_by_role("button", name="2026-12-25T12:45:00 to 2026-12-25T12:50:00 Asia/Kolkata")).to_be_visible()
+    page.unroute(api)
+    page.go_back()
+    page.locator("nav").get_by_text("Search", exact=True).click()
+    expect(page.locator("textarea:visible").first).to_have_value("original draft")
+    page.locator("nav").get_by_text("Coverage", exact=True).click()
     modified = dict(
         payload,
         recordings=[

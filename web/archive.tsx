@@ -1,3 +1,4 @@
+import { reviewStatus } from "./review-status";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   Aperture,
@@ -657,15 +658,7 @@ function Past({ site }: { site: Site }) {
                 </p>
                 <span>
                   Submitted {when(j.created_at)} ·{" "}
-                  {["cancelled", "paused"].includes(j.state)
-                    ? j.state
-                    : j.review_expired || j.evicted
-                      ? "Expired"
-                      : j.failed
-                        ? "Issues"
-                        : j.done === j.total
-                          ? "Search finished"
-                          : "In progress"}{" "}
+                  {reviewStatus(j.state, Boolean(j.review_expired || j.evicted), Boolean(j.failed), j.done === j.total)}{" "}
                   · {j.done}/{j.total} jobs complete
                 </span>
                 <details><summary>Details</summary>

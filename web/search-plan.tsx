@@ -1,3 +1,4 @@
+import { reviewStatus } from "./review-status";
 import { useId, useRef } from "react";
 import { useWorkspaceActive } from "./workspace-active";
 import { usePhotoPicker, inputLabel } from "./photo-picker";
@@ -764,7 +765,7 @@ export function SearchPlan({
   useEffect(() => {
     setResultIssue("");
     setPhase("");
-    setIndexedOnly(false);
+    setIndexedOnly(Boolean(savedJourney));
     setIssues([]);
   }, [siteId, requestId]);
 
@@ -791,7 +792,7 @@ export function SearchPlan({
         if (stopped) return;
         const counts = status.work;
         title(status.prompt || "");
-        setIndexedOnly(Boolean(status.indexed_only) || Boolean(savedJourney));
+        if (!savedJourney) setIndexedOnly(Boolean(status.indexed_only));
         saveScope(status.interpretation);
         setPhase(
           status.index_changed
@@ -804,13 +805,13 @@ export function SearchPlan({
         if (
           status.index_changed ||
           status.evicted ||
-          ["paused", "cancelled"].includes(status.status)
+          ["paused", "cancelled", "failed"].includes(status.status)
         ) {
           finished = true;
           setSearchResults(undefined);
           return;
         }
-        if (!counts) return;
+        if (!counts) throw new Error("Search progress unavailable. Retry review.");
         if (counts.queued + counts.leased > 0) {
           setSearchResults((old) => ({
             ...old,
@@ -1397,14 +1398,18 @@ export function SearchPlan({
             <div>
               <p className="eyebrow">Archive search</p>
               <h2>
-                {resultIssue ? "Review unavailable" : (searchResults?.status ?? (phase==="completed" || phase==="partial" ? "Finding matches" : phase)).replaceAll("_", " ") ||
-                  "queued"}
+                {journeyOpen && activeLock?.journeyId ? "Saved journey"
+                  : resultIssue ? (/expired/i.test(resultIssue) ? "Expired" : "Review unavailable")
+                  : searchResults?.status === "completed" && !searchResults.results.length ? "No matches"
+                  : !phase && !searchResults ? "Loading review"
+                  : reviewStatus(phase, phase === "expired", searchResults?.status === "partial_results",
+                      searchResults ? searchResults.status !== "processing" : ["completed", "partial"].includes(phase))}
               </h2>
             </div>
             <span className="status-pill">{inputLabel(saved?.input_mode)}</span>
           </div>
           {resultIssue && <div role="alert" className="plan-note">{resultIssue}{" "}
-            <button className="watch" onClick={()=>{setResultIssue("");refreshNow(n=>n+1);}}>Retry review</button>
+            {!/expired/i.test(resultIssue) && <button className="watch" onClick={()=>{setResultIssue("");setPhase("");refreshNow(n=>n+1);}}>Retry review</button>}
           </div>}
           <p>{reviewTitle}</p>
           {saved?.input_mode && saved.input_mode !== "text" && <button type="button" className="watch" disabled={busy}
