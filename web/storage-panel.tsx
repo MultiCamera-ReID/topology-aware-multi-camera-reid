@@ -1,4 +1,4 @@
-import { useWorkspaceActive } from "./workspace-active";
+import { useUnsavedWork, useWorkspaceActive } from "./workspace-active";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { operationsApi, storageSize } from "./indexing-panel";
 import "./archive-operations.css";
@@ -161,6 +161,7 @@ export function StoragePanel({ site, zone, initialCamera = "" }:
   const workspaceActive = useWorkspaceActive();
   const policySignature = data ? JSON.stringify(data.policy) : undefined;
   const policyChanged = editingPolicy !== undefined && editingPolicy !== policySignature;
+  useUnsavedWork("storage-retention", editingPolicy ? "Retention settings" : null);
   const rollingDays = Number(rollingDraft ?? data?.policy.rolling_days);
   const validRollingDays = Number.isInteger(rollingDays) && rollingDays >= 1 && rollingDays <= 365;
   const stamp = (value: string) =>

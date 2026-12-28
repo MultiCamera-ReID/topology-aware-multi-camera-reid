@@ -1,4 +1,4 @@
-import { useWorkspaceActive } from "./workspace-active";
+import { useUnsavedWork, useWorkspaceActive } from "./workspace-active";
 import {
   useEffect,
   useId,
@@ -412,7 +412,24 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
     top: number;
   } | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  const savedScroll = useRef<[number, number]>([0, 0]);
   const renderedZoom = useRef(zoom);
+  useLayoutEffect(() => {
+    const view = viewport.current;
+    if (!view || !workspaceActive) return;
+    if (savedScroll.current[0] || savedScroll.current[1]) {
+      view.scrollTo(savedScroll.current[0], savedScroll.current[1]);
+    }
+  }, [workspaceActive]);
+  useEffect(() => {
+    const view = viewport.current;
+    if (!view) return;
+    const track = () => {
+      if (workspaceActive) savedScroll.current = [view.scrollLeft, view.scrollTop];
+    };
+    view.addEventListener("scroll", track, { passive: true });
+    return () => view.removeEventListener("scroll", track);
+  }, [workspaceActive]);
   const pinch = useRef<{ scale: number; anchor: Point; cursor: Point } | null>(
     null,
   );
@@ -578,6 +595,13 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
       .catch(reason => { if (live) setError(String(reason)); });
     return () => { live = false; };
   }, [workspaceActive, url, site]);
+
+  const mapChanges = Boolean(content && published && contentKey(content) !== contentKey(published));
+  const mapMatchesSaved = Boolean(
+    content && savedDraft && savedDraft.base_revision === base &&
+    contentKey(savedDraft) === contentKey(content),
+  );
+  useUnsavedWork("camera-map", mapChanges && !mapMatchesSaved ? "Camera map edits" : null);
 
   if (!content || !published || !registry)
     return (

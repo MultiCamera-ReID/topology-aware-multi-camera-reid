@@ -1,8 +1,9 @@
 """FastAPI application entry point."""
 
 from contextlib import asynccontextmanager
+from uuid import UUID
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
 
 from app.api.archive_imports import import_loop
 from app.api.archive_imports import router as archive_imports
@@ -22,8 +23,9 @@ from app.api.match_review import router as match_review
 from app.api.on_demand import router as on_demand
 from app.api.playback import router as playback
 from app.api.processing import router as processing
+from app.api.registry import require_site
 from app.api.registry import router as registry
-from app.api.runs import router
+from app.api.runs import SessionDep, router
 from app.api.search_photos import photos
 from app.api.search_photos import router as search_photos
 from app.api.search_plans import router as search_plans
@@ -87,10 +89,23 @@ async def lifespan(_app):
         updates_thread.join(timeout=5)
 
 
+def enforce_site_access(request: Request, db: SessionDep) -> None:
+    """Enforce explicit site classification on every /v2/sites/{site} route."""
+    raw = request.path_params.get("site")
+    if raw is None or not request.url.path.startswith("/v2/sites/"):
+        return
+    try:
+        site_id = raw if isinstance(raw, UUID) else UUID(str(raw))
+    except ValueError:
+        return
+    require_site(db, site_id)
+
+
 app = FastAPI(
     title="Topology-Aware Multi-Camera Re-ID API",
     version="0.1.0",
     lifespan=lifespan,
+    dependencies=[Depends(enforce_site_access)],
 )
 
 

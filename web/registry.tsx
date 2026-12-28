@@ -37,17 +37,19 @@ async function request<T>(path:string,method="GET",body?:object):Promise<T>{
   return response.json();
 }
 
-type Site = Entry & {timezone:string};
+type SiteKind = "standard" | "demo" | "qa";
+type Site = Entry & {timezone:string; site_kind?: SiteKind};
 
-export function SiteForm({current, beforeSave}:{current?:Site; beforeSave?:()=>boolean}) {
+export function SiteForm({current, beforeSave, allowTestSites = false}:{current?:Site; beforeSave?:()=>boolean; allowTestSites?:boolean}) {
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const [zone,setZone]=useState(current?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [siteKind,setSiteKind]=useState<SiteKind>(current?.site_kind ?? "standard");
   const [confirmed,confirmZone]=useState(false);
   async function save(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     if (!confirmed || busy || (beforeSave && !beforeSave())) return;
-    const fields=Object.fromEntries(new FormData(event.currentTarget));
+    const fields={...Object.fromEntries(new FormData(event.currentTarget)), ...(allowTestSites ? {site_kind: siteKind} : {})};
     setBusy(true);
     try {
       const site=await request<Site>(current?"/"+current.id:"",current?"PUT":"POST",fields);
@@ -60,6 +62,13 @@ export function SiteForm({current, beforeSave}:{current?:Site; beforeSave?:()=>b
     <label>Time zone<input name="timezone" required list="site-zones" value={zone}
       onChange={e=>{setZone(e.target.value);confirmZone(false);}}/></label>
     <datalist id="site-zones">{Intl.supportedValuesOf?.("timeZone").map(z=><option key={z} value={z}/>)}</datalist>
+    {allowTestSites && <label>Site classification
+      <select name="site_kind" value={siteKind} onChange={e=>setSiteKind(e.target.value as SiteKind)}>
+        <option value="standard">Standard (visible to operators)</option>
+        <option value="demo">Demo (hidden from operator mode)</option>
+        <option value="qa">QA / test (hidden from operator mode)</option>
+      </select>
+    </label>}
     <label className="zoneConfirm"><input type="checkbox" required checked={confirmed} onChange={e=>confirmZone(e.target.checked)}/>
       My recordings use {zone || "this time zone"}</label>
     {error && <p role="alert">{error}</p>}

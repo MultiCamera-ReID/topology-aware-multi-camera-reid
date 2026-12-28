@@ -4,11 +4,11 @@ import json
 import os
 from datetime import UTC
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import (
     AwareDatetime,
     BaseModel,
@@ -37,14 +37,36 @@ class Name(BaseModel):
     name: Label
 
 
+SiteKind = Literal["standard", "demo", "qa"]
+
+
+def test_sites_allowed() -> bool:
+    """Only an explicit server setting unlocks demo/QA sites before M16 accounts."""
+    return os.getenv("ARCHIVE_ALLOW_TEST_SITES", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+
+
+def require_test_site_access(kind: str) -> None:
+    if kind != "standard" and not test_sites_allowed():
+        raise HTTPException(
+            403,
+            "This site is classified as a test or demo site and is unavailable in operator mode.",
+        )
+
+
 class Site(Name):
     timezone: Label
+    site_kind: SiteKind = "standard"
 
 
 class SiteEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: Label | None = None
     timezone: Label | None = None
+    site_kind: SiteKind | None = None
 
 
 class Location(Name):
@@ -160,21 +182,31 @@ def edit_site(site: UUID, body: SiteEdit, db: SessionDep):
             ZoneInfo(changes["timezone"])
         except (ValueError, ZoneInfoNotFoundError) as error:
             raise HTTPException(422, "Choose an IANA time zone") from error
+    if "site_kind" in changes:
+        require_test_site_access(changes["site_kind"])
     require_site(db, site, lock=True)
     return save(
         db,
         """UPDATE archive_sites SET name=coalesce(:name,name),
-        timezone=coalesce(:timezone,timezone) WHERE id=:site RETURNING *""",
-        dict(site=site, name=changes.get("name"), timezone=changes.get("timezone")),
+        timezone=coalesce(:timezone,timezone),
+        site_kind=coalesce(:site_kind,site_kind) WHERE id=:site RETURNING *""",
+        dict(
+            site=site,
+            name=changes.get("name"),
+            timezone=changes.get("timezone"),
+            site_kind=changes.get("site_kind"),
+        ),
     )
 
 
 def require_site(db, site, *, lock=False):
-    sql = "SELECT id FROM archive_sites WHERE id=:site"
+    sql = "SELECT id, site_kind FROM archive_sites WHERE id=:site"
     if lock:
         sql += " FOR UPDATE"
-    if db.scalar(text(sql), {"site": site}) is None:
+    row = db.execute(text(sql), {"site": site}).mappings().one_or_none()
+    if row is None:
         raise HTTPException(404, "Unknown site")
+    require_test_site_access(row["site_kind"])
 
 
 def save(db, statement, params):
@@ -194,11 +226,14 @@ def save(db, statement, params):
 
 
 @router.get("")
-def sites(db: SessionDep):
+def sites(db: SessionDep, response: Response):
+    allow_test = test_sites_allowed()
+    response.headers["X-Site-Access-Mode"] = "admin" if allow_test else "operator"
+    where = "" if allow_test else "WHERE site.site_kind = 'standard'"
     return (
         db.execute(
             text(
-                """SELECT site.id,site.name,site.timezone,
+                f"""SELECT site.id,site.name,site.timezone,site.site_kind,
                 EXISTS (
                     SELECT 1 FROM archive_recording_revisions revision
                     JOIN archive_revision_status status
@@ -208,6 +243,7 @@ def sites(db: SessionDep):
                       AND status.available
                 ) AS has_archive
                 FROM archive_sites site
+                {where}
                 ORDER BY has_archive DESC,site.name,site.id"""
             )
         )
@@ -218,6 +254,7 @@ def sites(db: SessionDep):
 
 @router.post("", status_code=201)
 def create_site(body: Site, db: SessionDep):
+    require_test_site_access(body.site_kind)
     try:
         ZoneInfo(body.timezone)
     except (ValueError, ZoneInfoNotFoundError) as error:
@@ -226,8 +263,8 @@ def create_site(body: Site, db: SessionDep):
         row = (
             db.execute(
                 text(
-                    "INSERT INTO archive_sites(name,timezone) "
-                    "VALUES (:name,:timezone) RETURNING *"
+                    "INSERT INTO archive_sites(name,timezone,site_kind) "
+                    "VALUES (:name,:timezone,:site_kind) RETURNING *"
                 ),
                 body.model_dump(),
             )

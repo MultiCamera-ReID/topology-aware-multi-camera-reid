@@ -1,7 +1,7 @@
 import type { FrameDraft } from "./paused-frame";
 import { reviewStatus } from "./review-status";
 import { useId, useRef } from "react";
-import { useWorkspaceActive } from "./workspace-active";
+import { useUnsavedWork, useWorkspaceActive } from "./workspace-active";
 import { usePhotoPicker, inputLabel } from "./photo-picker";
 import { SearchPhoto } from "./search-photo";
 import { Watch } from "./archive";
@@ -283,6 +283,8 @@ export function SearchPlan({
   capture,
   interval,
   savedJourney = "",
+  origin,
+  reloaded = false,
   setRequestUrl,
 }: {
   initial: string;
@@ -290,6 +292,8 @@ export function SearchPlan({
   resume: string;
   savedJourney?: string;
   interval?: { camera: string; start: string; end: string; zone: string };
+  origin?: { label: string; returnTo: () => void };
+  reloaded?: boolean;
   setRequestUrl: (request: string) => void;
 }) {
   const [sites, setSites] = useState<Site[]>([]);
@@ -330,6 +334,10 @@ export function SearchPlan({
   const [journeysReload, setJourneysReload] = useState(0);
   const [journeyOpen, setJourneyOpen] = useState(false);
   const [reviewDirty, setReviewDirty] = useState(false);
+  useUnsavedWork(
+    "journey-review:" + fieldId,
+    reviewDirty ? "Journey review decisions" : null,
+  );
   useEffect(() => {
     if (!reviewDirty) return;
     const beforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -445,6 +453,10 @@ export function SearchPlan({
     setResult(undefined); setContext(""); setPending(""); setError(""); setFollowUp("");
     markDirty(true); requirePhoto(false);
   }, () => setShowOrigin(false));
+  useUnsavedWork(
+    "search-draft:" + fieldId,
+    !requestId && (prompt.trim() || attachment.ready || dirty) ? "Search draft" : null,
+  );
   useEffect(() => {
     if (!capture?.image) return;
     const file = capture.image;
@@ -688,11 +700,13 @@ export function SearchPlan({
   }, [cameras, locations]);
 
   useEffect(() => {
+    let live = true;
     api<Site[]>("/v2/sites")
       .then((items) => {
-        setSites(items);
+        if (live) setSites(items);
       })
-      .catch((reason) => setError(String(reason)));
+      .catch((reason) => { if (live) setError(String(reason)); });
+    return () => { live = false; };
   }, []);
   useEffect(() => {
     if (!siteId || !workspaceActive) return;
@@ -991,6 +1005,22 @@ export function SearchPlan({
           <p>Use a photo, a description or both. Choose when to search.</p>
         </div>
       </section>
+      {origin && !capture && <section className="paused-source" aria-label="Return to previous view">
+        <div>
+          <strong>Opened from {origin.label}</strong>
+          <p>This investigation is kept separate from any previous Search draft.</p>
+        </div>
+        <button type="button" className="watch" onClick={() => {
+          if (canReplaceReview()) origin.returnTo();
+        }}>
+          Return to {origin.label}
+        </button>
+      </section>}
+      {reloaded && !capture && !attachment.ready && !requestId && (
+        <p className="plan-note" role="status">
+          After a page reload, temporary photos and paused-frame selections are cleared for privacy and must be reattached.
+        </p>
+      )}
       {capture && <section className="paused-source" aria-label="Playback reference">
         <div>
           {showOrigin && <strong>{capture.camera} / <time dateTime={capture.observed}>

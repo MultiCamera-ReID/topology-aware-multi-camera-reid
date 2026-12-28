@@ -33,6 +33,9 @@ def check_workspace(page, url, site):
     navigation = page.get_by_role("navigation")
 
     def tab(name):
+        menu = page.get_by_role("button", name="Navigation menu")
+        if menu.is_visible() and menu.get_attribute("aria-expanded") != "true":
+            menu.click()
         navigation.get_by_role("link", name=name, exact=True).click()
 
     tab("Search")
@@ -165,7 +168,12 @@ def check_saved_journey(page, url, site, request):
     if not start.is_visible():
         page.locator(".journey-review details > summary").filter(has_text="Investigation scope").first.click()
     start.fill("2026-12-25T12:55:01")
+    menu = page.get_by_role("button", name="Navigation menu")
+    if menu.is_visible() and menu.get_attribute("aria-expanded") != "true":
+        menu.click()
     page.get_by_role("navigation").get_by_role("link", name="Storage").click()
+    if menu.is_visible() and menu.get_attribute("aria-expanded") != "true":
+        menu.click()
     page.get_by_role("navigation").get_by_role("link", name="Search").click()
     expect(start).to_have_value("2026-12-25T12:55:01")
 

@@ -1,6 +1,6 @@
 # PersonReId revised implementation plan
 
-**Current roadmap for projectV2 · 28 December 2026** — [R8h-local](V2_R8H_LOCAL.md) and [R9a–R9g](V2_R9_IMPLEMENTATION_PLAN.md) passed local checks. The owner reviewed EDIT-028 through EDIT-040. R10a through R10h passed local checks. Continue with [R10i](V2_R10_IMPLEMENTATION_PLAN.md#r10i--keep-navigation-and-work-predictable). R9h and R10k local acceptance remain pending.
+**Current roadmap for projectV2 · 28 December 2026** — [R8h-local](V2_R8H_LOCAL.md) and [R9a–R9g](V2_R9_IMPLEMENTATION_PLAN.md) passed local checks. The owner reviewed EDIT-028 through EDIT-040. R10a through R10i passed local checks (R10h committed as `9781463`). Continue with [R10j](V2_R10_IMPLEMENTATION_PLAN.md#r10j--clarify-storage-and-standardize-feedback). R9h and R10k local acceptance remain pending.
 
 Keep R0 through R7 as the implementation baseline. R8 through R10 refine the operator workflow before installation and recovery. M17 remains the final fine-tuning and evaluation milestone. The original M0 through M15 records describe the earlier implementation.
 

@@ -6,6 +6,7 @@ import {
   CalendarDays,
   Grid2X2,
   History,
+  Menu,
   Network,
   Search,
   Settings2,
@@ -22,11 +23,17 @@ import { inputLabel } from "./photo-picker";
 import { SearchPlan } from "./search-plan";
 import { StoragePanel } from "./storage-panel";
 import { TopologyMap } from "./topology-map";
-import { WorkspaceActive, useWorkspaceActive } from "./workspace-active";
+import {
+  UnsavedWorkContext,
+  WorkspaceActive,
+  clearTemporarySiteState,
+  useWorkspaceActive,
+} from "./workspace-active";
 import "./archive.css";
 
 type Entry = { id: string; name: string };
-type Site = Entry & { timezone: string; has_archive: boolean };
+type SiteKind = "standard" | "demo" | "qa";
+type Site = Entry & { timezone: string; has_archive: boolean; site_kind?: SiteKind };
 type Info = {
   cameras: (Entry & { location_id: string | null })[];
   locations: Place[];
@@ -52,12 +59,13 @@ const millis = (s: string) => Date.parse(s);
 const clock = (s: string, zone: string) =>
   new Date(s).toLocaleTimeString("en-GB", { timeZone: zone });
 const base = (site: string) => "/v2/sites/" + site;
-async function read<T>(url: string, method = "GET", body?: object): Promise<T> {
+async function read<T>(url: string, method = "GET", body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     cache: "no-store",
+    signal,
   });
   const value = await response.json().catch(() => null);
   if (!response.ok || value === null)
@@ -81,12 +89,17 @@ function Load<T>({
   useEffect(() => {
     if (!active) return;
     let live = true;
-    read<T>(url)
+    const controller = new AbortController();
+    read<T>(url, "GET", undefined, controller.signal)
       .then((value) => live && set({ url, value }))
-      .catch((e) => live && set(previous => previous?.url === url
-        ? { ...previous, error: e.message } : { url, error: e.message }));
+      .catch((e) => {
+        if (!live || controller.signal.aborted) return;
+        set(previous => previous?.url === url
+          ? { ...previous, error: e.message } : { url, error: e.message });
+      });
     return () => {
       live = false;
+      controller.abort();
     };
   }, [url, retry, active]);
   if (!data || data.url !== url) return <p role="status">Loading…</p>;
@@ -100,14 +113,36 @@ function Load<T>({
     {data.value !== undefined && children(data.value)}
   </>;
 }
+type WorkspaceOrigin = {
+  workspace: Workspace;
+  label: string;
+};
 type Workspace = {
   capture?: FrameDraft;
+  origin?: WorkspaceOrigin;
   key: string;
   url: URL;
   scroll?: [number, number];
   focus?: HTMLElement;
   media?: HTMLMediaElement[];
 };
+
+const isHardReload = (() => {
+  try {
+    const entry = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    return entry?.type === "reload";
+  } catch {
+    return false;
+  }
+})();
+
+function workspaceLabel(pathname: string) {
+  return links.find(([path]) => path === pathname)?.[1] ?? "previous view";
+}
+
+function siteKindLabel(kind?: SiteKind) {
+  return kind === "demo" ? "Demo" : kind === "qa" ? "QA" : "";
+}
 
 function workspace(url: URL): Workspace {
   const params = new URLSearchParams(url.search);
@@ -117,17 +152,91 @@ function workspace(url: URL): Workspace {
 }
 
 export function Archive() {
-  return <Load<Site[]> url="/v2/sites">{sites => {
-    const requested = new URLSearchParams(location.search).get("site");
-    const current = sites.find(site => site.id === requested) ??
-      sites.find(site => site.id === localStorage.getItem("archive.site")) ?? sites[0];
-    return <ArchiveWorkspaces key={current?.id} sites={sites} current={current} />;
-  }}</Load>;
+  const [state, setState] = useState<{ sites: Site[]; allowTestSites: boolean; error?: string }>();
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const controller = new AbortController();
+    fetch("/v2/sites", { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        const value = await response.json().catch(() => null);
+        if (!response.ok || !Array.isArray(value)) {
+          throw Error(typeof value?.detail === "string" ? value.detail : "Unable to load sites. Check the service and try again.");
+        }
+        const allowTestSites = response.headers.get("X-Site-Access-Mode") === "admin";
+        if (live) setState({ sites: value, allowTestSites });
+      })
+      .catch(error => {
+        if (!live || controller.signal.aborted) return;
+        setState(previous => ({ sites: previous?.sites ?? [], allowTestSites: previous?.allowTestSites ?? false, error: error.message }));
+      });
+    return () => { live = false; controller.abort(); };
+  }, [retry]);
+  if (!state) return <p role="status">Loading…</p>;
+  if (state.error && !state.sites.length) {
+    return <p role="alert">{state.error} <button onClick={() => setRetry(n => n + 1)}>Try again</button></p>;
+  }
+  const requested = new URLSearchParams(location.search).get("site");
+  const requestedMissing = Boolean(requested && !state.sites.some(site => site.id === requested));
+  if (requestedMissing) {
+    return (
+      <main className="arcSiteBlocked" role="alert">
+        <h1>Site unavailable or restricted</h1>
+        <p>
+          This link points to a site that does not exist or is not available in your current view.
+          No other site was opened, and the link&apos;s request details were not applied.
+        </p>
+        {state.sites.length > 0 ? (
+          <section aria-label="Authorized sites">
+            <h2>Choose an authorized site</h2>
+            <ul>
+              {state.sites.map(item => (
+                <li key={item.id}>
+                  <a className="action" href={"/?site=" + encodeURIComponent(item.id)}>
+                    {item.name}
+                    {siteKindLabel(item.site_kind) ? ` (${siteKindLabel(item.site_kind)})` : ""}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : (
+          <p>No authorized sites are currently available. Contact your administrator.</p>
+        )}
+      </main>
+    );
+  }
+  const current = state.sites.find(site => site.id === requested) ??
+    state.sites.find(site => site.id === localStorage.getItem("archive.site")) ?? state.sites[0];
+  return <ArchiveWorkspaces
+    key={current?.id}
+    sites={state.sites}
+    current={current}
+    allowTestSites={state.allowTestSites}
+    loadError={state.error}
+    onRetrySites={() => setRetry(n => n + 1)}
+  />;
 }
 
-function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }) {
+function ArchiveWorkspaces({
+  sites,
+  current,
+  allowTestSites = false,
+  loadError = "",
+  onRetrySites,
+}: {
+  sites: Site[];
+  current?: Site;
+  allowTestSites?: boolean;
+  loadError?: string;
+  onRetrySites?: () => void;
+}) {
   const site = current?.id ?? "";
   const admin = useRef<HTMLDialogElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [siteQuery, setSiteQuery] = useState("");
   const [createSite,setCreateSite] = useState(false);
   const [initial] = useState(() => workspace(new URL(location.href)));
   const serial = useRef(0);
@@ -136,10 +245,62 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
   const entries = useRef(new Map([[initial.key, initial]]));
   const mounted = useRef(new Map<string, HTMLDivElement>());
   const selected = useRef(initial);
-  const changed = useRef(false);
+  const dirtySources = useRef(new Map<string, string>());
+  const unsavedRegistry = useRef({
+    setDirty: (source: string, label: string | null) => {
+      if (label) dirtySources.current.set(source, label);
+      else dirtySources.current.delete(source);
+    },
+    getReasons: () => [...new Set(dirtySources.current.values())],
+  });
   const anchor = useRef(initial.url.hash);
   const route = active.url.pathname;
+  const activeLabel = workspaceLabel(route);
   const href = (path: string) => path + "?site=" + site;
+  const filteredSites = sites.filter(item =>
+    !siteQuery.trim() ||
+    item.id === site ||
+    item.name.toLowerCase().includes(siteQuery.trim().toLowerCase()) ||
+    (item.site_kind ?? "standard").toLowerCase().includes(siteQuery.trim().toLowerCase()),
+  );
+
+  function unsavedPrompt(action: string) {
+    const reasons = unsavedRegistry.current.getReasons();
+    if (!reasons.length) return true;
+    return window.confirm(`${action}\n\nUnsaved work: ${reasons.join(", ")}.`);
+  }
+
+  function closeMenu(restoreFocus = false) {
+    setMenuOpen(false);
+    if (restoreFocus) requestAnimationFrame(() => menuButton.current?.focus({ preventScroll: true }));
+  }
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeMenu(true);
+        return;
+      }
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      const items = Array.from(navRef.current?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []);
+      if (!items.length) return;
+      const index = items.indexOf(document.activeElement as HTMLAnchorElement);
+      event.preventDefault();
+      if (event.key === "Home") items[0].focus();
+      else if (event.key === "End") items[items.length - 1].focus();
+      else if (event.key === "ArrowDown") items[(index + 1 + items.length) % items.length].focus();
+      else items[(index - 1 + items.length) % items.length].focus();
+    };
+    document.addEventListener("keydown", onKey);
+    requestAnimationFrame(() => {
+      const currentLink = navRef.current?.querySelector<HTMLAnchorElement>("a[aria-current='page']") ??
+        navRef.current?.querySelector<HTMLAnchorElement>("a[href]");
+      currentLink?.focus({ preventScroll: true });
+    });
+    return () => document.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
 
   function show(next: Workspace, hash: string) {
     if (selected.current !== next) {
@@ -194,7 +355,9 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
   }, [active]);
 
   function switchSite(id: string) {
-    if (changed.current && !window.confirm("Switch sites? Unsaved work in these tabs will be cleared.")) return;
+    if (!id || id === site) return;
+    if (!unsavedPrompt("Switch sites? Unsaved work in this session will be cleared.")) return;
+    clearTemporarySiteState(site);
     localStorage.setItem("archive.site", id);
     location.assign(route + "?site=" + id);
   }
@@ -209,11 +372,23 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
     if (destination && destination !== site) return;
     event.preventDefault();
     if (site) url.searchParams.set("site", site);
-    const fallback = url.pathname === "/investigate" && link.hasAttribute("data-workspace-tab") &&
-      !entries.current.has("/investigate?")
-      ? [...entries.current.values()].reverse().find(entry => entry.url.pathname === "/investigate")
+    const isTab = link.hasAttribute("data-workspace-tab");
+    const fallback = url.pathname === "/investigate" && isTab
+      ? entries.current.get("/investigate?") ??
+        [...entries.current.values()].find(entry => entry.url.pathname === "/investigate" && !entry.capture && !entry.origin)
       : undefined;
     const next = link.getAttribute("href")?.startsWith("#") ? selected.current : fallback ?? lookup(url);
+    if (!isTab && url.pathname === "/investigate" && next !== selected.current) {
+      const fromPath = selected.current.url.pathname;
+      const incoming = url.searchParams.has("camera") || url.searchParams.has("start") ||
+        url.searchParams.has("request") || url.searchParams.has("journey");
+      if (incoming && !next.origin) {
+        next.origin = {
+          workspace: selected.current,
+          label: fromPath === "/investigate" ? "previous Search draft" : workspaceLabel(fromPath),
+        };
+      }
+    }
     const address = new URL(next.url);
     address.hash = url.hash;
     if (address.href !== location.href || next !== selected.current) {
@@ -223,6 +398,7 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
       Array.from(mounted.current.get(next.key)?.querySelectorAll("[id]") ?? [])
         .find(element => "#" + element.id === url.hash)?.scrollIntoView();
     }
+    if (isTab) closeMenu(false);
     show(next, url.hash);
   }
 
@@ -245,12 +421,28 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
   }
 
   return (
+    <UnsavedWorkContext.Provider value={unsavedRegistry.current}>
     <IndexFeedProvider key={site} site={site}>
     <FrameSearch.Provider value={openFrame}>
     <div className="arc" onClick={navigate}>
-      <aside>
-        <a className="arcLogo" href={href("/")}><Aperture /> PersonReId</a>
-        <nav>{links.map(([path, title, Icon]) => (
+      <aside className={menuOpen ? "menu-open" : undefined}>
+        <div className="arcBrandRow">
+          <a className="arcLogo" href={href("/")}><Aperture /> PersonReId</a>
+          <span className="arcMobileDest" aria-live="polite">{activeLabel}</span>
+          <button
+            ref={menuButton}
+            type="button"
+            className="arcMenuButton"
+            aria-label="Navigation menu"
+            aria-expanded={menuOpen}
+            aria-controls="arc-nav-drawer"
+            onClick={() => setMenuOpen(open => !open)}
+          >
+            {menuOpen ? <X size={18} /> : <Menu size={18} />}
+            <span>Menu</span>
+          </button>
+        </div>
+        <nav id="arc-nav-drawer" ref={navRef} aria-label="Main navigation">{links.map(([path, title, Icon]) => (
           <a key={path} href={href(path)} data-workspace-tab aria-current={route === path ? "page" : undefined}>
             <Icon />{title}
           </a>
@@ -258,18 +450,42 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
       </aside>
       <div className="desk">
         <div className="bar">
-          <select aria-label="Active site" value={site} onChange={event => switchSite(event.target.value)}>
-            {!site && <option value="">No sites</option>}
-            {sites.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
+          <div className="sitePickerGroup">
+            {sites.length > 1 && (
+              <input
+                type="search"
+                className="siteSearchInput"
+                aria-label="Find site"
+                placeholder="Find site…"
+                value={siteQuery}
+                onChange={event => setSiteQuery(event.target.value)}
+              />
+            )}
+            <select aria-label="Active site" value={site} onChange={event => switchSite(event.target.value)}>
+              {!site && <option value="">No sites</option>}
+              {filteredSites.map(item => {
+                const badge = siteKindLabel(item.site_kind);
+                return <option key={item.id} value={item.id}>{item.name}{badge ? ` (${badge})` : ""}</option>;
+              })}
+            </select>
+            {current && siteKindLabel(current.site_kind) && (
+              <span className="siteKindBadge" data-kind={current.site_kind}>{siteKindLabel(current.site_kind)} site</span>
+            )}
+          </div>
           {site && <IndexIndicator site={site} />}
           <span>{current?.timezone}</span>
           {current&&<button className="siteAdminButton" aria-label="Site administration" title="Site administration"
             onClick={()=>{setCreateSite(false);admin.current?.showModal();}}><Settings2/></button>}
           <button aria-label="Refresh" onClick={() => {
-            if (!changed.current || window.confirm("Reload and clear unsaved work in these tabs?")) location.reload();
+            if (unsavedPrompt("Reload and clear unsaved work in these tabs?")) location.reload();
           }}><RefreshCw /></button>
         </div>
+        {loadError && (
+          <p className="notice arcSiteAlert" role="alert">
+            {loadError}{" "}
+            {onRetrySites && <button type="button" onClick={onRetrySites}>Try again</button>}
+          </p>
+        )}
         {current && <dialog ref={admin} className="siteAdmin" aria-label="Site administration">
           <div className="line"><h2>Site administration</h2>
             <button aria-label="Close administration" onClick={()=>admin.current?.close()}><X/></button>
@@ -279,7 +495,8 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
             <button aria-pressed={createSite} onClick={()=>setCreateSite(true)}>New site</button>
           </div>
           <SiteForm key={createSite?"new":current.id} current={createSite?undefined:current}
-            beforeSave={()=>!changed.current || window.confirm("Saving reloads all tabs. Continue and discard unsaved edits?")}/>
+            allowTestSites={allowTestSites}
+            beforeSave={()=>unsavedPrompt("Saving reloads all tabs. Continue and discard unsaved edits?")}/>
         </dialog>}
         {open.map(entry => {
           const path = entry.url.pathname;
@@ -288,12 +505,20 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
             <div hidden={!visible} inert={!visible} ref={element => {
               if (element) mounted.current.set(entry.key, element);
               else mounted.current.delete(entry.key);
-            }} onFocusCapture={event => { entry.focus = event.target as HTMLElement; }}
-              onChangeCapture={() => { changed.current = true; }}>
+            }} onFocusCapture={event => { entry.focus = event.target as HTMLElement; }}>
               {path === "/registry" ? <Registry current={current} /> :
                 !current ? <section className="sheet"><h1>Connect your first archive</h1>
                   <a href="/registry">Set up a site and cameras ?</a></section> :
                 path === "/investigate" ? <SearchPlan initial={site} capture={entry.capture}
+                  reloaded={isHardReload && entry === initial}
+                  origin={entry.origin && {
+                    label: entry.origin.label,
+                    returnTo: () => {
+                      const back = entry.origin!.workspace;
+                      history.replaceState({ archiveWorkspace: back.key }, "", back.url);
+                      show(back, back.url.hash);
+                    },
+                  }}
                   resume={entry.url.searchParams.get("request") || ""}
                   savedJourney={entry.url.searchParams.get("journey") || ""}
                   interval={{
@@ -329,6 +554,7 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
     </div>
     </FrameSearch.Provider>
     </IndexFeedProvider>
+    </UnsavedWorkContext.Provider>
   );
 }
 

@@ -421,21 +421,171 @@
 .arc .search-plan-header {
   display: none;
 }
+.arcBrandRow {
+  display: contents;
+}
+.arcMobileDest,
+.arcMenuButton {
+  display: none;
+}
+.sitePickerGroup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.sitePickerGroup select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(100%, 420px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.siteSearchInput {
+  border: 1px solid #cedcde;
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-size: 13px;
+  max-width: 160px;
+  background: #f8fbfb;
+  color: #193840;
+}
+.siteKindBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: #fff1d8;
+  color: #7d4e14;
+  white-space: nowrap;
+}
+.siteKindBadge[data-kind="qa"] {
+  background: #fde8e8;
+  color: #8b2528;
+}
+.arcSiteAlert {
+  margin: 12px 4% 0;
+}
+.arcSiteBlocked {
+  max-width: 640px;
+  margin: 48px auto;
+  padding: 28px;
+  background: white;
+  border: 1px solid #d8e3e4;
+  border-radius: 14px;
+  display: grid;
+  gap: 14px;
+  color: #132f36;
+}
+.arcSiteBlocked h1 {
+  font-size: 24px;
+  margin: 0;
+}
+.arcSiteBlocked ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: grid;
+  gap: 8px;
+}
+.arcSiteBlocked .action {
+  display: inline-flex;
+  padding: 10px 14px;
+  background: #087468;
+  color: white;
+  border-radius: 8px;
+  text-decoration: none;
+}
 @media (max-width: 960px) {
   .arc {
     display: block;
   }
   .arc aside {
-    padding: 10px;
+    padding: 10px 14px;
     gap: 10px;
   }
-  .arc > aside nav {
+  .arcBrandRow {
     display: flex;
-    overflow-x: auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+  .arc .arcLogo {
+    padding-left: 0;
+    font-size: 18px;
+    flex-shrink: 0;
+  }
+  .arcMobileDest {
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 650;
+    color: #9de8d4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .arcMenuButton {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 11px;
+    border-radius: 8px;
+    border: 1px solid #356771;
+    background: #1d464f;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .arcMenuButton:focus-visible {
+    outline: 2px solid #6ce2c2;
+    outline-offset: 2px;
+  }
+  .arc > aside nav {
+    display: none;
+    overflow-x: visible;
+    padding-top: 4px;
+    border-top: 1px solid #244f58;
+  }
+  .arc > aside.menu-open nav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
   }
   .arc > aside nav a {
-    white-space: nowrap;
-    padding: 10px;
+    white-space: normal;
+    padding: 11px 12px;
+    min-height: 44px;
+    border-radius: 8px;
+  }
+  .sitePickerGroup {
+    flex-basis: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .siteSearchInput {
+    order: 2;
+    max-width: none;
+    width: 100%;
+  }
+  .sitePickerGroup select {
+    order: 1;
+    width: 100%;
+    max-width: none;
+    margin-right: 0;
+  }
+  .siteKindBadge {
+    order: 3;
+    align-self: flex-start;
   }
   .arc .filters input[type="search"] {
     margin-left: 0;
