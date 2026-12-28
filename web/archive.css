@@ -357,3 +357,15 @@
     width: 100%;
   }
 }
+
+.camera-readiness { display: flex; flex-wrap: wrap; gap: 6px; }
+.camera-readiness span {
+  background: #edf5f3;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: .84rem;
+}
+.coverage-intervals { display: grid; gap: 8px; padding-inline-start: 16px; }
+.coverage-intervals li { padding-block: 4px; }
+.coverage-intervals li > span, .coverage-intervals li > a { margin-inline-start: 8px; }
+.coverage-gaps { margin-top: 8px; }

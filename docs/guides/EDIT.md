@@ -469,6 +469,14 @@ Keep the existing site selector in the header. Move site creation and **Edit sit
 - With the local eight cameras and a separately labelled 22-channel UI fixture, verify page selection, hidden cameras, long names, unassigned locations, late starts and tab detours. Simulated channels cannot establish real throughput or playback timing.
 - Ask a first-time operator to connect a test folder, identify searchable footage, pause one camera, run each search mode, reopen a journey, find the active map and preview cleanup without coaching. Record hesitation, wrong turns and requests for help. Fix and repeat affected tasks before claiming first-use success.
 
+### EDIT-025 | Recover from a photo search worker timeout
+
+During the R9g owner review, automatic detection timed out and the operator selected the person using a manual crop. The combined search planned successfully over 12:43:03–12:48:00 Asia/Kolkata. Both detection and result retrieval returned HTTP 503. The API logs showed polling from the older text worker without the photo detection and appearance encoding capabilities required by the archive workflow.
+
+The preview now runs the archive search worker on API port 8004. If a worker does not claim an archive query within five seconds, the app explains the worker issue. **Retry detection** reuses the selected photo, and manual crop remains available. **Retry review** retries the query while the selected photo remains valid. If the API has restarted, attach the photo again. Use [Start Archive Search.cmd](../../Start%20Archive%20Search.cmd) to start the preview worker.
+
+A browser check used a local SCOUT Camera 0 frame and the reported description and time window. Retrying detection returned 11 boxes in 4.48 seconds. Selecting one box without manual cropping returned 20 possible matches in 3.92 seconds. The plan retained the existing coverage gaps. The original uploaded photo was unavailable for this verification.
+
 ## Recommended implementation order for EDIT-001 through EDIT-011
 
 1. Apply the branding and navigation change. Establish the shared camera, location and recording-time model in installation and Setup.
@@ -502,3 +510,4 @@ Add new items below as the product review continues. Use `Proposed` until the us
 | EDIT-007 to EDIT-011 | Record structured search controls, visual map editing, optional graph generation and updates, clearer storage management and exportable person journeys. | 2026-12-26 |
 | EDIT-012 to EDIT-019 | Record the post-R7e operator walkthrough, tab continuity, automatic indexing, map controls, storage, journey review and 22-camera requirements. | 2026-12-27 |
 | EDIT-020 to EDIT-024 | Record image and text search, the simplified Setup, map tools and Storage, and first-time usability findings across all seven tabs. | 2026-12-28 |
+| EDIT-025 | Fix recovery after photo detection and combined search timeouts during the owner review. | 2026-12-28 |

@@ -197,7 +197,7 @@ async def detect(site: UUID, request: Request, db: SessionDep):
             result = await asyncio.wait_for(infer(data, "archive-person", "detect"), 30)
         except TimeoutError as exc:
             raise HTTPException(
-                503, "Detection timed out. Crop the person manually."
+                503, "Person detection took too long. Retry detection or crop manually."
             ) from exc
         boxes = []
         for box in result.get("boxes", []):

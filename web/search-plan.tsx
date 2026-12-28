@@ -194,7 +194,7 @@ const stamp = (value: string, timeZone: string) =>
     timeZoneName: "short",
   });
 function localInput(value: string | undefined, timeZone: string) {
-  return value
+  return value && Number.isFinite(Date.parse(value))
     ? new Date(value)
         .toLocaleString("sv-SE", { timeZone, hour12: false })
         .replace(" ", "T")
@@ -248,10 +248,14 @@ function ProcessingEstimate({
 export function SearchPlan({
   initial,
   resume,
+  interval,
+  savedJourney = "",
   setRequestUrl,
 }: {
   initial: string;
   resume: string;
+  savedJourney?: string;
+  interval?: { camera: string; start: string; end: string; zone: string };
   setRequestUrl: (request: string) => void;
 }) {
   const [sites, setSites] = useState<Site[]>([]);
@@ -265,8 +269,10 @@ export function SearchPlan({
   const [followUp, setFollowUp] = useState("");
   const [result, setResult] = useState<Result>();
   const [selected, setSelected] = useState<string[]>([]);
-  const [from, setFrom] = useState("");
-  const [until, setUntil] = useState("");
+  const [from, setFrom] = useState(() => interval ? localInput(interval.start, interval.zone) : "");
+  const [until, setUntil] = useState(() => interval ? localInput(interval.end, interval.zone) : "");
+  const [coverageCamera, setCoverageCamera] = useState(interval?.camera || "");
+  const [useCoverageWindow, setUseCoverageWindow] = useState(Boolean(interval?.start && interval.end));
   const [area, setArea] = useState<Area>();
   const [panel, openPanel] = useState("");
   const [overrides, resolve] = useState<string[]>([]);
@@ -294,6 +300,25 @@ export function SearchPlan({
   const lockKey = `personreid-locked:${siteId}:${requestId}`;
   const activeLock = lock?.key === lockKey ? lock : undefined;
   const locked = activeLock?.reference;
+  const directJourney = useRef("");
+  useEffect(() => {
+    if (!savedJourney || !resume || !workspaceActive || directJourney.current === savedJourney) return;
+    let active = true;
+    api<{ id: string; reference: JourneyEvidence }[]>(
+      `/v2/sites/${siteId}/search-requests/${resume}/journeys`,
+    ).then(rows => {
+      if (!active) return;
+      directJourney.current = savedJourney;
+      const item = rows.find(row => row.id === savedJourney);
+      if (!item) {
+        setError("The saved journey is no longer available. Review other results below.");
+        return;
+      }
+      setIndexedOnly(true);
+      lockSighting(item.reference, item.id);
+    }).catch(reason => { if (active) setError(String(reason)); });
+    return () => { active = false; };
+  }, [savedJourney, resume, siteId, workspaceActive]);
   useEffect(() => {
     if (!siteId || !requestId) return;
     setJourneyOpen(false);
@@ -409,12 +434,16 @@ export function SearchPlan({
   }, [deadline]);
   function changed(field: string) {
     markDirty(true);
+    if (field === "time") setUseCoverageWindow(false);
     resolve((old) => old.filter((key) => key !== field));
   }
   function filters() {
     return {
-      window:
-        from || until ? { start: from, end: until, timezone: zone } : null,
+      coverage_camera_id: coverageCamera || undefined,
+      coverage_window: useCoverageWindow && interval
+        ? { start: interval.start, end: interval.end } : undefined,
+      window: !useCoverageWindow && (from || until)
+        ? { start: from, end: until, timezone: zone } : null,
       area,
       overrides,
     };
@@ -431,6 +460,8 @@ export function SearchPlan({
     setFrom(localInput(scope?.time_range?.starts_at, zone));
     setUntil(localInput(scope?.time_range?.ends_at, zone));
     setArea(scope?.area ?? undefined);
+    setCoverageCamera("");
+    setUseCoverageWindow(false);
     resolve([]);
     markDirty(true);
   }
@@ -760,7 +791,7 @@ export function SearchPlan({
         if (stopped) return;
         const counts = status.work;
         title(status.prompt || "");
-        setIndexedOnly(Boolean(status.indexed_only));
+        setIndexedOnly(Boolean(status.indexed_only) || Boolean(savedJourney));
         saveScope(status.interpretation);
         setPhase(
           status.index_changed
@@ -882,6 +913,10 @@ export function SearchPlan({
           </button>
           {picker("time")}
           {picker("location")}
+          {coverageCamera && <button type="button" disabled={busy} onClick={() => {
+            setCoverageCamera("");
+            changed("location");
+          }}>{cameraNames.get(coverageCamera) ?? "Camera selected in Coverage"} &times;</button>}
           {(from || until) && (
             <button
               type="button"
@@ -1380,7 +1415,10 @@ export function SearchPlan({
             }}>Search again with a photo</button>}
           {searchResults?.saved_review && <p>Saved review. Showing the original order.</p>}
           {searchResults?.status==="partial_results" && <p>Partial coverage. Only searchable intervals are included.</p>}
-          {searchResults && searchResults.status!=="processing" && <h3>{searchResults.results.length?"Possible matches":"No matches"}</h3>}
+          {searchResults && searchResults.status !== "processing" && <>
+            <h3>{searchResults.results.length ? "Possible matches" : "No matches"}</h3>
+            {!!searchResults.results.length && <p>Check the clip to confirm each sighting. Similarity scores rank possible matches.</p>}
+          </>}
           {reviewTitle && (!saved?.input_mode || saved.input_mode==="text") && (
             <button
               className="watch"
@@ -1451,6 +1489,8 @@ export function SearchPlan({
             ))}
           </details>
           {searchResults?.status === "processing" && (
+            <details>
+              <summary>Processing details</summary>
             <p>
               {searchResults.progress?.complete ?? 0} of{" "}
               {searchResults.progress?.total ?? 0} jobs finished.{" "}
@@ -1461,6 +1501,7 @@ export function SearchPlan({
                 : "Waiting for a worker. If this persists, check that the local archive worker is running."}{" "}
               Preliminary results can change.
             </p>
+            </details>
           )}
           {searchResults?.progress &&
             (searchResults.progress.failed > 0 ||
@@ -1635,7 +1676,9 @@ export function SearchPlan({
                 loading="lazy"
               />
               <div>
-                <strong>{match.camera}</strong>
+                <strong>{match.camera_id && cameraLocations.has(match.camera_id)
+                  ? `${match.camera} ? ${cameraLocations.get(match.camera_id)}` : match.camera}</strong>
+                <time dateTime={match.observed_at}>{stamp(match.observed_at, zone)}</time>
                 <Watch
                   site={siteId}
                   id={match.revision_id}
@@ -1660,9 +1703,8 @@ export function SearchPlan({
                         : "Lock person"}
                   </button>
                 )}
-                <span>{stamp(match.observed_at, zone)}</span>
                 <details>
-                <summary>Match details</summary>
+                <summary>Why this result?</summary>
                 <span>{searchResults.input_mode==="combined"?"Combined ranking score":"Cosine similarity"} {match.similarity.toFixed(4)}</span>
                 <span>
                   Detection confidence{" "}
@@ -1682,7 +1724,7 @@ export function SearchPlan({
       )}
       <footer className="search-plan-footer">
         Searches use indexed footage in the reviewed scope.{" "}
-        <a href={"/registry?site=" + siteId}>Open camera registry</a>
+        <a href={"/registry?site=" + siteId}>Open Setup</a>
       </footer>
     </main>
   );

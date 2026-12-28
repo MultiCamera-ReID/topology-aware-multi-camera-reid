@@ -147,11 +147,18 @@ async def query_vectors(site, http, parsed, photo, appearance_model):
                 image_vector = checked_vector(encoded, 1280)
                 photo_revision(site, http, parsed)
             if parsed.get("input_mode") != "image":
-                query = await infer(query_description(parsed).encode(), MODEL, "text")
+                query = await infer(
+                    query_description(parsed).encode(),
+                    MODEL,
+                    "text",
+                    archive_query=True,
+                )
                 vector = checked_vector(query, 512)
     except TimeoutError as error:
         raise HTTPException(
-            503, "Query timed out. Check the local search worker and retry."
+            503,
+            "Search encoding took too long. "
+            "Wait for the worker to finish loading models and retry.",
         ) from error
     return vector, image_vector
 

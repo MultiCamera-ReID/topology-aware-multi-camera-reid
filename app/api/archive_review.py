@@ -155,6 +155,10 @@ def history(site: UUID, db: SessionDep, offset: int = Query(0, ge=0)):
             text("""
         SELECT q.id,p.original_prompt AS prompt,q.created_at,q.state,
           q.review_expires_at <= now() AS review_expired,
+          (SELECT j.id FROM archive_journeys j
+           WHERE j.site_id=q.site_id AND j.request_id=q.id
+             AND j.reviewed_at IS NOT NULL AND j.expires_at>now()
+           ORDER BY j.reviewed_at DESC,j.id LIMIT 1) AS saved_journey_id,
           coalesce(p.interpretation->>'input_mode','text') AS input_mode,
           p.scope->>'starts_at' AS start,p.scope->>'ends_at' AS "end",
           count(w.id) AS total,count(*) FILTER(WHERE w.state='complete') AS done,

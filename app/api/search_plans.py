@@ -49,12 +49,19 @@ class Area(BaseModel):
     ids: list[UUID]
 
 
+class CoverageWindow(BaseModel):
+    start: AwareDatetime
+    end: AwareDatetime
+
+
 class PromptRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     prompt: Annotated[
         str, StringConstraints(strip_whitespace=True, max_length=2000)
     ] = ""
     window: LocalWindow | None = None
+    coverage_camera_id: UUID | None = None
+    coverage_window: CoverageWindow | None = None
     area: Area | None = None
     overrides: list[Literal["time", "location"]] = []
 
@@ -78,6 +85,13 @@ def absolute_local(value, timezone):
 
 def _filters(body, timezone, locations, previous=None):
     window = absolute_window(body.window, timezone) if body.window else None
+    if body.coverage_window:
+        if window:
+            raise HTTPException(422, "Choose one search time window.")
+        start, end = body.coverage_window.start, body.coverage_window.end
+        if end <= start:
+            raise HTTPException(422, "Choose an end after the start.")
+        window = (start, end)
     area = body.area.model_dump(mode="json") if body.area else None
     if area:
         ids = set(area["ids"])
@@ -293,6 +307,29 @@ def reviewed_preview(preview, interpretation):
     return preview
 
 
+def _limit_to_coverage_camera(parsed, camera_id, cameras):
+    if camera_id is None:
+        return
+    camera = str(camera_id)
+    if camera not in {str(row["id"]) for row in cameras}:
+        raise HTTPException(422, "Choose a camera registered at this site.")
+    if parsed["status"] != "ready":
+        return
+    scope = parsed["camera_scope"]
+    if camera not in scope["included_camera_ids"]:
+        parsed["status"] = "clarification"
+        parsed["clarifications"].append(
+            "The requested location excludes the camera selected in Coverage. "
+            "Remove that camera filter or choose its location."
+        )
+        return
+    scope["excluded_camera_ids"] = [
+        str(row["id"]) for row in cameras if str(row["id"]) != camera
+    ]
+    scope["included_camera_ids"] = [camera]
+    scope["basis"] = "user_reviewed"
+
+
 @router.post("")
 def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep, http: Request):
     timezone, locations, cameras, topology = _site_context(db, site)
@@ -309,6 +346,7 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep, http: Request):
         has_photo=bool(revision),
         **_filters(body, timezone, locations),
     )
+    _limit_to_coverage_camera(parsed, body.coverage_camera_id, cameras)
     describe_input(parsed, revision)
     _record_search_map(parsed, topology)
     if parsed["status"] != "ready":
@@ -541,6 +579,7 @@ def refine_prompt(
     )
     if preserve_cameras:
         interpretation["camera_scope"] = previous["camera_scope"]
+    _limit_to_coverage_camera(interpretation, body.coverage_camera_id, cameras)
     _record_search_map(interpretation, topology)
     if (
         not preserve_cameras

@@ -112,7 +112,7 @@ def test_query_worker_selection(monkeypatch, mode):
 
     calls = []
 
-    async def infer(data, model, action):
+    async def infer(data, model, action, **kwargs):
         calls.append(action)
         dimensions = 512 if action == "text" else 1280
         return {"vector": [1.0] + [0.0] * (dimensions - 1), "preprocessing": "prep"}
@@ -143,7 +143,7 @@ def test_query_worker_selection(monkeypatch, mode):
 def test_combined_query_never_drops_a_failed_input(monkeypatch, failure, status):
     from app.api import archive_search
 
-    async def infer(data, model, action):
+    async def infer(data, model, action, **kwargs):
         if failure == "image" or action == "text":
             raise TimeoutError
         return {

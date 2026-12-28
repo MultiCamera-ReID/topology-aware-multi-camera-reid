@@ -13,6 +13,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Registry, SiteForm } from "./registry";
+import { indexState, missingIntervals, type Segment } from "./archive-coverage";
 import { CameraWall, type Place } from "./camera-wall";
 import { inputLabel } from "./photo-picker";
 import { SearchPlan } from "./search-plan";
@@ -23,11 +24,6 @@ import "./archive.css";
 
 type Entry = { id: string; name: string };
 type Site = Entry & { timezone: string; has_archive: boolean };
-type Segment = {
-  starts_at: string;
-  ends_at: string;
-  stages: Record<string, string> | null;
-};
 type Clip = {
   id: string;
   camera: string;
@@ -283,9 +279,17 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
                   <a href="/registry">Set up a site and cameras ?</a></section> :
                 path === "/investigate" ? <SearchPlan initial={site}
                   resume={entry.url.searchParams.get("request") || ""}
+                  savedJourney={entry.url.searchParams.get("journey") || ""}
+                  interval={{
+                    camera: entry.url.searchParams.get("camera") || "",
+                    start: entry.url.searchParams.get("start") || "",
+                    end: entry.url.searchParams.get("end") || "",
+                    zone: current.timezone,
+                  }}
                   setRequestUrl={request => {
                     entry.url.hash = "";
                     entry.url.searchParams.set("site", site);
+                    entry.url.searchParams.delete("journey");
                     if (request) entry.url.searchParams.set("request", request);
                     else entry.url.searchParams.delete("request");
                     if (selected.current === entry)
@@ -308,16 +312,6 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
   );
 }
 
-function state(segment: Segment) {
-  const values = Object.values(segment.stages ?? {});
-  if (values.some((x) => ["failed", "blocked"].includes(x))) return "Failed";
-  if (values.includes("leased")) return "Processing";
-  if (values.includes("pending")) return "Queued";
-  if (values.includes("evicted")) return "Expired";
-  if (values.length === 3 && values.every((x) => x === "complete"))
-    return "Searchable";
-  return values.length ? "Partial" : "Unprocessed";
-}
 const media = (site: string, id: string) =>
   base(site) + "/archive/" + id + "/playback";
 export function Watch({
@@ -542,6 +536,7 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
                     : "Add cameras in Setup."}
                 </p>
               )}
+              {info.sources.some(source => source.adapter === "local-folder") && <details className="source-health"><summary>Recording folder status</summary>
               {info.sources
                 .filter((s) => s.adapter === "local-folder")
                 .map((s, i) => (
@@ -569,14 +564,18 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
                     )}
                   </Load>
                 ))}
+              </details>}
               {coverage && (
                 <p>
-                  Open a camera to see which times are searchable. Grey areas have no recorded footage in the catalogue.
+                  Open a camera to see searchable footage, footage still waiting for indexing, and gaps in the recording. Times use {site.timezone}.
                 </p>
               )}
               {coverage ? <div className="timeline">
                 {cameras.map((c) => {
                   const list = clips.filter((x) => x.camera === c.id);
+                  const start = millis(data.start);
+                  const end = millis(data.end);
+                  const gaps = missingIntervals(start, end, list.map(clip => ({start: millis(clip.start), end: millis(clip.end)})));
                   const intervals = expanded.includes(c.id)
                     ? list.map((x) => (
                         <div key={x.id} className="interval">
@@ -597,16 +596,32 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
                               label={c.name}
                             />
                           )}
-                          {x.segments.map((seg) => (
-                            <p key={seg.starts_at}>
-                              {clock(seg.starts_at, site.timezone)} –{" "}
-                              {clock(seg.ends_at, site.timezone)} · {state(seg)}
-                              <br />
-                              {Object.entries(seg.stages ?? {})
-                                .map(([k, v]) => k + " " + v)
-                                .join(" · ")}
-                            </p>
-                          ))}
+                          {!x.issue && (() => {
+                            const start = Math.max(millis(x.start), millis(data.start));
+                            const end = Math.min(millis(x.end), millis(data.end));
+                            const rows = [
+                              ...x.segments.map(segment => ({
+                                start: Math.max(start, millis(segment.starts_at)),
+                                end: Math.min(end, millis(segment.ends_at)), segment,
+                              })),
+                              ...missingIntervals(start, end, x.segments.map(segment => ({
+                                start: millis(segment.starts_at), end: millis(segment.ends_at),
+                              }))).map(span => ({ ...span, segment: undefined })),
+                            ].filter(row => row.end > row.start).sort((a, b) => a.start - b.start);
+                            return <ul className="coverage-intervals">{rows.map(({ start, end, segment }) => {
+                              const from = new Date(start).toISOString(), to = new Date(end).toISOString();
+                              const label = segment ? indexState(segment) : "Waiting for indexing";
+                              const params = new URLSearchParams({site: site.id, camera: c.id, start: from, end: to});
+                              return <li key={from}>
+                                <strong>{clock(from, site.timezone)} ? {clock(to, site.timezone)}</strong>
+                                <span>{label}</span>
+                                {label === "Searchable" && <a href={"/investigate?" + params}>Search this interval</a>}
+                                {segment?.stages && <details><summary>Details</summary>
+                                  <p>{Object.entries(segment.stages).map(([key, value]) => key + " " + value).join(" ? ")}</p>
+                                </details>}
+                              </li>;
+                            })}</ul>;
+                          })()}
                         </div>
                       ))
                     : [];
@@ -614,6 +629,7 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
                       <details
                         key={c.id}
                         className="panel"
+                        open={expanded.includes(c.id)}
                         onToggle={(e) => {
                           if (e.currentTarget.open !== expanded.includes(c.id))
                             toggle(c.id);
@@ -653,9 +669,13 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
                             <span>24</span>
                           </div>
                         </summary>
-                        {intervals.length
-                          ? intervals
-                          : "No footage for this day"}
+                        {intervals.length ? intervals : <p>No footage for this selection</p>}
+                        {expanded.includes(c.id) && !minute && gaps.length > 0 && <details className="coverage-gaps">
+                          <summary>Recording gaps ({gaps.length})</summary>
+                          <ul>{gaps.map(gap => <li key={gap.start}>
+                            {clock(new Date(gap.start).toISOString(), site.timezone)} ? {gap.end === end ? "end of day" : clock(new Date(gap.end).toISOString(), site.timezone)} ? No recorded footage
+                          </li>)}</ul>
+                        </details>}
                       </details>
                     );
                 })}
@@ -684,7 +704,7 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
                           start={item.start} end={item.end} at={item.start} label={camera.name} zone={site.timezone}/>}
                         {item.segments.map(segment => <p key={segment.starts_at}>
                           {clock(segment.starts_at, site.timezone)} – {clock(segment.ends_at, site.timezone)}
-                          {" · "}{state(segment)}
+                          {" · "}{indexState(segment)}
                         </p>)}
                       </div>)}
                     </details>}
@@ -704,6 +724,7 @@ type Job = {
   prompt: string | null;
   input_mode?: string;
   review_expired?: boolean;
+  saved_journey_id?: string | null;
   start: string;
   end: string;
   state: string;
@@ -740,6 +761,9 @@ function Past({ site }: { site: Site }) {
                   >
                     Review →
                   </a>
+                  {j.saved_journey_id && <a className="watch" href={"/investigate?" + new URLSearchParams({
+                    site: site.id, request: j.id, journey: j.saved_journey_id,
+                  })}>Open saved journey</a>}
                 </div>
                 <p>
                   {when(j.start)} – {when(j.end)}
@@ -753,10 +777,13 @@ function Past({ site }: { site: Site }) {
                       : j.failed
                         ? "Issues"
                         : j.done === j.total
-                          ? "Processing finished"
+                          ? "Search finished"
                           : "In progress"}{" "}
                   · {j.done}/{j.total} jobs complete
                 </span>
+                <details><summary>Details</summary>
+                  <p>{j.done} of {j.total} processing jobs complete ? {j.failed} with issues</p>
+                </details>
               </article>
             ))}
             <div className="line">

@@ -25,6 +25,7 @@ export function usePhotoPicker(
 ) {
   const active = useWorkspaceActive();
   const file = useRef<HTMLInputElement>(null);
+  const photoFile = useRef<File | undefined>(undefined);
   const generation = useRef(0);
   const [source, show] = useState<Source>();
   const [boxes, detect] = useState<PhotoBox[]>([]);
@@ -68,6 +69,7 @@ export function usePhotoPicker(
   function remove() {
     generation.current++;
     photo.clear();
+    photoFile.current = undefined;
     show(undefined);
     detect([]);
     choose(undefined);
@@ -88,6 +90,7 @@ export function usePhotoPicker(
       return;
     }
     remove();
+    photoFile.current = item;
     const index = generation.current;
     report("Finding people…");
     const image = new Image();
@@ -222,6 +225,11 @@ export function usePhotoPicker(
       {issue && (
         <div role="alert" className="plan-note">
           {issue}
+          {source && photoFile.current && !chosen && !manual && !progress && !!issue && (
+            <button type="button" disabled={busy} onClick={() => void attach(photoFile.current)}>
+              Retry detection
+            </button>
+          )}
         </div>
       )}
       {source && (

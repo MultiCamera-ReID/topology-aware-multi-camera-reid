@@ -1,9 +1,10 @@
+import { indexState, type Segment } from "./archive-coverage";
 import { useWorkspaceActive } from "./workspace-active";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 export type Place = { id: string; name: string; parent_id: string | null };
 type Camera = { id: string; name: string; location_id: string | null };
-type Clip = { id: string; camera: string; start: string; end: string; issue: string | null; native: boolean };
+type Clip = { id: string; camera: string; start: string; end: string; issue: string | null; native: boolean; segments?: Segment[] };
 type TimedClip = Clip & { from: number; to: number };
 type Day = { start: string; end: string; recordings: Clip[] };
 const CLIP_MS = 12_000;
@@ -291,7 +292,7 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
           </>}
         </>}
       </div>
-      <label className="wallSeek">Archive position
+      <label className="wallSeek">Visible playback range
         <input type="range" aria-label="Archive position" min={0}
           max={Math.ceil((last - timeline.start) / 100)}
           step={1} value={Math.round((time - timeline.start) / 100)}
@@ -326,6 +327,13 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
               <strong>{camera.name}</strong>
               {size > 1 && !focused && <button className="watch" type="button"
                 onClick={() => setFocus(camera.id)} aria-label={"Expand " + camera.name}>Expand</button>}
+            </div>
+            <div className="camera-readiness">
+              <span>{clip ? "Can play" : "Cannot play at this time"}</span>
+              <span>{clip?.segments?.some(segment =>
+                Date.parse(segment.starts_at) <= time && time < Date.parse(segment.ends_at)
+                && indexState(segment) === "Searchable")
+                ? "Ready to search" : "Not searchable at this time"}</span>
             </div>
             <LocationEditor site={site} camera={camera} places={locations}
               save={(place, assignment) => saveLocation(camera.id, place, assignment)}/>

@@ -206,6 +206,7 @@ export function JourneyReview({
   const currentId = useRef<string | undefined>(undefined);
   const timeline = useRef<HTMLOListElement>(null);
   const selectedRow = useRef<HTMLButtonElement>(null);
+  const footage = useRef<HTMLElement>(null);
   const workspaceActive = useWorkspaceActive();
   const timeZone = current?.timezone ?? zone;
   const result = current?.result;
@@ -607,8 +608,10 @@ export function JourneyReview({
           <p>Check the clip and choose Accept sighting to add a visit. Save your review, then print the map.</p>
           <button className="watch journey-primary" onClick={() => {
             selectVisit(possible[0].track_id, true);
-            requestAnimationFrame(() => document.getElementById(panelId)
-              ?.querySelector(".journey-view-footage")?.scrollIntoView({block: "center"}));
+            requestAnimationFrame(() => {
+              footage.current?.focus({ preventScroll: true });
+              footage.current?.scrollIntoView({ block: "center" });
+            });
           }}>Review next sighting</button>
         </div>
       )}
@@ -668,7 +671,7 @@ export function JourneyReview({
               ))}
             </ol>}
         </section>
-        <section className="journey-view-footage" aria-label="Selected footage" data-visit={selected.track_id}>
+        <section className="journey-view-footage" ref={footage} tabIndex={-1} aria-label="Selected footage" data-visit={selected.track_id}>
           <div className="journey-panel-heading">
             <h4>{number ? `Visit ${number}${selected.track_id === anchor.track_id ? " · reference" : ""}`
               : layer === "rejected" ? "Rejected sighting" : "Possible sighting"}</h4>

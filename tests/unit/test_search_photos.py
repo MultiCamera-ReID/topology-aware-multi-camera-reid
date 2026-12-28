@@ -175,3 +175,21 @@ def test_photo_and_description_clarifications(api):
         assert any(expected in message for message in messages)
         if prompt.startswith("wearing"):
             assert len(messages) == 1
+
+
+def test_archive_jobs_fail_fast_when_legacy_worker_cannot_claim(monkeypatch):
+    monkeypatch.setattr(images, "ARCHIVE_CLAIM_SECONDS", 0.01)
+
+    async def exercise():
+        for model, action in (
+            ("archive-person", "detect"),
+            ("model", "archive-appearance"),
+        ):
+            task = asyncio.create_task(images.infer(b"sample", model, action))
+            await asyncio.sleep(0)
+            assert images.claim(True) is None
+            with pytest.raises(HTTPException, match="did not pick up"):
+                await task
+            assert not images.pending
+
+    asyncio.run(exercise())

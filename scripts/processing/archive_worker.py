@@ -407,6 +407,7 @@ def text_query(api, *, appearance_only=False):
         try:
             result = appearance_query(job)
         except Exception:
+            LOG.exception("Archive appearance query failed")
             result = {
                 "error": "Appearance encoding failed. Check the local model and worker."
             }
@@ -418,6 +419,7 @@ def text_query(api, *, appearance_only=False):
 
             result = {"model_id": job["model_id"], **predict(job)}
         except Exception:
+            LOG.exception("Archive photo detection failed")
             result = {"error": "Detection unavailable. Crop the person manually."}
         api.request("POST", f"/v1/image-worker/{job['token']}", result)
         return True
@@ -518,6 +520,7 @@ def main():
     if role == "text":
         load_encoder().text(["a person"])
     api = Api(os.getenv("API_BASE_URL", "http://127.0.0.1:8000") + "/")
+    LOG.info("Polling archive API at %s", api.url)
     worker_id = f"archive-{socket.gethostname()}-{os.getpid()}"
     probe_after = 0
     while True:

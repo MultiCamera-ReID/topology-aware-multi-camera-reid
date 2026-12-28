@@ -370,7 +370,7 @@ def _locations(prompt, locations, cameras, topology_edges, time_range, area=None
 
 
 def _attributes(prompt):
-    lower = prompt.lower()
+    lower = re.sub(r"\bjeens\b", "jeans", prompt.lower())
 
     def included(term):
         return re.search(rf"\b{term}\b", lower) and not re.search(

@@ -11,7 +11,7 @@ An operator should be able to connect a recording folder, see which footage is s
 
 ## Delivery order
 
-Work in table order for a single developer. Dependencies identify which changes must work together. R9a through R9f passed local acceptance. R9g is next.
+R9a through R9g passed local implementation checks. The owner review is next, followed by R9h local acceptance.
 
 | Stage | Deliverable | Requirements | Depends on |
 |---|---|---|---|
@@ -183,6 +183,14 @@ Carry R9d–R9f conventions into the remaining screens. Preserve existing routes
 | Coverage | Show exact intervals and labelled gaps. Move stages under Details. **Search this interval** prefills camera and time for review without submission or losing a draft. |
 | Results and History | Lead with clip, time, place and outcome. Put scores under **Why this result?** and job counts under Details. Explain uncertainty and open saved journeys directly. |
 | Journey | Prioritize **Review next** and **Save**. Keep the selected visit synchronized between map, timeline and clip. Verify gaps, unsaved export labels and reviewed-only PNG/PDF output. |
+
+### R9g local verification · 28 December 2026
+
+- The camera wall separates playback availability from search readiness. The shared clock stayed aligned on eight real recordings. The simulated 22-camera test passed 8/8/6 paging, late starts, hidden cameras and filtered selection.
+- Coverage labels recorded intervals, unindexed time and recording gaps. **Search this interval** opens a separate draft scoped to the exact camera and timestamps. The browser checks verified the proposed scope, no automatic search submission, preservation of an existing draft and Back/Forward navigation.
+- Results show the camera, assigned location, time and footage controls before scores. **Why this result?** contains ranking details. History includes a direct link to the latest available saved journey and collapses processing counts under **Details**.
+- The [R9g browser check](../../scripts/processing/r9g_browser.py) passed at 1440 px and 390 px. Map, timeline and clip selected the same visit. Saved PNG and PDF downloads succeeded. A local edit to the review changed the report to **Unsaved review** and excluded the rejected visit. The archived review was left intact.
+- The production build, R8a workspace browser regression and unit suite passed. Unit results were 168 passed and three optional dependency or weight skips.
 
 ## Owner review after R9g
 
