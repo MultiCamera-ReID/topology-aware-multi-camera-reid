@@ -32,6 +32,7 @@ def check_selection(page, api):
         body = sent.value.post_data_json
         assert body["paused"] and sorted(map(int, body["camera_ids"])) == expected
 
+    click("Manage several cameras")
     click("Select this page")
     verify(channels[:8])
     click("Next page")
@@ -130,13 +131,12 @@ with sync_playwright() as pw:
     expect(tiles).to_have_text(["Simulated 24"])
     print("Simulated 8/8/6 and final channel filter passed")
     page.get_by_role("link", name="Coverage", exact=True).click()
+    page.get_by_text("More filters", exact=True).click()
     page.get_by_label("Filter by location").filter(visible=True).select_option("gate")
     summaries = page.locator("details.panel:visible > summary")
     expect(summaries).to_have_count(3)
-    assert [s.split(" ·")[0] for s in summaries.all_inner_texts()] == [
-        "Simulated 0",
-        "Simulated 12",
-        "Simulated 24",
-    ]
+    expect(summaries.locator(".coverage-camera-heading strong")).to_have_text(
+        ["Simulated 0", "Simulated 12", "Simulated 24"]
+    )
     check_selection(page, api)
     browser.close()

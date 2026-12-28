@@ -71,6 +71,8 @@ export function Registry({current}:{current?:Site}){
   const site=current?.id || "";
   const [data,setData]=useState<Snapshot>();
   const [edit,setEdit]=useState("");
+  const [manage, setManage] = useState(false);
+  const [showEditor, setShowEditor] = useState(false);
   const [sourceEdit,setSourceEdit]=useState("");
   const [discovery,setDiscovery]=useState<DiscoveryResult>();
   const [reconciliation,setReconciliation]=useState<ReconcileResult>();
@@ -241,20 +243,24 @@ export function Registry({current}:{current?:Site}){
       }}/>}
       {data&&current&&<IndexingPanel key={site+current.timezone} site={site} zone={current.timezone}
         assignLocations={ids=>{
+          setManage(true);
           setSelectedCameras(ids);
           requestAnimationFrame(()=>document.querySelector<HTMLSelectElement>(".setupBulk select")?.focus());
         }}
         editCamera={id=>{
-          if(id)setEdit(id);
+          setManage(true);
+          if(id){setShowEditor(true);setEdit(id);}
           requestAnimationFrame(()=>document.getElementById(id?"camera-editor":"setup-cameras")?.focus());
         }}
         cameras={data.cameras.filter(camera=>data.bindings.some(binding=>binding.camera_id===camera.id &&
           data.sources.some(source=>source.id===binding.source_id && source.adapter==="local-folder")))}/>}
-      {data&&current&&<div className="registryGrid">
+      {data&&current&&<details className="setup-management" open={manage}
+        onToggle={event=>setManage(event.currentTarget.open)}>
+        <summary>Camera names and locations <small>{data.cameras.length} registered &middot; {data.cameras.filter(c=>!c.location_id).length} unassigned</small></summary>
+        <div className="registryGrid">
         <section>
           <h2 id="setup-cameras" tabIndex={-1}>Camera names and locations</h2>
-          <p>{data.cameras.length} registered · {data.cameras.filter(c => !c.location_id).length} without a location</p>
-          <button onClick={()=>setEdit("")}><Plus size={16}/> Add camera</button>
+          <button onClick={()=>{setEdit("");setShowEditor(true);requestAnimationFrame(()=>document.getElementById("camera-editor")?.focus());}}><Plus size={16}/> Add camera</button>
           <label>Filter cameras<input type="search" value={cameraFilter} onChange={event=>setCameraFilter(event.target.value)}/></label>
           <label className="guidedCheck"><input type="checkbox" checked={unassigned}
             onChange={event=>setUnassigned(event.target.checked)}/> Unassigned only</label>
@@ -268,7 +274,7 @@ export function Registry({current}:{current?:Site}){
             <input type="checkbox" aria-label={"Select "+c.name} checked={selectedCameras.includes(c.id)}
               onChange={event=>setSelectedCameras(previous=>event.target.checked
                 ? [...previous,c.id] : previous.filter(id=>id!==c.id))}/>
-            <button className="registryRow" aria-pressed={edit===c.id} onClick={()=>setEdit(c.id)}>
+            <button className="registryRow" aria-pressed={edit===c.id} onClick={()=>{setEdit(c.id);setShowEditor(true);requestAnimationFrame(()=>document.getElementById("camera-editor")?.focus());}}>
               <Camera size={17}/><strong>{c.name}</strong>
               <small>{data.bindings.filter(b=>b.camera_id===c.id&&!b.ends_at).map(b=>b.channel).join(" · ") || "No active source"}</small>
               <span>{data.locations.find(l=>l.id===c.location_id)?.name||"Unassigned"}</span>
@@ -288,6 +294,7 @@ export function Registry({current}:{current?:Site}){
           </form>}
         </section>
         <section>
+          {showEditor ? <>
           <h2 id="camera-editor" tabIndex={-1}>{camera?camera.name:"Register a camera manually"}</h2>
           {camera&&<p>Change the display name or choose a location for this camera.</p>}
           {camera&&<button type="button" className="setupSecondary"
@@ -305,7 +312,7 @@ export function Registry({current}:{current?:Site}){
             </select></label>
             <button>{camera?"Save camera":"Register camera"}</button>
           </form>
-          {camera&&<div key={camera.id}>
+          {camera&&<details key={camera.id}><summary>Advanced channel assignments</summary>
             <h2>Channel assignments</h2>
             {data.bindings.filter(b=>b.camera_id===edit).map(b=>
               <div key={b.id}>
@@ -474,7 +481,8 @@ export function Registry({current}:{current?:Site}){
               <label>End with offset (optional)<input name="ends_at"/></label>
               <button>Assign channel</button>
             </form>}
-          </div>}
+          </details>}
+          </> : <p>Choose a camera to preview footage, change its name or assign a location.</p>}
           <h2>Add location</h2>
           <form data-kind="locations" onSubmit={submit}>
             <label>Location name<input name="name" required maxLength={100}/></label>
@@ -498,7 +506,7 @@ export function Registry({current}:{current?:Site}){
             </form>)}
           </details>}
         </section>
-      </div>}
+      </div></details>}
     </fieldset>
   </main>
 }

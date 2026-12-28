@@ -171,6 +171,77 @@ class BatchRequest(BaseModel):
         return self
 
 
+def _stage_progress(db, site):
+    """Count each scheduled work item once, including archived request links."""
+    rows = db.execute(
+        text("""
+        WITH work AS MATERIALIZED (
+            SELECT w.id,w.stage,w.segment_id,a.started,a.finished_at,
+                   w.state='leased' AS running,c.id AS camera_id,c.name AS camera,
+                   g.starts_at,g.ends_at,
+                   extract(epoch FROM coalesce(a.finished_at,now())-a.started) AS elapsed,
+                   extract(epoch FROM g.ends_at-g.starts_at) AS footage
+            FROM archive_feature_work w
+            JOIN archive_attempts a ON a.site_id=w.site_id AND a.work_id=w.id
+              AND a.number=w.attempt
+            JOIN archive_segments g ON g.id=w.segment_id AND g.site_id=w.site_id
+            JOIN archive_recording_revisions r ON r.id=g.revision_id AND r.site_id=g.site_id
+            JOIN archive_revision_status rs ON rs.revision_id=r.id AND rs.site_id=r.site_id
+            JOIN archive_channel_bindings b ON b.id=r.binding_id AND b.site_id=r.site_id
+            JOIN archive_cameras c ON c.id=b.camera_id AND c.site_id=b.site_id
+            WHERE w.site_id=:site AND rs.current_revision AND rs.available
+              AND g.version='utc5-v1'
+              AND w.fingerprint=CAST(:features AS jsonb)->>w.stage
+              AND (
+                (w.state='leased' AND w.expires>now() AND a.finished_at IS NULL
+                 AND EXISTS (
+                    SELECT 1 FROM archive_request_work rw
+                    JOIN archive_processing_requests q ON q.id=rw.request_id
+                    WHERE rw.work_id=w.id AND rw.site_id=w.site_id
+                  AND (w.state='complete' OR rw.active)
+                      AND q.schedule_id IS NOT NULL
+                 ))
+                OR (w.state='complete' AND a.outcome='completed'
+                    AND a.finished_at>a.started)
+              )
+        ), ranked AS (
+            SELECT *,row_number() OVER (
+                PARTITION BY stage ORDER BY finished_at DESC,id
+            ) AS sample FROM work WHERE NOT running
+        )
+        SELECT camera_id,stage,count(*) AS count,sum(elapsed) AS elapsed,
+               sum(footage) AS footage,CAST(NULL AS jsonb) AS job
+        FROM ranked GROUP BY camera_id,stage
+        UNION ALL
+        SELECT NULL,stage,count(*),sum(elapsed),sum(footage),NULL
+        FROM ranked WHERE sample<=12 GROUP BY stage
+        UNION ALL
+        SELECT j.camera_id,j.stage,0,j.elapsed,j.footage,
+            jsonb_build_object('camera_id',j.camera_id,'camera',j.camera,
+                'stage',j.stage,'starts_at',j.starts_at,'ends_at',j.ends_at,
+                'elapsed',greatest(0,j.elapsed),
+                'finished',(SELECT jsonb_object_agg(s.stage,s.elapsed) FROM ranked s
+                            WHERE s.segment_id=j.segment_id))
+        FROM work j WHERE j.running ORDER BY 1,2
+        """),
+        {"site": site, "features": json.dumps(_features())},
+    ).mappings()
+    current = []
+    timings = {}
+    cameras = {}
+    for row in rows:
+        if row["job"]:
+            current.append(row["job"])
+            continue
+        target = cameras.setdefault(row["camera_id"], {}) if row["camera_id"] else timings
+        target[row["stage"]] = {
+            "count": row["count"],
+            "elapsed": float(row["elapsed"]),
+            "footage": float(row["footage"]),
+        }
+    return {"current": current, "timings": timings, "cameras": cameras}
+
+
 @router.get("/workspace")
 def workspace(site: UUID, db: SessionDep):
     require_site(db, site)
@@ -201,6 +272,7 @@ def workspace(site: UUID, db: SessionDep):
             )
         """), {"site": site}),
         "workers": worker_health(),
+        "progress": _stage_progress(db, site),
         "volume": media_volume(),
     }
 

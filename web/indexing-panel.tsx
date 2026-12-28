@@ -3,7 +3,93 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import "./archive-operations.css";
 
 type Camera = { id: string; name: string };
+const stageLabels = {
+  tracking: "Detecting and tracking people",
+  appearance: "Preparing photo search",
+  semantic: "Preparing text search",
+};
+type Stage = keyof typeof stageLabels;
+type Samples = Partial<Record<Stage, { count: number; elapsed: number; footage: number }>>;
+type ProgressSnapshot = {
+  current: {
+    camera_id: string;
+    camera: string;
+    stage: Stage;
+    starts_at: string;
+    ends_at: string;
+    elapsed: number;
+    finished: Partial<Record<Stage, number>> | null;
+  }[];
+  timings: Samples;
+  cameras: Record<string, Samples>;
+};
+
+function elapsedTime(seconds: number) {
+  const value = Math.round(seconds);
+  if (seconds < 0.5) return "<1s";
+  if (value < 60) return value + "s";
+  const minutes = Math.floor(value / 60);
+  const hours = Math.floor(minutes / 60);
+  return (hours ? hours + "h " : "") + minutes % 60 + "m " + value % 60 + "s";
+}
+
+function StageTimes({ samples }: { samples?: Samples }) {
+  return <ul className="stage-times">
+    {(Object.keys(stageLabels) as Stage[]).map(stage => {
+      const sample = samples?.[stage];
+      return <li key={stage}>
+        <span>{stageLabels[stage]}</span>
+        {sample && sample.footage > 0 && sample.elapsed > 0
+          ? <div><b>{elapsedTime(sample.elapsed)}</b>
+            <small>{sample.count} {sample.count === 1 ? "segment" : "segments"} &middot; {elapsedTime(60 * sample.elapsed / sample.footage)} per video minute</small>
+          </div>
+          : <small>No completed steps yet</small>}
+      </li>;
+    })}
+  </ul>;
+}
+
+function CurrentJob({ job, zone, checked, stale }: {
+  job: ProgressSnapshot["current"][number];
+  zone: string;
+  checked: Date;
+  stale: boolean;
+}) {
+  const [now, setNow] = useState(Date.now);
+  const active = useWorkspaceActive();
+  useEffect(() => {
+    if (!active || stale) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active, stale]);
+  const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", {timeZone: zone});
+  const age = Math.max(0, (now - checked.getTime()) / 1000);
+  const outdated = stale || age > 30;
+  const completed = Object.keys(job.finished ?? {}).length;
+  return <div className="index-live-job">
+    <div>
+      <strong>{job.camera} &middot; {stageLabels[job.stage]}</strong>
+      <small>{clock(job.starts_at)} to {clock(job.ends_at)} &middot; {zone}</small>
+    </div>
+    <span>{outdated ? "Waiting for update" : elapsedTime(job.elapsed + age) + " elapsed"}</span>
+    <details className="index-live-steps">
+      <summary>Current segment &middot; {completed} of 3 steps done</summary>
+      <ol className="index-stage-list" aria-label="Current segment steps">
+        {(Object.keys(stageLabels) as Stage[]).map(stage => {
+          const seconds = job.finished?.[stage];
+          const status = job.stage === stage ? (outdated ? "Last reported" : "Running")
+            : seconds !== undefined ? "Done" : "Waiting";
+          return <li key={stage} data-status={status}>
+            {stageLabels[stage]} <b>{status}{seconds !== undefined && " in " + elapsedTime(seconds)}</b>
+          </li>;
+        })}
+      </ol>
+    </details>
+  </div>;
+}
+
 type Workspace = {
+  progress?: ProgressSnapshot;
   archive: { starts_at: string | null; ends_at: string | null };
   paused: boolean;
   registering: boolean;
@@ -127,6 +213,7 @@ export function IndexingPanel({
   const [coverage, setCoverage] = useState<CameraCoverage[]>();
   const [checkedAt, setCheckedAt] = useState<Date>();
   const [cameraPage, setCameraPage] = useState(0);
+  const [bulkMode, setBulkMode] = useState(false);
   const [cameraQuery, setCameraQuery] = useState("");
   const [cameraSelection, setCameraSelection] = useState<string[]>([]);
   const [selected, setSelected] = useState(cameras.map((camera) => camera.id));
@@ -185,7 +272,7 @@ export function IndexingPanel({
       } catch (reason) {
         if (mounted) setPollError(String(reason));
       } finally {
-        if (mounted) timer = window.setTimeout(refresh, 10000);
+        if (mounted) timer = window.setTimeout(refresh, 5000);
       }
     }
     void refresh();
@@ -294,7 +381,11 @@ export function IndexingPanel({
     !camera.paused && !camera.reset_held && !camera.source_unavailable &&
     !active.some(row=>row.camera_id===camera.camera_id)) ?? [];
   const running = active.reduce((sum, row) => sum + row.running, 0);
+  const processing = active.filter(row => row.running > 0 && !workspace?.progress);
+  const finishedSteps = active.reduce((sum, row) => sum + row.done, 0);
   const outstanding = active.reduce((sum, row) => sum + row.backlog, 0);
+  const remainingSeconds = Math.max(0, eligibleSeconds - searchableSeconds);
+  const isScheduled = active.some(row => row.state === "active");
   const lastActivity = rows.flatMap(row => row.last_completion ? [row.last_completion] : [])
     .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
   const offlineFolders = coverage?.filter(row => row.source_unavailable).length ?? 0;
@@ -313,6 +404,8 @@ export function IndexingPanel({
     if (schedules.every(row => row.state === "paused")) return "Schedule paused";
     if (workspace?.volume.paused) return "Paused for low space";
     if (workspace && !workspace.workers.recent_workers) return "Processor offline";
+    const current = workspace?.progress?.current.find(job => job.camera_id === camera.camera_id);
+    if (current && !pollError) return stageLabels[current.stage];
     if (schedules.some(row => row.running > 0)) return schedules.some(row => row.done > 0)
       ? "Preparing" : "Preparing first segment";
     if (schedules.some(row => row.state === "active")) return "Waiting in line";
@@ -409,7 +502,10 @@ export function IndexingPanel({
               workspace.volume.paused ? "Waiting for disk space" :
               running ? "Indexing now" :
               active.some(row=>row.state==="failed") ? "Indexing needs attention" :
-              !active.some(row=>row.state==="active") ? "No active schedule" :
+              !isScheduled && active.some(row=>row.state==="paused") ? "Schedules paused" :
+              !isScheduled && eligibleSeconds > 0 && !remainingSeconds && !offlineFolders
+                ? "All eligible footage is ready" :
+              !isScheduled ? "No active schedule" :
               !workspace.workers.recent_workers ? "Waiting for the indexing worker" :
               outstanding ? "Waiting to start" : "No jobs running"
             }</p>}
@@ -423,9 +519,24 @@ export function IndexingPanel({
         {eligibleSeconds > 0 && <progress aria-label="Searchable archive coverage"
           value={searchableSeconds} max={eligibleSeconds}/>}
         {coverage && <p>{coverage.length} cameras · {coverage.filter(camera => camera.paused).length} switched off
-          {" · "}{duration(eligibleSeconds - searchableSeconds)} remaining</p>}
+          {remainingSeconds > 0 && <> · {duration(remainingSeconds)} of footage still to index</>}</p>}
+        {workspace?.progress && checkedAt && <div className="index-live">
+          {workspace.progress.current.map(job => <CurrentJob job={job} zone={zone}
+            key={job.camera_id + job.starts_at + job.stage} checked={checkedAt} stale={!!pollError} />)}
+          <details>
+            <summary>Processing speed by stage</summary>
+            <small>Recent processing time across cameras, up to 12 completed segments per stage.</small>
+            <StageTimes samples={workspace.progress.timings} />
+          </details>
+        </div>}
+        {processing.map(row => <strong key={row.id}>
+          {row.camera} · {row.done} of {row.jobs} processing steps complete on this schedule
+        </strong>)}
+        {isScheduled && remainingSeconds > 0 && !workspace?.paused && !workspace?.volume.paused &&
+          <small>Each segment needs tracking, appearance and text features before it counts as searchable.
+            A five-minute segment can take longer than five minutes to process.</small>}
         {inactive.length>0 && !workspace?.paused && <div className="indexRecovery">
-          <p>{inactive.length} {inactive.length===1?"camera has":"cameras have"} unindexed footage and no active schedule. A fixed range may have ended. Review a new range to include more footage.</p>
+          <p>{inactive.length} {inactive.length===1?"camera has":"cameras have"} footage outside an active indexing schedule. Choose a range and start indexing to make it searchable.</p>
           <button type="button" disabled={!!action} onClick={event=>{
             update(()=>{setSelected(inactive.map(camera=>camera.camera_id));setMode("fixed");});
             const editor=event.currentTarget.closest("section")?.querySelector("details.schedule-editor");
@@ -434,8 +545,14 @@ export function IndexingPanel({
             }
           }}>Choose indexing range</button>
         </div>}
-        {!!active.length && <small>{outstanding} scheduled segments outstanding · {running} jobs running</small>}
+        <details className="index-extra">
+          <summary>Queue and last update</summary>
+        {!!active.length && <small>
+          {finishedSteps} processing steps finished on current schedules · {running} running · {outstanding} segments left
+        </small>}
         {lastActivity && <small>Last segment processed {stamp(lastActivity)}</small>}
+        {checkedAt && <small>Last checked {stamp(checkedAt.toISOString())}</small>}
+        </details>
         {eligibleSeconds > 0 && searchableSeconds === eligibleSeconds && !workspace?.registering && !offlineFolders &&
           <p>All eligible recordings are searchable.</p>}
         {offlineFolders > 0 && <p role="alert">Recording folder unavailable for {offlineFolders} cameras.
@@ -455,23 +572,27 @@ export function IndexingPanel({
         {workspace?.paused && <p role="status">Indexing is paused for this site. Ready footage stays searchable.</p>}
         {workspace?.registering && eligibleSeconds > 0 && <p role="status">More recordings are being registered. The total can grow.</p>}
         {gapSeconds > 0 && <small>{duration(gapSeconds)} of gaps between recordings, excluded from progress.</small>}
-        {checkedAt && <small>Last checked {stamp(checkedAt.toISOString())}</small>}
+
         {searchableSeconds > 0 && <a href={`/investigate?site=${site}`}>Search ready footage</a>}
       </div>
       {!!coverage?.length && <div className="ops-card index-cameras" aria-label="Camera indexing">
-        <div className="ops-line"><h3>Cameras</h3>
+        <div className="ops-line camera-tools"><h3>Cameras</h3>
+          <button type="button" aria-pressed={bulkMode}
+            onClick={() => {setBulkMode(!bulkMode); setCameraSelection([]);}}>
+            {bulkMode ? "Finish selection" : "Manage several cameras"}
+          </button>
           <button type="button" onClick={()=>editCamera("")}>Names and locations</button>
         </div>
-        <small>Switching a camera off pauses future indexing. You can still play recordings and search ready footage.</small>
-        <label>Find camera <input type="search" value={cameraQuery}
-          onChange={event => {setCameraQuery(event.target.value);setCameraPage(0);}}/></label>
-        <div className="ops-line">
+        <small>Switch off to pause indexing. You can still play recordings and search ready footage.</small>
+        {coverage.length > 8 || cameraQuery ? <label>Find camera <input type="search" value={cameraQuery}
+          onChange={event => {setCameraQuery(event.target.value);setCameraPage(0);}}/></label> : null}
+        {bulkMode && <div className="ops-line">
           <button type="button" disabled={!visibleCameras.length}
             onClick={() => setCameraSelection(old => [...new Set([...old, ...visibleCameras.map(camera => camera.camera_id)])])}>Select this page</button>
           <button type="button" disabled={!filtered.length}
             onClick={() => setCameraSelection(old => [...new Set([...old, ...filtered.map(camera => camera.camera_id)])])}>Select all matching</button>
           <button type="button" disabled={!selection.length} onClick={() => setCameraSelection([])}>Clear selection</button>
-        </div>
+        </div>}
         {!!selection.length && <div className="ops-line">
           <span>{selection.length} selected</span>
           <button type="button" onClick={()=>assignLocations(selection)}>Assign location</button>
@@ -484,26 +605,33 @@ export function IndexingPanel({
           {selection.length > 500 && <small>Select up to 500 cameras per update.</small>}
         </div>}
         {!visibleCameras.length && <p>No cameras match your search.</p>}
-        {visibleCameras.map(camera => <div className="index-camera" key={camera.camera_id}>
-          <input type="checkbox" aria-label={"Select for indexing " + cameraLabel(camera)}
+        {visibleCameras.map(camera => <div className={"index-camera" + (bulkMode ? " selecting" : "")} key={camera.camera_id}>
+          {bulkMode && <input type="checkbox" aria-label={"Select for indexing " + cameraLabel(camera)}
             checked={selection.includes(camera.camera_id)}
             onChange={event => {
               const checked = event.target.checked;
               setCameraSelection(old => checked ? [...old,camera.camera_id] : old.filter(id => id !== camera.camera_id));
-            }}/>
+            }}/>}
           <div>
             <strong>{cameraLabel(camera)}</strong>
-            <button type="button" className="cameraEdit" onClick={()=>editCamera(camera.camera_id)}>Preview or edit camera</button>
             <span className="ops-pill">{cameraStatus(camera)}</span>
             {camera.eligible_seconds > 0 && <>
               <small>{duration(camera.searchable_seconds)} ready of {duration(camera.eligible_seconds)}</small>
               <progress aria-label={cameraLabel(camera) + " searchable coverage"}
                 value={camera.searchable_seconds} max={camera.eligible_seconds}/>
             </>}
+            <details className="camera-timing">
+              <summary>View times and settings</summary>
+              <small>Total processing time across this camera's completed steps. Live work is shown above.</small>
+              <StageTimes samples={workspace?.progress?.cameras?.[camera.camera_id]} />
             {camera.latest_searchable && <small>Latest searchable time {stamp(camera.latest_searchable)}</small>}
-            <a href={`/storage?site=${site}&camera=${camera.camera_id}#camera-index-reset`}>
+            <div className="ops-line">
+              <button type="button" className="cameraEdit" onClick={()=>editCamera(camera.camera_id)}>Preview or edit camera</button>
+              <a href={`/storage?site=${site}&camera=${camera.camera_id}#camera-index-reset`}>
               {camera.reset_held ? "Review rebuild" : "Manage camera index"}
             </a>
+            </div>
+            </details>
           </div>
           <label className="index-switch">
             <input type="checkbox" role="switch" aria-label={"Index " + cameraLabel(camera)}
@@ -519,7 +647,9 @@ export function IndexingPanel({
         </div>}
       </div>}
       {workspace && (
-        <div className="ops-card" role="status">
+        <details className="ops-card" open={!workspace.workers.recent_workers || workspace.volume.paused}>
+          <summary>Worker and disk status</summary>
+        <div role="status">
           {workspace.workers.recent_workers ? (
             <strong>
               {workspace.workers.recent_workers} indexing worker
@@ -542,7 +672,7 @@ export function IndexingPanel({
               {storageSize(workspace.volume.reserve_bytes)}.
             </p>
           )}
-        </div>
+        </div></details>
       )}
       {error && <p role="alert">{error}</p>}
       {pollError && (

@@ -13,7 +13,8 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Registry, SiteForm } from "./registry";
-import { indexState, missingIntervals, type Segment } from "./archive-coverage";
+import { indexState, type ArchiveDay } from "./archive-coverage";
+import { CoverageView } from "./coverage-view";
 import { CameraWall, type Place } from "./camera-wall";
 import { inputLabel } from "./photo-picker";
 import { SearchPlan } from "./search-plan";
@@ -24,16 +25,6 @@ import "./archive.css";
 
 type Entry = { id: string; name: string };
 type Site = Entry & { timezone: string; has_archive: boolean };
-type Clip = {
-  id: string;
-  camera: string;
-  start: string;
-  end: string;
-  issue: string | null;
-  native: boolean;
-  segments: Segment[];
-};
-type Day = { day: string; start: string; end: string; recordings: Clip[] };
 type Info = {
   cameras: (Entry & { location_id: string | null })[];
   locations: Place[];
@@ -300,8 +291,10 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
                     initialCamera={entry.url.searchParams.get("camera") || ""} /> :
                   path === "/history" ? <Past site={current} /> :
                   path === "/topology" ? <TopologyMap site={site} zone={current.timezone} /> :
-                  <Load<Info> url={base(site)}>{info => <Cameras info={info} site={current}
-                    coverage={path === "/coverage"} initialDay={entry.url.searchParams.get("day") || ""}
+                  <Load<Info> url={base(site)}>{info => path === "/coverage"
+                    ? <Coverage site={current} info={info} initialDay={entry.url.searchParams.get("day") || ""} />
+                    : <Cameras info={info} site={current}
+                    initialDay={entry.url.searchParams.get("day") || ""}
                     />}</Load>}
                 </section>}
             </div>
@@ -422,11 +415,24 @@ export function Watch({
   );
 }
 
-function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info; coverage: boolean; initialDay: string }) {
+function Coverage({ site, info, initialDay }: { site: Site; info: Info; initialDay: string }) {
+  const [date, setDate] = useState(initialDay);
+  return <section className="coverage-page" aria-label="Archive coverage">
+    <div className="coverage-heading">
+      <h1>Archive coverage</h1>
+      <p>Check what you can watch and which times are ready for a person search.</p>
+    </div>
+    <Load<ArchiveDay> url={base(site.id) + "/archive" + (date ? "?day=" + encodeURIComponent(date) : "")}>
+      {day => <CoverageView day={day} site={site.id} zone={site.timezone}
+        cameras={info.cameras} locations={info.locations} setDate={setDate} />}
+    </Load>
+  </section>;
+}
+
+function Cameras({ site, info, initialDay }: { site: Site; info: Info; initialDay: string }) {
   const [date, set] = useState(initialDay);
   const [filter, search] = useState("");
   const [locationFilter, setLocationFilter] = useState("");
-  const [expanded, expand] = useState<string[]>([]);
   const [minute, choose] = useState("");
   const [locations, setLocations] = useState(info.locations);
   const [assignments, setAssignments] = useState<Record<string, string | null>>({});
@@ -434,10 +440,6 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
     setLocations(info.locations);
     setAssignments({});
   }, [info]);
-  const toggle = (id: string) =>
-    expand((old) =>
-      old.includes(id) ? old.filter((x) => x !== id) : [...old, id],
-    );
   const cameras = info.cameras.map(camera => ({
     ...camera, location_id: camera.id in assignments ? assignments[camera.id] : camera.location_id,
   })).filter(camera =>
@@ -449,13 +451,13 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
       <div className="line">
         <div>
           <small>RECORDED FOOTAGE</small>
-          <h1>{coverage ? "Archive coverage" : "Cameras"}</h1>
+          <h1>Cameras</h1>
         </div>
         <a className="action" href={"/investigate?site=" + site.id}>
           <Search /> Search archive
         </a>
       </div>
-      <Load<Day>
+      <Load<ArchiveDay>
         url={
           base(site.id) +
           "/archive" +
@@ -491,8 +493,8 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
                 />
                 <input
                   type="time"
-                  aria-label={coverage ? "Filter by minute" : "Start playback at minute"}
-                  title={coverage ? "Show recordings overlapping this minute" : "Start the shared clock at this minute"}
+                  aria-label="Start playback at minute"
+                  title="Start the shared clock at this minute"
                   value={minute}
                   onChange={(e) => choose(e.target.value)}
                 />
@@ -505,7 +507,7 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
                   Latest
                 </button>
                 <span>
-                  {available.size} of {info.cameras.length} cameras with footage{minute && !coverage ? " in this minute" : ""}
+                  {available.size} of {info.cameras.length} cameras with footage{minute ? " in this minute" : ""}
                 </span>
                 <input
                   type="search"
@@ -521,7 +523,7 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
                   {locations.map(place => <option key={place.id} value={place.id}>{place.name}</option>)}
                 </select>
               </div>
-              {!clips.length && (coverage || !data.recordings.length) && (
+              {!data.recordings.length && (
                 <p className="notice">
                   No recordings catalogued for this selection.{" "}
                   <a href={"/registry?site=" + site.id}>
@@ -565,121 +567,7 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
                   </Load>
                 ))}
               </details>}
-              {coverage && (
-                <p>
-                  Open a camera to see searchable footage, footage still waiting for indexing, and gaps in the recording. Times use {site.timezone}.
-                </p>
-              )}
-              {coverage ? <div className="timeline">
-                {cameras.map((c) => {
-                  const list = clips.filter((x) => x.camera === c.id);
-                  const start = millis(data.start);
-                  const end = millis(data.end);
-                  const gaps = missingIntervals(start, end, list.map(clip => ({start: millis(clip.start), end: millis(clip.end)})));
-                  const intervals = expanded.includes(c.id)
-                    ? list.map((x) => (
-                        <div key={x.id} className="interval">
-                          <b>
-                            {clock(x.start, site.timezone)} –{" "}
-                            {clock(x.end, site.timezone)}
-                          </b>
-                          {x.issue ? (
-                            <p>{x.issue}</p>
-                          ) : (
-                            <Watch
-                              site={site.id}
-                              id={x.id}
-                              start={x.start}
-                              end={x.end}
-                              at={x.start}
-                              zone={site.timezone}
-                              label={c.name}
-                            />
-                          )}
-                          {!x.issue && (() => {
-                            const start = Math.max(millis(x.start), millis(data.start));
-                            const end = Math.min(millis(x.end), millis(data.end));
-                            const rows = [
-                              ...x.segments.map(segment => ({
-                                start: Math.max(start, millis(segment.starts_at)),
-                                end: Math.min(end, millis(segment.ends_at)), segment,
-                              })),
-                              ...missingIntervals(start, end, x.segments.map(segment => ({
-                                start: millis(segment.starts_at), end: millis(segment.ends_at),
-                              }))).map(span => ({ ...span, segment: undefined })),
-                            ].filter(row => row.end > row.start).sort((a, b) => a.start - b.start);
-                            return <ul className="coverage-intervals">{rows.map(({ start, end, segment }) => {
-                              const from = new Date(start).toISOString(), to = new Date(end).toISOString();
-                              const label = segment ? indexState(segment) : "Waiting for indexing";
-                              const params = new URLSearchParams({site: site.id, camera: c.id, start: from, end: to});
-                              return <li key={from}>
-                                <strong>{clock(from, site.timezone)} ? {clock(to, site.timezone)}</strong>
-                                <span>{label}</span>
-                                {label === "Searchable" && <a href={"/investigate?" + params}>Search this interval</a>}
-                                {segment?.stages && <details><summary>Details</summary>
-                                  <p>{Object.entries(segment.stages).map(([key, value]) => key + " " + value).join(" ? ")}</p>
-                                </details>}
-                              </li>;
-                            })}</ul>;
-                          })()}
-                        </div>
-                      ))
-                    : [];
-                  return (
-                      <details
-                        key={c.id}
-                        className="panel"
-                        open={expanded.includes(c.id)}
-                        onToggle={(e) => {
-                          if (e.currentTarget.open !== expanded.includes(c.id))
-                            toggle(c.id);
-                        }}
-                      >
-                        <summary>
-                          {c.name} · {list.length} recordings
-                          <div className="rail">
-                            {list.map((x) => {
-                              const pos = (t: string) =>
-                                Math.min(
-                                  100,
-                                  Math.max(
-                                    0,
-                                    ((millis(t) - millis(data.start)) /
-                                      (millis(data.end) - millis(data.start))) *
-                                      100,
-                                  ),
-                                );
-                              return (
-                                <i
-                                  key={x.id}
-                                  style={{
-                                    left: pos(x.start) + "%",
-                                    width: pos(x.end) - pos(x.start) + "%",
-                                    background: x.issue ? "#c45734" : "#128477",
-                                  }}
-                                />
-                              );
-                            })}
-                          </div>
-                          <div className="line">
-                            <span>00</span>
-                            <span>06</span>
-                            <span>12</span>
-                            <span>18</span>
-                            <span>24</span>
-                          </div>
-                        </summary>
-                        {intervals.length ? intervals : <p>No footage for this selection</p>}
-                        {expanded.includes(c.id) && !minute && gaps.length > 0 && <details className="coverage-gaps">
-                          <summary>Recording gaps ({gaps.length})</summary>
-                          <ul>{gaps.map(gap => <li key={gap.start}>
-                            {clock(new Date(gap.start).toISOString(), site.timezone)} ? {gap.end === end ? "end of day" : clock(new Date(gap.end).toISOString(), site.timezone)} ? No recorded footage
-                          </li>)}</ul>
-                        </details>}
-                      </details>
-                    );
-                })}
-              </div> : <CameraWall key={data.day + ":" + minute}
+              <CameraWall key={data.day + ":" + minute}
                 site={site.id} zone={site.timezone} day={data} minute={minute}
                 cameras={cameras} locations={locations}
                 saveLocation={(camera, place, assignment) => {
@@ -710,7 +598,6 @@ function Cameras({ site, info, coverage, initialDay }: { site: Site; info: Info;
                     </details>}
                   </>;
                 }}/>
-              }
             </>
           );
         }}

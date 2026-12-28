@@ -477,6 +477,26 @@ The preview now runs the archive search worker on API port 8004. If a worker doe
 
 A browser check used a local SCOUT Camera 0 frame and the reported description and time window. Retrying detection returned 11 boxes in 4.48 seconds. Selecting one box without manual cropping returned 20 possible matches in 3.92 seconds. The plan retained the existing coverage gaps. The original uploaded photo was unavailable for this verification.
 
+### EDIT-026 | Make Coverage understandable at a glance
+
+The earlier timeline used green for readable recordings, including footage that person search could not use. It also spread short recordings across the whole day and hid exact search availability inside each camera.
+
+Show the recording date, site time zone and camera counts for playback, search readiness and footage awaiting indexing. Use a labelled legend for searchable, watch only, unavailable and no recording. Open on recorded hours and let the operator switch to the full day or check a specific minute. Keep camera, location and footage status filters together.
+
+Show exact intervals and their available actions when a camera opens. Playback works where the selected time has a single readable recording. **Search this interval** opens a separate draft for the exact camera and time. Use Setup to investigate unavailable sources or monitor background indexing.
+
+### EDIT-027 | Explain idle indexing and finish the preview backlog
+
+The eight-camera preview showed 5,988 of 9,568 footage seconds searchable. Its previous schedules had ended, and the archive was registered before automatic enrolment was enabled for new sources. No camera or site pause, disk reserve breach or storage budget limit was present. The number beside the bar described footage left to index.
+
+Reviewed and started a fixed schedule for the seven incomplete cameras from 12:40:04 to 13:00:00 Asia/Kolkata on 25 December 2026. Existing features are reused, and the schedule is bounded to recordings already in the preview. Setup now labels remaining footage and explains when the percentage updates. Use **Choose indexing range** when a camera has available footage outside a schedule.
+
+The first new tracking step completed and the worker picked up the next segment. The browser showed **Indexing now** with a completed-step count. Searchable coverage remained at 62% at that check while the remaining feature steps ran.
+
+Follow-up inspection found one native CPU indexing worker and no failed jobs. Camera 5 had 896 of 1,196 seconds searchable. Its final five-minute segment took 233 seconds for tracking and 219 seconds for appearance encoding. The worker then encoded 232 crops for text-to-image retrieval. The coverage percentage counts a segment only when tracking and both encoders finish.
+
+The earlier [R7c CPU run](../architecture/V2_R7C_CAPACITY.md) indexed 30 fresh camera-minutes in about 40 elapsed minutes. At that rate the original 59.7 camera-minute backlog would take about 80 minutes. The new stage timings vary, so use this as a reference measurement. Profile decoding and the two encoders on the same representative clips before changing sampling or model settings. Test cross-track appearance batching with descriptor and ranking comparisons.
+
 ## Recommended implementation order for EDIT-001 through EDIT-011
 
 1. Apply the branding and navigation change. Establish the shared camera, location and recording-time model in installation and Setup.
@@ -511,3 +531,5 @@ Add new items below as the product review continues. Use `Proposed` until the us
 | EDIT-012 to EDIT-019 | Record the post-R7e operator walkthrough, tab continuity, automatic indexing, map controls, storage, journey review and 22-camera requirements. | 2026-12-27 |
 | EDIT-020 to EDIT-024 | Record image and text search, the simplified Setup, map tools and Storage, and first-time usability findings across all seven tabs. | 2026-12-28 |
 | EDIT-025 | Fix recovery after photo detection and combined search timeouts during the owner review. | 2026-12-28 |
+| EDIT-026 | Clarify camera coverage, recording gaps and playback and search actions during the owner review. | 2026-12-28 |
+| EDIT-027 | Explain indexing readiness and schedule the remaining preview footage. | 2026-12-28 |

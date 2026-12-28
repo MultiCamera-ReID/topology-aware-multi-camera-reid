@@ -59,6 +59,7 @@ def check_progress(page, base, site):
     nav.get_by_role("link", name="Setup", exact=True).click()
     expect(panel.get_by_text("30% searchable", exact=True)).to_be_visible()
     expect(panel.get_by_text("Preparing first segment", exact=True)).to_be_visible()
+    panel.get_by_role("button", name="Manage several cameras").click()
     panel.get_by_role("button", name="Select all matching").click()
     expect(panel.get_by_text("22 selected", exact=True)).to_be_visible()
     for count in [8, 6]:

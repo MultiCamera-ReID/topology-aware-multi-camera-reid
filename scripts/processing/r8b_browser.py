@@ -75,6 +75,7 @@ def run(page, base, name, growing, expect_automatic):
         click("Check worker access")
         expect(page.get_by_text("The worker can read the registered file.")).to_be_visible(timeout=35000)
 
+    page.locator(".setup-management > summary").click()
     click("Select matching cameras")
     page.get_by_label("Or create a location").fill("Testing lobby")
     click("Apply location to selected cameras")

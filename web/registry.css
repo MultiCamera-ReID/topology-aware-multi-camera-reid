@@ -166,3 +166,50 @@
   .arc .desk .bar select {max-width:calc(100% - 95px);text-overflow:ellipsis}
   .arc .desk .bar span {order:5;font-size:12px}
 }
+
+.registryPage .index-camera:not(.selecting) { grid-template-columns: minmax(0, 1fr) auto; }
+.registryPage .setup-management {
+  margin-block: 18px;
+  border: 1px solid #d1dfdf;
+  border-radius: 12px;
+  padding: 14px;
+  background: white;
+}
+.registryPage .setup-management > summary,
+.registryPage .camera-timing > summary,
+.registryPage .index-live summary,
+.registryPage .index-extra summary {
+  cursor: pointer;
+  color: #10665e;
+  font-weight: 650;
+}
+.registryPage .setup-management > summary small { display: inline-block; margin-inline-start: 8px; }
+.registryPage .registryGrid { margin-top: 12px; }
+.registryPage .index-overview small,
+.registryPage .camera-timing small { display: block; }
+.registryPage .index-camera .camera-timing { margin-top: 4px; min-width: 0; }
+.registryPage .index-camera .camera-timing[open] { padding: 10px; background: #f4f9f8; border-radius: 10px; }
+.registryPage .camera-timing[open] summary,
+.registryPage .index-live-steps[open] summary { margin-bottom: 8px; }
+.registryPage .index-live-steps { width: 100%; min-width: 0; }
+.stage-times { list-style: none; padding: 0; margin: 8px 0; }
+.stage-times li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid #d3e4e0;
+}
+.stage-times li b { color: #135c54; font-variant-numeric: tabular-nums; }
+.registryPage .camera-tools { gap: 8px; }
+.registryPage .camera-tools h3 { margin-right: auto; }
+.registryPage .camera-tools button { background: white; color: #11665f; border: 1px solid #b1d1c9; }
+.registryPage .camera-tools button[aria-pressed=true] { background: #deefea; }
+@media(max-width: 600px) {
+  .registryPage .stage-times li > div { width: 100%; }
+  .registryPage .index-camera .ops-line { align-items: start; }
+  .registryPage .camera-tools h3 { flex-basis: 100%; }
+  .registryPage .index-camera .index-switch { align-self: start; }
+}

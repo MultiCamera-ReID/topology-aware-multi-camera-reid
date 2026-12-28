@@ -1,4 +1,4 @@
-import { indexState, type Segment } from "./archive-coverage";
+import { indexState, minuteOnDay, type Segment } from "./archive-coverage";
 import { useWorkspaceActive } from "./workspace-active";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 
@@ -8,19 +8,6 @@ type Clip = { id: string; camera: string; start: string; end: string; issue: str
 type TimedClip = Clip & { from: number; to: number };
 type Day = { start: string; end: string; recordings: Clip[] };
 const CLIP_MS = 12_000;
-
-function minuteOnDay(day: Day, minute: string, zone: string) {
-  const start = Date.parse(day.start);
-  if (!minute) return start;
-  const formatter = new Intl.DateTimeFormat("en-GB", {
-    timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  });
-  // Search in absolute time to handle DST gaps and the repeated hour.
-  for (let at = start; at < Date.parse(day.end); at += 60_000) {
-    if (formatter.format(at) === minute) return at;
-  }
-  return null;
-}
 
 function archiveTime(at: number, zone: string) {
   return timeFormatter(zone).format(at);
