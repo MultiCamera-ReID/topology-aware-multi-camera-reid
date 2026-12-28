@@ -67,6 +67,7 @@ def check_workspace(page, url, site):
     expect(prompt).to_have_value(draft)
 
     tab("Storage")
+    page.get_by_text("How long to keep data", exact=True).click()
     budget = page.get_by_role("spinbutton", name="Index budget in MiB")
     budget.fill("8999")
     page.get_by_role("link", name="Background indexing").click()

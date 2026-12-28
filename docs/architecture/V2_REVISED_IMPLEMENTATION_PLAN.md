@@ -451,7 +451,7 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next implementation session.** Start [R9f](V2_R9_IMPLEMENTATION_PLAN.md#r9f--make-storage-safe-to-understand) with clearer indexing capacity and safer storage controls. Continue to R9g, then pause for the owner's review.
+**Next implementation session.** Start [R9g](V2_R9_IMPLEMENTATION_PLAN.md#r9g--finish-the-seven-tab-walkthrough) and finish the seven-tab workflow. Then pause for the owner's review before R9h.
 
 ### R7b local playback evidence
 

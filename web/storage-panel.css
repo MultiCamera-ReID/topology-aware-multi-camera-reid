@@ -1,0 +1,26 @@
+.storage-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 14px 24px;
+  margin: 6px 0;
+}
+.storage-metrics dt { margin-bottom: 4px; }
+.storage-metrics dd { margin: 0; }
+.storage-metrics progress {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  accent-color: #0e665c;
+}
+.storage-disclosure {
+  min-width: 0;
+  border: 1px solid #cfdfdf;
+  border-radius: 10px;
+  background: #f8fcfb;
+  padding: 12px;
+}
+.storage-disclosure > summary { font-weight: 700; }
+.storage-disclosure[open] > summary { margin-bottom: 12px; }
+.storage-disclosure > .ops-card + .ops-card { margin-top: 12px; }
+.storage-disclosure select,
+.storage-disclosure input { max-width: 100%; }

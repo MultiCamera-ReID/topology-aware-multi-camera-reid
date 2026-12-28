@@ -31,18 +31,51 @@ def check_storage_status(page, base, site):
     url = f"{base}/v2/sites/{site}/cache"
     data = checked(page.request.get(url))
     original_limit = data["policy"]["max_bytes"]
-    page.route(url, lambda route: route.fulfill(json=data))
+    state = {"fail": False}
+    page.route(url, lambda route: route.fulfill(
+        status=503, json={"detail": "Test read failure"}
+    ) if state["fail"] else route.fulfill(json=data))
     data["volume"].update(paused=False, free_bytes=10 * 1024**3)
-    data["usage"]["total_bytes"] = original_limit + 1024**2
+    data["usage"].update(total_bytes=original_limit - 1024**2, unmeasured_crops=0)
     page.goto(f"{base}/storage?site={site}")
     panel = page.get_by_role("region", name="Storage readiness")
-    expect(panel.get_by_role("heading", name="Search data exceeds the site budget")).to_be_visible()
-    data["usage"]["total_bytes"] = original_limit - 1024**2
+    refresh = panel.get_by_role("button", name="Refresh storage")
+    expect(panel.get_by_role("heading", name="Space available for indexing")).to_be_visible()
+    expect(panel.get_by_role("progressbar")).to_have_count(1)
+    expect(page.get_by_label("Index budget in MiB")).to_be_hidden()
+    expect(page.get_by_role("button", name="Preview cleanup")).to_be_hidden()
+
+    data["usage"]["total_bytes"] = original_limit
+    refresh.click()
+    expect(panel.get_by_role("heading", name="Search data has reached the site budget")).to_be_visible()
+    panel.get_by_role("button", name="Review cleanup options").click()
+    expect(page.get_by_role("button", name="Preview cleanup")).to_be_visible()
+    page.get_by_role("button", name="Preview cleanup").click()
+    expect(page.get_by_text("links to removed previews", exact=False)).to_be_visible()
+    page.get_by_role("button", name="Cancel cleanup").click()
+    expect(page.get_by_role("button", name="Confirm cleanup")).to_be_hidden()
+    assert checked(page.request.get(url))["policy"]["max_bytes"] == original_limit
+
     data["volume"].update(paused=True, free_bytes=data["volume"]["reserve_bytes"] // 2)
-    page.get_by_role("button", name="Refresh storage").click()
+    # The budget action replaces the refresh button. Reload for a new disk reading.
+    page.reload()
     expect(panel.get_by_role("heading", name="Indexing paused for low disk space")).to_be_visible()
-    expect(panel.get_by_text("This site uses", exact=False)).to_have_count(0)
-    print("Storage distinguishes a budget overrun from a disk reserve breach.")
+    expect(panel.get_by_role("button", name="Review cleanup options")).to_be_hidden()
+    data["volume"].update(paused=False, free_bytes=None)
+    refresh.click()
+    expect(panel.get_by_role("heading", name="Storage capacity unconfirmed")).to_be_visible()
+    expect(panel.get_by_text("Reading unavailable", exact=True)).to_be_visible()
+    state["fail"] = True
+    refresh.click()
+    expect(panel.get_by_role("alert")).to_have_text("Storage readings could not be refreshed. Try again.")
+    expect(panel.get_by_role("progressbar")).to_be_hidden()
+    state["fail"] = False
+    data["volume"]["free_bytes"] = 10 * 1024**3
+    data["usage"]["total_bytes"] = original_limit - 1024**2
+    refresh.click()
+    expect(panel.get_by_role("heading", name="Space available for indexing")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    print("Healthy, budget exhausted, low disk, unavailable, failed and retried readings passed.")
 
 
 def run(page, base, worker, site, phase):
@@ -64,6 +97,8 @@ def run(page, base, worker, site, phase):
     coverage = lambda: checked(read(schedules + "/coverage"))["cameras"]
     selected = lambda rows: next(row for row in rows if row["camera_id"] == camera)
     initial = coverage()
+    pinned_map = checked(read(api + "/topology/search"))
+    reviews = checked(read(api + "/topology/history"))
     others = {row["camera_id"]: row["searchable_seconds"] for row in initial if row["camera_id"] != camera}
     page.goto(f"{base}/storage?site={site}&camera={camera}#camera-index-reset")
     panel = page.locator("#camera-index-reset")
@@ -156,6 +191,8 @@ def run(page, base, worker, site, phase):
     assert hashlib.sha256(clip.read_bytes()).digest() == checksum
     assert others == {row["camera_id"]: row["searchable_seconds"] for row in coverage() if row["camera_id"] != camera}
     assert registry == checked(read(api))
+    assert checked(read(api + "/topology/search")) == pinned_map
+    assert checked(read(api + "/topology/history")) == reviews
 
 
 if __name__ == "__main__":

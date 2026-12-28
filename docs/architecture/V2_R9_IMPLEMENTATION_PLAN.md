@@ -11,7 +11,7 @@ An operator should be able to connect a recording folder, see which footage is s
 
 ## Delivery order
 
-Work in table order for a single developer. Dependencies identify which changes must work together. R9a through R9e passed local acceptance. R9f is next.
+Work in table order for a single developer. Dependencies identify which changes must work together. R9a through R9f passed local acceptance. R9g is next.
 
 | Stage | Deliverable | Requirements | Depends on |
 |---|---|---|---|
@@ -162,6 +162,15 @@ Lead [Storage](../../web/storage-panel.tsx) with whether indexing can continue, 
 Move breakdowns and forecasts into **Space details**. Explain recording age and inactivity separately in **How long to keep data**. **Free up space** previews affected cameras, dates, evidence and estimated savings. Keep clearing one camera, holding it and rebuilding distinct. Require fresh impact confirmation before destructive changes.
 
 **Acceptance** — Exercise healthy, exhausted budget, low disk and failed readings. Cancel a preview and verify unchanged data. On a disposable copy, invalidate a stale preview, clear one camera, restart and rebuild. Compare original checksums, unaffected cameras, reviews and active map. Verify accurate missing-evidence warnings.
+
+### R9f local acceptance · 28 December 2026
+
+Storage leads with the site search budget and server disk space above the reserve. The overview reports unavailable readings explicitly and offers a relevant cleanup or refresh action. Space details, retention and cleanup open separately. Retention shows a date example and explains how last use differs from recording age.
+
+- The [storage browser harness](../../scripts/processing/r8d_browser.py) passed at desktop and narrow widths with simulated budget exhaustion, disk reserve pressure, unavailable disk data and a failed API refresh. A cancelled cleanup preview left the saved policy intact.
+- On the disposable archive, stale and cross-camera confirmations were rejected. Clearing revoked a leased job. The API restart preserved the hold. A separate rebuild respected the site pause and restored all 48 eligible seconds for the selected camera. The checked source clip hash, other cameras' ready coverage and search map preference matched across the operation checks.
+- Ten saved journey records remained available on the test site. Evidence endpoints returned 410 for unavailable previews and 200 for an available preview. The cleanup review explains that stored journeys can outlive their linked evidence.
+- The production web build and desktop and phone draft-navigation checks passed. The unit suite passed 168 tests with three optional dependency or weight skips.
 
 ## R9g — Finish the seven-tab walkthrough
 
