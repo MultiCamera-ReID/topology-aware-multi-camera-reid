@@ -116,6 +116,16 @@ Group by local submission day. Show recording range separately, available result
 
 **Pass when** eight real cameras remain synchronized after seeks, speed changes, fullscreen, paging and late starts. Compare drift, CPU, memory, dropped frames and recovery against the same baseline playback run. Verify camera selection on both fixtures, off-screen suspension and the R10c frame action after resizing. Record supported layouts and any fallback. Reserve full-stream claims for real footage.
 
+### R10f local verification
+
+- **Supported layouts & fallback:** Retained `1`, `4`, and `8` tiles; added `9` (3×3), `16` (4×4), and `25` (5×5) layouts with paging (`Previous cameras` / `Next cameras`). Live `<video>` decoding is bounded to **`8` decoders max** per visible page; tiles beyond `8` render lighter server-side JPEG poster previews (`Light preview` badge) that expand to full video on click/double-click/`Enter`. Full-stream claims remain reserved for real footage.
+- **Controls & interactions:** Grouped `RECORDED FOOTAGE` badge, date, shared clock (`tabular-nums`), time zone, `Pause all` / `Play all` (noting indexing continues), `Restart`, playback speed (`0.5×`, `1×`, `1.5×`, `2×`), wall `Fullscreen`, collapsible `Quality` settings, proportional timeline gap strip, subtle camera/location overlays, double-click and keyboard `Enter`/`Space` expand (`Escape` returns to grid), and `IntersectionObserver` off-screen video suspension.
+- **Baseline vs R10f (8 real cameras, headless Edge `1440 × 900`, 5 s play + seek to 120 s):**
+  - Baseline: `8/8` playing, `max_drift_s: 0.033 s`, `dropped: 166/1,310` (`12.7%`), JS heap `6.90 MB`, `TaskDuration: 2,091 ms`, post-seek pause `max_drift_s: 2.8 s`.
+  - R10f: `6/8` playing + `2/8` below-fold tiles automatically suspended by `IntersectionObserver`, `max_drift_s: 0.1 s`, `dropped: 433/4,179` (`10.4%`), JS heap `6.98 MB`, `TaskDuration: 4,096 ms`, post-seek pause `max_drift_s: 2.8 s`.
+- **Verification:** `npm --prefix web run build` passed. `verify_r10f.py` passed with zero console/page errors across real 8-cam (`1440 × 900` & `390 × 844`), `playbackRate = 2`, double-click + `Escape`, keyboard `Enter` expand, `Find this person` after resize (`1440 × 900` -> `1024 × 768`), 22-channel fixture (`[0, 2, 5–24]`, layouts `9`/`16`, page 3 = `4` tiles, late-start gap detected), and 25-channel fixture (`[0–24]`, `8` live decoders + `17` light previews, zero overflow). Existing [r8h_wall.py](../../scripts/processing/r8h_wall.py) passed.
+- **Carried to R10k:** **D-01** (intermittent `30 s` HTTP `503` on `/search-photo/detect` under host worker memory pressure) remains in the R10k checklist below.
+
 ## R10g — Make map activation explicit
 
 **Work.** Group `web/map-editor.tsx`, generation, updates and versions into Build map, Suggestions and Versions. Guide first placement and connection. Support node dragging, two-camera selection, keyboard/list editing and automatic layout preview with undo. Explain travel direction, realistic times and overlap. Preserve visible arrows, trackpad zoom and diagram space. Hide diagram-only tools in list view.
@@ -154,7 +164,7 @@ Create `docs/architecture/V2_R10_LOCAL.md` during execution. Link it here and fr
 
 | Check | Required evidence |
 |---|---|
-| Build and regression | From the repository root run `npm --prefix web run build` and `python -m pytest tests/unit` in the configured environment. Run integration tests on isolated services. Extend the existing coverage, setup timing, R8 and R9 browser checks under `scripts/processing`. Record commands and failures. |
+| Build and regression | From the repository root run `npm --prefix web run build` and `python -m pytest tests/unit` in the configured environment. Run integration tests on isolated services. Extend the existing coverage, setup timing, R8 and R9 browser checks under `scripts/processing`. Record commands and failures. Re-verify **D-01** from [R10D_INDEPENDENT_BROWSER_QA.md](../guides/R10D_INDEPENDENT_BROWSER_QA.md): repeated photo-only and combined searches (upload + paused footage) without intermittent `30 s` HTTP `503` timeouts on `/search-photo/detect` (track single warm worker memory pressure and `PersonDetector` caching in `scripts/processing/image_query.py`). |
 | Workflow | Exercise seven tabs at 1440 × 900 and 390 × 844. Repeat the review at 1366 × 768. Record navigation, focus, loading, failure recovery and separate 22/25-channel layout results. |
 | Timing | Repeat [R7e](V2_R7E_REHEARSAL.md) with map off and pinned. Record cold starts and at least 30 warm runs per input mode per map setting. Report median and p95 to first visible result, photo selection separately, indexed scope, input size and worker load. Compare text to [R8h-local](V2_R8H_LOCAL.md). Investigate misses against the proposed five-second warm target. Keep accuracy evaluation in M17. |
 | Integrity | Compare source checksums and retained IDs, versions, settings and review decisions. Verify zero cross-site leaks and zero search-created archive jobs. Rehearse upgrade, recovery and rollback on a populated copy. |

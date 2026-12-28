@@ -231,6 +231,101 @@
   background: #071b22cf;
   border-radius: 5px;
 }
+.wallContainer:fullscreen {
+  background: #0d2228;
+  padding: 16px;
+  overflow: auto;
+}
+.wallClockGroup {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wallRecordedBadge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #e3f1ef;
+  color: #135850;
+}
+.wallHint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #526970;
+}
+.wallSettings {
+  position: relative;
+}
+.wallSettings summary {
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid #d8e3e4;
+  border-radius: 7px;
+  background: white;
+  color: #19383e;
+  font-size: 13px;
+  cursor: pointer;
+}
+.wallSettingsBody {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px solid #d8e3e4;
+  border-radius: 8px;
+  background: #f8fbfb;
+  max-width: 300px;
+}
+.wallGapStrip {
+  display: flex;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #dce5e6;
+}
+.wallGap-full { background: #147364; }
+.wallGap-partial { background: #d9822b; }
+.wallGap-gap { background: #9db0b5; }
+.arc .still .tileOverlay {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  max-width: 60%;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #071b22c4;
+  color: white;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.arc .still .lightPreviewBadge {
+  top: 8px;
+  left: 10px;
+  background: #145850d9;
+}
+.arc .wallSize9 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.arc .wallSize16 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.arc .wallSize25 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.arc .denseTile .tileInfo { padding: 8px 10px; }
+.arc .denseTile .camera-readiness { font-size: 11px; gap: 4px; }
+.arc .still[role="button"] { cursor: pointer; }
+.arc .still[role="button"]:focus-visible { outline: 3px solid #19b6aa; outline-offset: -3px; }
+@media (max-width: 1050px) {
+  .arc .wallSize16, .arc .wallSize25 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .arc .wallSize9, .arc .wallSize16, .arc .wallSize25 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .arc .wallSize9, .arc .wallSize16, .arc .wallSize25 { grid-template-columns: minmax(0, 1fr); }
+}
 .arc .tileInfo,
 .arc .panel {
   padding: 16px;

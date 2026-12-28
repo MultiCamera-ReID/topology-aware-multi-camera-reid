@@ -9,12 +9,27 @@ type Clip = { id: string; camera: string; start: string; end: string; issue: str
 type TimedClip = Clip & { from: number; to: number };
 type Day = { start: string; end: string; recordings: Clip[] };
 const CLIP_MS = 12_000;
+const MAX_LIVE_DECODERS = 8;
+const LAYOUT_OPTIONS = [1, 4, 8, 9, 16, 25] as const;
+const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
 
 function archiveTime(at: number, zone: string) {
   return timeFormatter(zone).format(at);
 }
 
+function archiveDate(at: number, zone: string) {
+  let formatter = dateFormatters.get(zone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone, day: "2-digit", month: "short", year: "numeric",
+    });
+    dateFormatters.set(zone, formatter);
+  }
+  return formatter.format(at);
+}
+
 const clocks = new Map<string, Intl.DateTimeFormat>();
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 function timeFormatter(zone: string) {
   let formatter = clocks.get(zone);
   if (!formatter) {
@@ -26,22 +41,42 @@ function timeFormatter(zone: string) {
   return formatter;
 }
 
-function ClockVideo({ url, target, playing, onError, presentation }: {
+function useInView() {
+  const ref = useRef<HTMLElement>(null);
+  const [inView, setInView] = useState(true);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      entries => {
+        const entry = entries[0];
+        if (entry) setInView(entry.isIntersecting);
+      },
+      { rootMargin: "120px 0px", threshold: 0.01 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, inView };
+}
+
+function ClockVideo({ url, target, playing, speed, onError, presentation }: {
   presentation: ReturnType<typeof usePresentation>;
-  url: string; target: number; playing: boolean; onError: () => void;
+  url: string; target: number; playing: boolean; speed: number; onError: () => void;
 }) {
   const ref = presentation.video;
   const [status, setStatus] = useState("Loading preview");
   const playRejected = useRef(false);
-  const latest = useRef({ target, playing });
-  latest.current = { target, playing };
+  const latest = useRef({ target, playing, speed });
+  latest.current = { target, playing, speed };
 
   function sync(video: HTMLVideoElement) {
-    const { target, playing } = latest.current;
+    const { target, playing, speed } = latest.current;
+    if (video.playbackRate !== speed) video.playbackRate = speed;
     if (!playing && !video.paused) video.pause();
     if (video.readyState < 1 || !Number.isFinite(video.duration)) return;
     const correct = Math.max(0, Math.min(target, video.duration - 0.02));
-    if (!video.seeking && Math.abs(video.currentTime - correct) > (playing ? 0.24 : 0.04)) {
+    if (!video.seeking && Math.abs(video.currentTime - correct) > (playing ? 0.24 * Math.max(1, speed) : 0.04)) {
       video.currentTime = correct;
       return;
     }
@@ -64,7 +99,7 @@ function ClockVideo({ url, target, playing, onError, presentation }: {
     };
   }, [url]);
   useEffect(() => { playRejected.current = false; }, [playing]);
-  useEffect(() => { if (ref.current) sync(ref.current); }, [target, playing]);
+  useEffect(() => { if (ref.current) sync(ref.current); }, [target, playing, speed]);
 
   return <>
     <video data-workspace-clock ref={presentation.connect} muted playsInline preload="metadata"
@@ -78,9 +113,9 @@ function ClockVideo({ url, target, playing, onError, presentation }: {
   </>;
 }
 
-function RecordingView({ site, clip, time, playing, compact, presentation }: {
+function RecordingView({ site, clip, time, playing, speed, compact, presentation }: {
   presentation: ReturnType<typeof usePresentation>;
-  site: string; clip: TimedClip; time: number; playing: boolean; compact: boolean;
+  site: string; clip: TimedClip; time: number; playing: boolean; speed: number; compact: boolean;
 }) {
   const [fallback, setFallback] = useState(compact || !clip.native);
   const [failed, setFailed] = useState(false);
@@ -101,8 +136,30 @@ function RecordingView({ site, clip, time, playing, compact, presentation }: {
     }}>Retry preview</button>
   </div>;
   return <ClockVideo presentation={presentation} key={attempt + ":" + url} url={url} playing={playing}
-    target={(elapsed - offset) / 1000}
+    speed={speed} target={(elapsed - offset) / 1000}
     onError={() => { if (fallback) setFailed(true); else setFallback(true); }}/>;
+}
+
+function LightPosterPreview({ site, clip, time, playing }: {
+  site: string; clip: TimedClip; time: number; playing: boolean;
+}) {
+  // Poster frames stay bounded when >8 tiles are visible so browser decoders never saturate.
+  const elapsedSec = Math.floor(Math.max(0, time - clip.from) / 1000);
+  const bucketSec = playing ? Math.floor(elapsedSec / 3) * 3 : elapsedSec;
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const url = `/v2/sites/${site}/archive/${clip.id}/playback?poster=true&preview=true&seconds=1&offset=${bucketSec}${attempt ? "&r=" + attempt : ""}`;
+
+  useEffect(() => { setFailed(false); }, [url]);
+
+  if (failed) return <div className="previewMessage">
+    <span>Light preview unavailable</span>
+    <button type="button" onClick={() => { setAttempt(n => n + 1); setFailed(false); }}>Retry preview</button>
+  </div>;
+  return <>
+    <img src={url} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)}/>
+    <span className="previewStatus lightPreviewBadge">Light preview</span>
+  </>;
 }
 
 async function update<T>(url: string, body: object): Promise<T> {
@@ -188,22 +245,139 @@ function LocationEditor({ site, camera, places, save }: {
   </form>;
 }
 
-function TilePreview({ site, clip, time, playing, compact, label, zone }: {
-  site: string; clip: TimedClip; time: number; playing: boolean; compact: boolean; label: string; zone: string;
+function TilePreview({
+  site, clip, time, playing, speed, compact, lightOnly, inView, label, locationName, zone,
+  canToggleExpand, onToggleExpand,
+}: {
+  site: string; clip: TimedClip; time: number; playing: boolean; speed: number;
+  compact: boolean; lightOnly: boolean; inView: boolean; label: string; locationName?: string;
+  zone: string; canToggleExpand: boolean; onToggleExpand: () => void;
 }) {
   const presentation = usePresentation();
   const base = "/v2/sites/" + site + "/archive/" + clip.id;
-  const offset = Math.floor(Math.max(0,time - clip.from) / CLIP_MS) * CLIP_MS / 1000;
+  const offset = Math.floor(Math.max(0, time - clip.from) / CLIP_MS) * CLIP_MS / 1000;
+  const livePlaying = playing && inView;
   return <>
-    <div className="still">
-      <RecordingView presentation={presentation} site={site} clip={clip} time={time}
-        playing={playing} compact={compact}/>
+    <div
+      className="still"
+      role={canToggleExpand ? "button" : undefined}
+      tabIndex={canToggleExpand ? 0 : undefined}
+      aria-label={canToggleExpand ? `Toggle full view for ${label}` : undefined}
+      title={canToggleExpand ? "Double-click or press Enter to expand" : undefined}
+      onDoubleClick={canToggleExpand ? onToggleExpand : undefined}
+      onKeyDown={canToggleExpand ? event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onToggleExpand();
+        }
+      } : undefined}
+    >
+      {lightOnly ? (
+        <LightPosterPreview site={site} clip={clip} time={time} playing={livePlaying}/>
+      ) : (
+        <RecordingView presentation={presentation} site={site} clip={clip} time={time}
+          playing={livePlaying} speed={speed} compact={compact}/>
+      )}
+      {!lightOnly && !inView && playing && (
+        <span className="previewStatus">Paused off-screen</span>
+      )}
+      <span className="tileOverlay">{label}{locationName ? " · " + locationName : ""}</span>
       <time>{archiveTime(time, zone)}</time>
     </div>
-    {!playing && <FindPerson presentation={presentation} camera={label} start={clip.start}
+    {!playing && !lightOnly && <FindPerson presentation={presentation} camera={label} start={clip.start}
       end={clip.end} base={base} offset={offset} seconds={12}
       native={true}/>}
+    {!playing && lightOnly && <button type="button" className="watch" onClick={onToggleExpand}>
+      Expand to select person
+    </button>}
   </>;
+}
+
+function buildGapSegments(cameras: Camera[], byCamera: Map<string, TimedClip[]>, start: number, end: number) {
+  if (!cameras.length || end <= start) return [];
+  const edges = new Set<number>([start, end]);
+  for (const cam of cameras) {
+    for (const clip of byCamera.get(cam.id) || []) {
+      if (clip.issue) continue;
+      if (clip.from > start && clip.from < end) edges.add(clip.from);
+      if (clip.to > start && clip.to < end) edges.add(clip.to);
+    }
+  }
+  const sorted = [...edges].sort((a, b) => a - b);
+  const segments: { start: number; end: number; state: "full" | "partial" | "gap" }[] = [];
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const a = sorted[i], b = sorted[i + 1];
+    if (b <= a) continue;
+    let covered = 0;
+    for (const cam of cameras) {
+      const has = (byCamera.get(cam.id) || []).some(c => !c.issue && c.from <= a && c.to >= b);
+      if (has) covered++;
+    }
+    const state = covered === cameras.length ? "full" : covered > 0 ? "partial" : "gap";
+    const prev = segments.at(-1);
+    if (prev && prev.state === state) prev.end = b;
+    else segments.push({ start: a, end: b, state });
+  }
+  return segments;
+}
+
+function CameraWallTile({
+  site, zone, camera, locationName, locations, clip, message, time, playing, speed,
+  compact, lightOnly, focused, size, saveLocation, onToggleExpand, details,
+}: {
+  site: string; zone: string; camera: Camera; locationName?: string; locations: Place[];
+  clip?: TimedClip; message: string; time: number; playing: boolean; speed: number;
+  compact: boolean; lightOnly: boolean; focused: boolean; size: number;
+  saveLocation: (camera: string, place: Place | null, assignment?: string | null) => void;
+  onToggleExpand: () => void;
+  details: (camera: Camera, time: number) => ReactNode;
+}) {
+  const { ref, inView } = useInView();
+  const canToggleExpand = size > 1 || focused;
+  const dense = !focused && size >= 9;
+  return <article ref={ref} className={"cameraTile" + (dense ? " denseTile" : "")} data-light-preview={lightOnly || undefined}>
+    {clip ? <TilePreview key={clip.id + ":" + (compact && !focused) + ":" + lightOnly} site={site} clip={clip}
+      time={time} playing={playing} speed={speed} compact={compact && !focused}
+      lightOnly={lightOnly} inView={inView} label={camera.name} locationName={locationName}
+      zone={zone} canToggleExpand={canToggleExpand} onToggleExpand={onToggleExpand}/>
+      : <div className="still"
+          role={canToggleExpand ? "button" : undefined}
+          tabIndex={canToggleExpand ? 0 : undefined}
+          onDoubleClick={canToggleExpand ? onToggleExpand : undefined}
+          onKeyDown={canToggleExpand ? event => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onToggleExpand();
+            }
+          } : undefined}>
+          <span>{message}</span>
+          <span className="tileOverlay">{camera.name}{locationName ? " · " + locationName : ""}</span>
+          <time>{archiveTime(time, zone)}</time>
+        </div>}
+    <div className="tileInfo">
+      <div className="line">
+        <strong>{camera.name}</strong>
+        {size > 1 && !focused && <button className="watch" type="button"
+          onClick={onToggleExpand} aria-label={"Expand " + camera.name}>Expand</button>}
+      </div>
+      {!dense && <>
+        <div className="camera-readiness">
+          <span>{clip ? "Can play" : "Cannot play at this time"}</span>
+          <span>{clip?.segments?.some(segment =>
+            Date.parse(segment.starts_at) <= time && time < Date.parse(segment.ends_at)
+            && indexState(segment) === "Searchable")
+            ? "Ready to search" : "Not searchable at this time"}</span>
+        </div>
+        <LocationEditor site={site} camera={camera} places={locations}
+          save={(place, assignment) => saveLocation(camera.id, place, assignment)}/>
+        {details(camera, time)}
+      </>}
+      {dense && <div className="camera-readiness">
+        <span>{clip ? (lightOnly ? "Light preview" : "Can play") : "No footage"}</span>
+        <span>{locationName ?? "Unassigned"}</span>
+      </div>}
+    </div>
+  </article>;
 }
 
 export function CameraWall({ site, zone, day, minute, cameras, locations, saveLocation, details }: {
@@ -212,6 +386,7 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
   saveLocation: (camera: string, place: Place | null, assignment?: string | null) => void;
 }) {
   const workspaceActive = useWorkspaceActive();
+  const wallRef = useRef<HTMLDivElement>(null);
   const timeline = useMemo(() => {
     const start = minuteOnDay(day, minute, zone);
     const endOfDay = Date.parse(day.end);
@@ -237,30 +412,57 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
 
   const [time, setTime] = useState(timeline.start);
   const [playing, setPlaying] = useState(timeline.usable);
+  const [speed, setSpeed] = useState<number>(1);
   const anchor = useRef({ time: timeline.start, at: performance.now() });
-  const [size, setSize] = useState(8);
+  const [size, setSize] = useState<number>(8);
   const [compact, setCompact] = useState(false);
   const [page, setPage] = useState(0);
   const [focus, setFocus] = useState<string>();
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
   const last = Math.max(timeline.start, timeline.end - 1);
   const focused = cameras.find(camera => camera.id === focus);
   const pageCount = Math.max(1, Math.ceil(cameras.length / size));
   const currentPage = Math.min(page, pageCount - 1);
   const visible = focused ? [focused] : cameras.slice(currentPage * size, (currentPage + 1) * size);
+  const effectiveCompact = compact || size > MAX_LIVE_DECODERS;
+  const locationMap = useMemo(() => new Map(locations.map(item => [item.id, item.name])), [locations]);
+  const gapSegments = useMemo(
+    () => buildGapSegments(visible, timeline.byCamera, timeline.start, timeline.end),
+    [visible, timeline.byCamera, timeline.start, timeline.end],
+  );
+  const gapCount = gapSegments.filter(s => s.state !== "full").length;
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(document.fullscreenElement === wallRef.current);
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
+  useEffect(() => {
+    if (!focused) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
+        setFocus(undefined);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [focused]);
 
   useEffect(() => {
     if (!playing || !workspaceActive) return;
-    anchor.current.at = performance.now();
+    anchor.current = { time: anchor.current.time, at: performance.now() };
     const timer = window.setInterval(() => {
-      const at = anchor.current.time + performance.now() - anchor.current.at;
+      const at = anchor.current.time + (performance.now() - anchor.current.at) * speed;
       setTime(Math.min(at, last));
       if (at >= timeline.end) setPlaying(false);
     }, 100);
     return () => {
       window.clearInterval(timer);
-      anchor.current.time = Math.min(last, anchor.current.time + performance.now() - anchor.current.at);
+      anchor.current.time = Math.min(last, anchor.current.time + (performance.now() - anchor.current.at) * speed);
     };
-  }, [playing, timeline.end, last, workspaceActive]);
+  }, [playing, timeline.end, last, workspaceActive, speed]);
 
   function move(at: number) {
     const value = Math.max(timeline.start, Math.min(last, at));
@@ -268,53 +470,117 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
     setTime(value);
   }
 
+  function changeSpeed(next: number) {
+    const current = playing ? anchor.current.time + (performance.now() - anchor.current.at) * speed : time;
+    move(current);
+    setSpeed(next);
+  }
+
+  async function toggleFullscreen() {
+    if (document.fullscreenElement === wallRef.current) {
+      await document.exitFullscreen?.();
+    } else if (wallRef.current?.requestFullscreen) {
+      await wallRef.current.requestFullscreen();
+    }
+  }
+
   if (!cameras.length) return null;
-  return <>
+  let liveDecodersUsed = 0;
+  const wallClass = "walls"
+    + (focused ? " wallFocus" : size === 1 ? " wallSingle" : size === 9 ? " wallSize9" : size === 16 ? " wallSize16" : size === 25 ? " wallSize25" : "");
+
+  return <div ref={wallRef} className="wallContainer">
     <section className="wallPanel" aria-label="Synchronized playback">
       <div className="wallControls">
-        <button className="action" disabled={!timeline.usable} onClick={() => {
-          if (playing) {
-            move(anchor.current.time + performance.now() - anchor.current.at);
-            setPlaying(false);
-          } else {
-            move(time >= last ? timeline.start : time);
-            setPlaying(true);
-          }
-        }}>{playing ? "Pause all" : "Play all"}</button>
-        <button disabled={!timeline.usable} onClick={() => move(timeline.start)}>Restart</button>
-        {playing && timeline.usable && <small>Pause to select a person in a camera.</small>}
-        <time className="wallClock" dateTime={new Date(time).toISOString()}>{archiveTime(time, zone)}</time>
-        <small>{zone}</small>
-        <button onClick={() => setFocus(undefined)} hidden={!focused}>Back to grid</button>
+        <button className="action" disabled={!timeline.usable}
+          title={playing ? "Pause playback (indexing continues)" : "Play recorded archive"}
+          onClick={() => {
+            if (playing) {
+              move(anchor.current.time + (performance.now() - anchor.current.at) * speed);
+              setPlaying(false);
+            } else {
+              move(time >= last ? timeline.start : time);
+              setPlaying(true);
+            }
+          }}>{playing ? "Pause all" : "Play all"}</button>
+        <button type="button" disabled={!timeline.usable} onClick={() => move(timeline.start)}>Restart</button>
+        <div className="wallClockGroup">
+          <span className="wallRecordedBadge">Recorded footage</span>
+          <time className="wallClock" dateTime={new Date(time).toISOString()}>{archiveTime(time, zone)}</time>
+          <small>{archiveDate(time, zone)} · {zone}</small>
+        </div>
+        <label className="wallSpeedLabel">Speed{" "}
+          <select aria-label="Playback speed" value={speed} onChange={event => changeSpeed(Number(event.target.value))}>
+            {SPEED_OPTIONS.map(option => <option key={option} value={option}>{option}×</option>)}
+          </select>
+        </label>
+        <button type="button" onClick={() => void toggleFullscreen()} aria-label={isFullscreen ? "Exit fullscreen" : "Enter wall fullscreen"}>
+          {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+        </button>
+        {focused && <button type="button" onClick={() => setFocus(undefined)}>Back to grid</button>}
         {!focused && <>
-          <label>Preview quality <select value={compact ? "small" : "auto"}
-            onChange={event => setCompact(event.target.value === "small")}>
-            <option value="auto">Automatic</option><option value="small">480 px</option>
-          </select></label>
-          <label>Cameras per page <select value={size} onChange={event => {
-            setSize(Number(event.target.value)); setPage(0);
-          }}><option>1</option><option>4</option><option>8</option></select></label>
+          <label>Cameras per page{" "}
+            <select value={size} onChange={event => {
+              setSize(Number(event.target.value)); setPage(0);
+            }}>
+              {LAYOUT_OPTIONS.map(option => <option key={option} value={option}>{option}</option>)}
+            </select>
+          </label>
+          <details className="wallSettings">
+            <summary>Quality</summary>
+            <div className="wallSettingsBody">
+              <label>Preview quality{" "}
+                <select value={effectiveCompact ? "small" : "auto"}
+                  disabled={size > MAX_LIVE_DECODERS}
+                  onChange={event => setCompact(event.target.value === "small")}>
+                  <option value="auto">Automatic</option>
+                  <option value="small">480 px</option>
+                </select>
+              </label>
+              <small>
+                {size > MAX_LIVE_DECODERS
+                  ? `Showing ${visible.length} tiles · up to ${MAX_LIVE_DECODERS} live decoders active; remaining tiles use light previews.`
+                  : "480 px reduces CPU and memory use on slower machines."}
+              </small>
+            </div>
+          </details>
           {pageCount > 1 && <>
-            <button disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Previous cameras</button>
+            <button type="button" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Previous cameras</button>
             <span>{currentPage + 1} / {pageCount}</span>
-            <button disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)}>Next cameras</button>
+            <button type="button" disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)}>Next cameras</button>
           </>}
         </>}
       </div>
+      <p className="wallHint">
+        {playing && timeline.usable
+          ? "Pause to select a person in a camera. Pausing playback does not stop indexing."
+          : "Recorded archive playback. Pausing playback does not stop indexing."}
+      </p>
       <label className="wallSeek">Visible playback range
         <input type="range" aria-label="Archive position" min={0}
           max={Math.ceil((last - timeline.start) / 100)}
           step={1} value={Math.round((time - timeline.start) / 100)}
           aria-valuetext={archiveTime(time, zone)} disabled={!timeline.usable}
           onChange={event => move(timeline.start + 100 * Number(event.target.value))}/>
+        {gapSegments.length > 0 && (
+          <span className="wallGapStrip" aria-label={gapCount ? `${gapCount} playback gap segment${gapCount === 1 ? "" : "s"}` : "No playback gaps"}>
+            {gapSegments.map(seg => (
+              <i key={seg.start}
+                className={"wallGap-" + seg.state}
+                title={`${seg.state === "full" ? "All visible cameras" : seg.state === "partial" ? "Some cameras missing" : "No footage"}: ${archiveTime(seg.start, zone)}–${archiveTime(seg.end, zone)}`}
+                style={{ width: `${(seg.end - seg.start) / Math.max(1, timeline.end - timeline.start) * 100}%` }}/>
+            ))}
+          </span>
+        )}
         <span className="line">
           <time>{archiveTime(timeline.start, zone)}</time>
+          <small>{gapCount ? `${gapCount} gap interval${gapCount === 1 ? "" : "s"} in view` : "Continuous footage across visible cameras"}</small>
           <time>{archiveTime(timeline.end, zone)}</time>
         </span>
       </label>
       {!timeline.validMinute && <p>This local minute does not occur on the selected day.</p>}
     </section>
-    <div className={"walls" + (focused ? " wallFocus" : size === 1 ? " wallSingle" : "")}>
+    <div className={wallClass}>
       {visible.map(camera => {
         const list = timeline.byCamera.get(camera.id) || [];
         const active = list.filter(clip => clip.from <= time && time < clip.to);
@@ -324,29 +590,20 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
         const message = playable.length > 1 ? "Overlapping recordings. Open a recording below."
           : active[0]?.issue || (next ? "Next footage at " + archiveTime(next.from, zone)
             : list.length ? "No footage at this time" : "No recording on this day");
-        return <article key={camera.id} className="cameraTile">
-          {clip ? <TilePreview key={clip.id + ":" + (compact && !focused)} site={site} clip={clip}
-            time={time} playing={playing && workspaceActive} compact={compact && !focused}
-            label={camera.name} zone={zone}/> : <div className="still"><span>{message}</span></div>}
-          <div className="tileInfo">
-            <div className="line">
-              <strong>{camera.name}</strong>
-              {size > 1 && !focused && <button className="watch" type="button"
-                onClick={() => setFocus(camera.id)} aria-label={"Expand " + camera.name}>Expand</button>}
-            </div>
-            <div className="camera-readiness">
-              <span>{clip ? "Can play" : "Cannot play at this time"}</span>
-              <span>{clip?.segments?.some(segment =>
-                Date.parse(segment.starts_at) <= time && time < Date.parse(segment.ends_at)
-                && indexState(segment) === "Searchable")
-                ? "Ready to search" : "Not searchable at this time"}</span>
-            </div>
-            <LocationEditor site={site} camera={camera} places={locations}
-              save={(place, assignment) => saveLocation(camera.id, place, assignment)}/>
-            {details(camera, time)}
-          </div>
-        </article>;
+        const lightOnly = Boolean(clip && !focused && size > MAX_LIVE_DECODERS && liveDecodersUsed >= MAX_LIVE_DECODERS);
+        if (clip && !lightOnly) liveDecodersUsed++;
+        return <CameraWallTile
+          key={camera.id}
+          site={site} zone={zone} camera={camera}
+          locationName={camera.location_id ? locationMap.get(camera.location_id) : undefined}
+          locations={locations} clip={clip} message={message}
+          time={time} playing={playing && workspaceActive} speed={speed}
+          compact={effectiveCompact} lightOnly={lightOnly}
+          focused={Boolean(focused)} size={size}
+          saveLocation={saveLocation}
+          onToggleExpand={() => setFocus(old => old === camera.id ? undefined : camera.id)}
+          details={details}/>;
       })}
     </div>
-  </>;
+  </div>;
 }
