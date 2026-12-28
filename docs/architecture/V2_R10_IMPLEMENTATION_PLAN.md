@@ -76,6 +76,8 @@ Offer **Find this person**, detection boxes, retry, manual crop and preview. Kee
 
 ### R10c local verification
 
+The photo picker now uses thin, transparent outlines. Hover or keyboard focus opens an enlarged crop in a separate panel. On touch, tap a person or number to preview, then choose **Use this person**. The numbered controls help when detections overlap.
+
 - [Browser walkthrough](../../scripts/processing/r10c_browser.py) passed in Edge on the eight-camera preview. It used the expanded native camera at 1440 px and the converted recording dialog at 390 px. It verified multiple detections, a simulated single detection, worker retry, manual crop when no person was detected, an unavailable still and selection expiry using the browser clock.
 - The source camera and time appeared independently of the reviewed scope. The reviewed image-only search included eight cameras and submitted zero requests. Cancel kept the same paused position and preserved the original Search draft. The selected photo was cleared on cancellation or expiry.
 - The production build and 13 targeted unit tests passed. [Frame tests](../../tests/unit/test_displayed_frame.py) verified the source timestamp and original dimensions when preview frames are dropped, and rejected off-tick timestamps and unavailable recordings. Browser tests covered the local footage and Edge. Other codecs and browsers remain part of release verification.

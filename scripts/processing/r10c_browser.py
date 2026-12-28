@@ -55,7 +55,20 @@ with sync_playwright() as driver:
     if retry.is_visible():
         retry.click()
     expect(numbered).to_be_visible(timeout=45000)
-    click("Choose number 1")
+    chart = page.locator(".person-preview-card")
+    first_box = page.get_by_role("button", name="Select person 1", exact=True)
+    first_box.dispatch_event("pointerover", {"pointerType": "mouse"})
+    expect(chart.get_by_role("img", name="Enlarged crop of person 1")).to_be_visible()
+    background = first_box.evaluate("el=>getComputedStyle(el).backgroundColor")
+    assert background == "rgba(0, 0, 0, 0)"
+    page.get_by_role("button", name="Choose number 2", exact=True).focus()
+    expect(chart.get_by_role("img", name="Enlarged crop of person 2")).to_be_visible()
+    number = page.get_by_role("button", name="Choose number 1", exact=True)
+    number.dispatch_event("pointerdown", {"pointerType": "touch"})
+    number.dispatch_event("click", {"detail": 1})
+    expect(chart.get_by_role("img", name="Enlarged crop of person 1")).to_be_visible()
+    expect(page.get_by_text("Person selected", exact=True)).to_have_count(0)
+    click("Use this person")
     expect(page.get_by_text("Person selected", exact=True)).to_be_visible()
     click("Set date and time")
     for index, value in enumerate(["12:45", "12:46"]):

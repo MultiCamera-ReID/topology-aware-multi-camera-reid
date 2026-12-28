@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { ImagePlus, Crop, X } from "lucide-react";
 import { useWorkspaceActive } from "./workspace-active";
 import { SearchPhoto, type PhotoBox } from "./search-photo";
@@ -30,6 +30,10 @@ export function usePhotoPicker(
   const generation = useRef(0);
   const playbackSource = useRef(false);
   const [source, show] = useState<Source>();
+  const [preview, setPreview] = useState<number>();
+  const pointer = useRef("");
+  const previewCard = useRef<HTMLElement>(null);
+  const previewClip = useId();
   const [boxes, detect] = useState<PhotoBox[]>([]);
   const [chosen, choose] = useState<PhotoBox>();
   const [manual, crop] = useState<PhotoBox>();
@@ -76,6 +80,7 @@ export function usePhotoPicker(
     photoFile.current = undefined;
     show(undefined);
     detect([]);
+    setPreview(undefined);
     choose(undefined);
     crop(undefined);
     report("");
@@ -142,6 +147,7 @@ export function usePhotoPicker(
     }
   }
   async function select(box: PhotoBox) {
+    setPreview(undefined);
     const index = ++generation.current;
     invalidate();
     report("Selecting person…");
@@ -179,6 +185,22 @@ export function usePhotoPicker(
       ),
     ];
   }
+  function previewActions(index: number) {
+    return {
+      onPointerEnter: (event: React.PointerEvent) => {
+        if (event.pointerType !== "touch") setPreview(index);
+      },
+      onPointerDown: (event: React.PointerEvent) => { pointer.current = event.pointerType; },
+      onFocus: () => setPreview(index),
+      onClick: (event: React.MouseEvent) => {
+        if (event.detail > 0 && pointer.current === "touch") {
+          setPreview(index);
+          previewCard.current?.scrollIntoView({ block: "nearest" });
+        } else void select(boxes[index]);
+      },
+    };
+  }
+  const detail = preview === undefined ? undefined : boxes[preview];
   const thumbnail = source && chosen && (
     <svg
       className="person-thumbnail"
@@ -284,9 +306,10 @@ export function usePhotoPicker(
                 {manual
                   ? "Drag around one person or adjust the four edges."
                   : boxes.length
-                    ? "Pick a numbered person or crop manually."
+                    ? "Hover or tap a person to preview. Use the numbers for overlapping detections."
                     : "Choose just one person."}
               </small>
+              <div className={manual || !boxes.length ? "" : "person-preview-layout"}>
               <div
                 className={"person-frame" + (manual ? " cropping" : "")}
                 onPointerDown={(e) => {
@@ -329,19 +352,41 @@ export function usePhotoPicker(
                       className="person-outline"
                       style={style(box, source)}
                       aria-label={"Select person " + (i + 1)}
-                      onClick={() => select(box)}
-                    >
-                      <span>{i + 1}</span>
-                    </button>
+                      data-previewed={preview === i || undefined}
+                      {...previewActions(i)}
+                    />
                   ))
+                )}
+              </div>
+                {!manual && boxes.length > 0 && (
+                  <section ref={previewCard} className="person-preview-card" aria-label="Enlarged person preview">
+                    <div className="person-preview-heading">
+                      <span>Enlarged preview</span>
+                      {detail && <strong>Person {(preview ?? 0) + 1}</strong>}
+                    </div>
+                    <div className="person-preview-image">
+                      {detail ? <svg role="img" aria-label={"Enlarged crop of person " + ((preview ?? 0) + 1)}
+                        viewBox={[detail[0], detail[1], detail[2] - detail[0], detail[3] - detail[1]].join(" ")}>
+                        <defs><clipPath id={previewClip}>
+                          <rect x={detail[0]} y={detail[1]} width={detail[2] - detail[0]} height={detail[3] - detail[1]} />
+                        </clipPath></defs>
+                        <image href={source.url} width={source.width} height={source.height}
+                          clipPath={`url(#${previewClip})`} />
+                      </svg> : <small>Point to a person or choose a number to see them here.</small>}
+                    </div>
+                    <button type="button" className="plan-button" disabled={!detail} onClick={() => detail && void select(detail)}>
+                      Use this person
+                    </button>
+                  </section>
                 )}
               </div>
               {!manual && boxes.length > 1 && (
                 <div className="photo-numbers" role="group" aria-label="Choose by number">
-                  <small>Overlapping boxes? Choose a number.</small>
-                  {boxes.map((box, index) => (
+                  <small>People in this frame</small>
+                  {boxes.map((_, index) => (
                     <button type="button" key={index} aria-label={"Choose number " + (index + 1)}
-                      onClick={() => select(box)}>{index + 1}</button>
+                      data-previewed={preview === index || undefined}
+                      {...previewActions(index)}>{index + 1}</button>
                   ))}
                 </div>
               )}
