@@ -70,9 +70,12 @@ def check_workspace(page, url, site):
     budget = page.get_by_role("spinbutton", name="Index budget in MiB")
     budget.fill("8999")
     page.get_by_role("link", name="Background indexing").click()
-    add_folder = page.get_by_role("button", name="Add another folder")
+    add_folder = page.get_by_role("button", name="Add folder", exact=True)
+    paste = page.get_by_role("button", name="Paste path", exact=True)
+    expect(add_folder.or_(paste).first).to_be_visible()
     if add_folder.is_visible():
         add_folder.click()
+    paste.click()
     root = page.get_by_label("Folder path on the PersonReId server")
     root.fill("/r8a-unsaved")
     tab("Storage")

@@ -37,9 +37,38 @@ async function request<T>(path:string,method="GET",body?:object):Promise<T>{
   return response.json();
 }
 
-export function Registry({initial,switchSite}:{initial:string;switchSite:(id:string)=>void}){
-  const [sites,setSites]=useState<(Entry & {timezone:string})[]>([]);
-  const [site,setSite]=useState("");
+type Site = Entry & {timezone:string};
+
+export function SiteForm({current, beforeSave}:{current?:Site; beforeSave?:()=>boolean}) {
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [zone,setZone]=useState(current?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [confirmed,confirmZone]=useState(false);
+  async function save(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if (!confirmed || busy || (beforeSave && !beforeSave())) return;
+    const fields=Object.fromEntries(new FormData(event.currentTarget));
+    setBusy(true);
+    try {
+      const site=await request<Site>(current?"/"+current.id:"",current?"PUT":"POST",fields);
+      localStorage.setItem("archive.site",site.id);
+      location.assign("/registry?site="+site.id);
+    }catch(reason){setError(String(reason));setBusy(false);}
+  }
+  return <form className="siteForm" onSubmit={save}>
+    <label>Site name<input name="name" required maxLength={100} placeholder="Main campus" defaultValue={current?.name}/></label>
+    <label>Time zone<input name="timezone" required list="site-zones" value={zone}
+      onChange={e=>{setZone(e.target.value);confirmZone(false);}}/></label>
+    <datalist id="site-zones">{Intl.supportedValuesOf?.("timeZone").map(z=><option key={z} value={z}/>)}</datalist>
+    <label className="zoneConfirm"><input type="checkbox" required checked={confirmed} onChange={e=>confirmZone(e.target.checked)}/>
+      My recordings use {zone || "this time zone"}</label>
+    {error && <p role="alert">{error}</p>}
+    <button disabled={!confirmed||busy}>{current?"Save site":"Create site"}</button>
+  </form>;
+}
+
+export function Registry({current}:{current?:Site}){
+  const site=current?.id || "";
   const [data,setData]=useState<Snapshot>();
   const [edit,setEdit]=useState("");
   const [sourceEdit,setSourceEdit]=useState("");
@@ -52,7 +81,7 @@ export function Registry({initial,switchSite}:{initial:string;switchSite:(id:str
   const [previews,setPreviews]=useState<Record<string,Preview>>({});
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
-  const current=sites.find(row=>row.id===site);
+
   const camera=data?.cameras.find(row=>row.id===edit);
   const [cameraFilter,setCameraFilter]=useState("");
   const [unassigned,setUnassigned]=useState(false);
@@ -101,32 +130,13 @@ export function Registry({initial,switchSite}:{initial:string;switchSite:(id:str
     finally{setBusy(false)}
   }
 
-  async function select(id:string,selectedCamera=""){
-    setBusy(true);
-    setData(undefined);
-    setEdit(selectedCamera);
-    setSourceEdit("");
-    setDiscovery(undefined);
-    setReconciliation(undefined);
-    setManualTimes({});
-    setReviewedCandidates({});
-    setSelectedPaths([]);
-    setImportProgress("");
-    setPreviews({});
-    setSite(id);
-    setError("");
-    try{if(id){
-      setData(await request<Snapshot>("/"+id));
-    }}
-    catch(e){setError(String(e))}
-    finally{setBusy(false)}
-  }
   useEffect(()=>{
-    request<typeof sites>("").then(rows=>{
-      setSites(rows);
-      if(rows.length)void select(initial||rows[0].id);
-    }).catch(e=>setError(String(e)));
-  },[]);
+    if(!site)return;
+    let active=true;
+    request<Snapshot>("/"+site).then(snapshot=>{if(active)setData(snapshot);})
+      .catch(e=>{if(active)setError(String(e));});
+    return ()=>{active=false;};
+  },[site]);
 
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
@@ -137,15 +147,7 @@ export function Registry({initial,switchSite}:{initial:string;switchSite:(id:str
     setError("");
     try{
       let id=site;
-      if(kind==="sites"){
-        const added=await request<Entry & {timezone:string}>("","POST",fields);
-        setSites(old=>[...old,added]);
-        location.assign("/registry?site="+added.id);
-        return;
-      }else if(kind==="site-edit"){
-        const updated=await request<Entry & {timezone:string}>("/"+site,"PUT",fields);
-        setSites(old=>old.map(row=>row.id===site?updated:row));
-      }else if(kind==="source-edit"){
+      if(kind==="source-edit"){
         const channel_paths=Object.fromEntries(String(fields.channel_paths||"").split("\n")
           .map(line=>line.trim()).filter(Boolean).map(line=>{
             const split=line.indexOf("=");return [line.slice(0,split).trim(),line.slice(split+1).trim()];
@@ -229,41 +231,29 @@ export function Registry({initial,switchSite}:{initial:string;switchSite:(id:str
     finally{setBusy(false)}
   }
   return <main className="registryPage">
-    <h1>Archive setup</h1>
+    <h1>{current?"Archive setup":"Set up your first site"}</h1>
+    {!current && <section className="firstSite"><p>Give this building or campus a name. Confirm the local time used by its cameras.</p><SiteForm/></section>}
+    {current&&!data&&!error&&<p role="status">Loading cameras...</p>}
     {error&&<p role="alert">{error}</p>}
     <fieldset disabled={busy}>
-      {data&&current&&<ArchiveSetup key={"archive-"+site} site={site} locations={data.locations} cameras={data.cameras} refresh={async()=>{
+      {data&&current&&<ArchiveSetup key={"archive-"+site} site={site} zone={current.timezone} bindings={data.bindings} locations={data.locations} cameras={data.cameras} refresh={async()=>{
         setData(await request<Snapshot>("/"+site));
       }}/>}
       {data&&current&&<IndexingPanel key={site+current.timezone} site={site} zone={current.timezone}
+        assignLocations={ids=>{
+          setSelectedCameras(ids);
+          requestAnimationFrame(()=>document.querySelector<HTMLSelectElement>(".setupBulk select")?.focus());
+        }}
+        editCamera={id=>{
+          if(id)setEdit(id);
+          requestAnimationFrame(()=>document.getElementById(id?"camera-editor":"setup-cameras")?.focus());
+        }}
         cameras={data.cameras.filter(camera=>data.bindings.some(binding=>binding.camera_id===camera.id &&
           data.sources.some(source=>source.id===binding.source_id && source.adapter==="local-folder")))}/>}
-      <details className="setupHelp">
-        <summary>Site settings</summary>
-        <div className="registryBar">
-        <label>Site<select value={site} onChange={e=>e.target.value?switchSite(e.target.value):void select("")}>
-          <option value="">Create a site</option>
-          {sites.map(s=><option key={s.id} value={s.id}>{s.name} · {s.timezone}</option>)}
-        </select></label>
-        {site&&<button onClick={()=>void select(site)}>Refresh</button>}
-        </div>
-      </details>
-      {!site&&<form data-kind="sites" onSubmit={submit}>
-        <label>Site name<input name="name" required maxLength={100}/></label>
-        <label>Time zone<input name="timezone" required defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone}/></label>
-        <button>Create site</button>
-      </form>}
       {data&&current&&<div className="registryGrid">
         <section>
-          <h2 id="setup-cameras">Manage cameras</h2>
+          <h2 id="setup-cameras" tabIndex={-1}>Camera names and locations</h2>
           <p>{data.cameras.length} registered · {data.cameras.filter(c => !c.location_id).length} without a location</p>
-          <details><summary>Edit site</summary>
-            <form data-kind="site-edit" key={current.id+current.name+current.timezone} onSubmit={submit}>
-              <label>Site name<input name="name" required maxLength={100} defaultValue={current.name}/></label>
-              <label>Time zone<input name="timezone" required defaultValue={current.timezone}/></label>
-              <button>Save site</button>
-            </form>
-          </details>
           <button onClick={()=>setEdit("")}><Plus size={16}/> Add camera</button>
           <label>Filter cameras<input type="search" value={cameraFilter} onChange={event=>setCameraFilter(event.target.value)}/></label>
           <label className="guidedCheck"><input type="checkbox" checked={unassigned}
@@ -298,7 +288,7 @@ export function Registry({initial,switchSite}:{initial:string;switchSite:(id:str
           </form>}
         </section>
         <section>
-          <h2>{camera?camera.name:"Register a camera manually"}</h2>
+          <h2 id="camera-editor" tabIndex={-1}>{camera?camera.name:"Register a camera manually"}</h2>
           {camera&&<p>Change the display name or choose a location for this camera.</p>}
           {camera&&<button type="button" className="setupSecondary"
             onClick={()=>void previewCamera(camera.id)}>Preview registered footage</button>}
@@ -498,7 +488,7 @@ export function Registry({initial,switchSite}:{initial:string;switchSite:(id:str
               const fields=Object.fromEntries(new FormData(event.currentTarget));
               try{await request("/"+site+"/locations/"+place.id,"PUT",{
                 name:fields.name,parent_id:fields.parent_id||null
-              });await select(site,edit)}catch(e){setError(String(e))}finally{setBusy(false)}
+              });setData(await request<Snapshot>("/"+site))}catch(e){setError(String(e))}finally{setBusy(false)}
             }}>
               <label>Location<input name="name" required defaultValue={place.name}/></label>
               <label>Parent<select name="parent_id" defaultValue={place.parent_id||""}>

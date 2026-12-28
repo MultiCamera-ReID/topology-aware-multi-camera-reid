@@ -113,8 +113,10 @@ const gapLabels: Record<string, string> = {
 export function IndexingPanel({
   site,
   zone,
-  cameras,
+  cameras, editCamera, assignLocations,
 }: {
+  editCamera:(id:string)=>void;
+  assignLocations:(ids:string[])=>void;
   site: string;
   zone: string;
   cameras: Camera[];
@@ -288,6 +290,9 @@ export function IndexingPanel({
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(cameraPage, pages - 1);
   const visibleCameras = filtered.slice(page * pageSize, (page + 1) * pageSize);
+  const inactive = coverage?.filter(camera=>camera.eligible_seconds>camera.searchable_seconds &&
+    !camera.paused && !camera.reset_held && !camera.source_unavailable &&
+    !active.some(row=>row.camera_id===camera.camera_id)) ?? [];
   const running = active.reduce((sum, row) => sum + row.running, 0);
   const outstanding = active.reduce((sum, row) => sum + row.backlog, 0);
   const lastActivity = rows.flatMap(row => row.last_completion ? [row.last_completion] : [])
@@ -399,7 +404,15 @@ export function IndexingPanel({
             <h3>{!coverage ? "Checking coverage" : !eligibleSeconds ? (workspace?.registering ? "Registering recordings" : "Waiting for recordings") :
               percent(searchableSeconds, eligibleSeconds) + "% searchable"}</h3>
             {eligibleSeconds > 0 && <p>Ready for search · {duration(searchableSeconds)} out of {duration(eligibleSeconds)}</p>}
-            {eligibleSeconds > searchableSeconds && <p>You can play available recordings while indexing runs. Search skips times that are still waiting for indexing.</p>}
+            {workspace&&<p className="indexStatus" role="status">{
+              workspace.paused ? "Paused for this site" :
+              workspace.volume.paused ? "Waiting for disk space" :
+              running ? "Indexing now" :
+              active.some(row=>row.state==="failed") ? "Indexing needs attention" :
+              !active.some(row=>row.state==="active") ? "No active schedule" :
+              !workspace.workers.recent_workers ? "Waiting for the indexing worker" :
+              outstanding ? "Waiting to start" : "No jobs running"
+            }</p>}
             {eligibleSeconds > 0 && <a href={"/coverage?site=" + site}>See searchable times by camera</a>}
           </div>
           {workspace && <button type="button" disabled={!!action}
@@ -411,6 +424,16 @@ export function IndexingPanel({
           value={searchableSeconds} max={eligibleSeconds}/>}
         {coverage && <p>{coverage.length} cameras · {coverage.filter(camera => camera.paused).length} switched off
           {" · "}{duration(eligibleSeconds - searchableSeconds)} remaining</p>}
+        {inactive.length>0 && !workspace?.paused && <div className="indexRecovery">
+          <p>{inactive.length} {inactive.length===1?"camera has":"cameras have"} unindexed footage and no active schedule. A fixed range may have ended. Review a new range to include more footage.</p>
+          <button type="button" disabled={!!action} onClick={event=>{
+            update(()=>{setSelected(inactive.map(camera=>camera.camera_id));setMode("fixed");});
+            const editor=event.currentTarget.closest("section")?.querySelector("details.schedule-editor");
+            if(editor instanceof HTMLDetailsElement){
+              editor.open=true;editor.scrollIntoView({block:"center"});
+            }
+          }}>Choose indexing range</button>
+        </div>}
         {!!active.length && <small>{outstanding} scheduled segments outstanding · {running} jobs running</small>}
         {lastActivity && <small>Last segment processed {stamp(lastActivity)}</small>}
         {eligibleSeconds > 0 && searchableSeconds === eligibleSeconds && !workspace?.registering && !offlineFolders &&
@@ -436,7 +459,9 @@ export function IndexingPanel({
         {searchableSeconds > 0 && <a href={`/investigate?site=${site}`}>Search ready footage</a>}
       </div>
       {!!coverage?.length && <div className="ops-card index-cameras" aria-label="Camera indexing">
-        <h3>Cameras</h3>
+        <div className="ops-line"><h3>Cameras</h3>
+          <button type="button" onClick={()=>editCamera("")}>Names and locations</button>
+        </div>
         <small>Switching a camera off pauses future indexing. You can still play recordings and search ready footage.</small>
         <label>Find camera <input type="search" value={cameraQuery}
           onChange={event => {setCameraQuery(event.target.value);setCameraPage(0);}}/></label>
@@ -449,6 +474,7 @@ export function IndexingPanel({
         </div>
         {!!selection.length && <div className="ops-line">
           <span>{selection.length} selected</span>
+          <button type="button" onClick={()=>assignLocations(selection)}>Assign location</button>
           {selection.some(id => !filtered.some(camera => camera.camera_id === id)) &&
             <small>Selection includes cameras outside the filter. Actions apply to everyone selected.</small>}
           <button type="button" disabled={!!action || selection.length > 500}
@@ -467,6 +493,7 @@ export function IndexingPanel({
             }}/>
           <div>
             <strong>{cameraLabel(camera)}</strong>
+            <button type="button" className="cameraEdit" onClick={()=>editCamera(camera.camera_id)}>Preview or edit camera</button>
             <span className="ops-pill">{cameraStatus(camera)}</span>
             {camera.eligible_seconds > 0 && <>
               <small>{duration(camera.searchable_seconds)} ready of {duration(camera.eligible_seconds)}</small>
@@ -482,7 +509,7 @@ export function IndexingPanel({
             <input type="checkbox" role="switch" aria-label={"Index " + cameraLabel(camera)}
               checked={!camera.paused && !camera.reset_held} disabled={!!action || camera.reset_held}
               onChange={event => changePause(!event.target.checked, [camera.camera_id])}/>
-            {camera.paused ? "Off" : "On"}
+            {camera.paused || camera.reset_held ? "Off" : "Enabled"}
           </label>
         </div>)}
         {pages > 1 && <div className="ops-line">
@@ -503,7 +530,7 @@ export function IndexingPanel({
             <strong>Waiting for an indexing worker</strong>
           )}
           {!workspace.workers.recent_workers && (
-            <p>Schedules wait until a local archive worker connects.</p>
+            <p>Start the local indexing worker on the server. Existing searchable footage remains available.</p>
           )}
           {workspace.workers.last_seen && (
             <small>Last contact {stamp(workspace.workers.last_seen)}</small>
@@ -523,8 +550,8 @@ export function IndexingPanel({
       )}
       {message && <p role="status">{message}</p>}
       {cameras.length > 0 ? (
-        <details className="ops-card"><summary>Advanced scheduling</summary><form onSubmit={review}>
-          <h3>Prepare footage for search</h3>
+        <details className="ops-card schedule-editor"><summary>Advanced scheduling</summary><form onSubmit={review}>
+          <h3>Choose an indexing range</h3>
           <fieldset disabled={!!action} className="ops-fields">
             <div className="ops-line">
               <label>

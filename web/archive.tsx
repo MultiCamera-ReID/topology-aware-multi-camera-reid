@@ -12,7 +12,7 @@ import {
   X,
   RefreshCw,
 } from "lucide-react";
-import { Registry } from "./registry";
+import { Registry, SiteForm } from "./registry";
 import { CameraWall, type Place } from "./camera-wall";
 import { inputLabel } from "./photo-picker";
 import { SearchPlan } from "./search-plan";
@@ -137,6 +137,8 @@ export function Archive() {
 
 function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }) {
   const site = current?.id ?? "";
+  const admin = useRef<HTMLDialogElement>(null);
+  const [createSite,setCreateSite] = useState(false);
   const [initial] = useState(() => workspace(new URL(location.href)));
   const [active, setActive] = useState(initial);
   const [open, setOpen] = useState([initial]);
@@ -250,10 +252,23 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
             {sites.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
           <span>{current?.timezone}</span>
+          {current&&<button className="siteAdminButton" aria-label="Site administration" title="Site administration"
+            onClick={()=>{setCreateSite(false);admin.current?.showModal();}}><Settings2/></button>}
           <button aria-label="Refresh" onClick={() => {
             if (!changed.current || window.confirm("Reload and clear unsaved work in these tabs?")) location.reload();
           }}><RefreshCw /></button>
         </div>
+        {current && <dialog ref={admin} className="siteAdmin" aria-label="Site administration">
+          <div className="line"><h2>Site administration</h2>
+            <button aria-label="Close administration" onClick={()=>admin.current?.close()}><X/></button>
+          </div>
+          <div className="adminModes">
+            <button aria-pressed={!createSite} onClick={()=>setCreateSite(false)}>Current site</button>
+            <button aria-pressed={createSite} onClick={()=>setCreateSite(true)}>New site</button>
+          </div>
+          <SiteForm key={createSite?"new":current.id} current={createSite?undefined:current}
+            beforeSave={()=>!changed.current || window.confirm("Saving reloads all tabs. Continue and discard unsaved edits?")}/>
+        </dialog>}
         {open.map(entry => {
           const path = entry.url.pathname;
           const visible = entry === active;
@@ -263,7 +278,7 @@ function ArchiveWorkspaces({ sites, current }: { sites: Site[]; current?: Site }
               else mounted.current.delete(entry.key);
             }} onFocusCapture={event => { entry.focus = event.target as HTMLElement; }}
               onChangeCapture={() => { changed.current = true; }}>
-              {path === "/registry" ? <Registry initial={site} switchSite={switchSite} /> :
+              {path === "/registry" ? <Registry current={current} /> :
                 !current ? <section className="sheet"><h1>Connect your first archive</h1>
                   <a href="/registry">Set up a site and cameras ?</a></section> :
                 path === "/investigate" ? <SearchPlan initial={site}

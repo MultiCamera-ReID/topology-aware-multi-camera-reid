@@ -1,6 +1,6 @@
 # Project V2 milestone guide
 
-**Current delivery plan** are in the [PersonReId revised implementation plan](V2_REVISED_IMPLEMENTATION_PLAN.md). It maps EDIT-001 through EDIT-011 to R0–R7 with the indexed-only search foundation due before R4 and final acceptance in M16 and M17. The table below records the original milestones.
+**Current delivery plan.** Follow the [revised roadmap](V2_REVISED_IMPLEMENTATION_PLAN.md#delivery-around-the-january-4-archive-handover) through R9g, owner review, R9h and the M16 local candidate. Full-site verification follows the drive handover before M16 sign-off and M17. The roadmap maps EDIT-001 through EDIT-011 to R0–R7 with the indexed-only search foundation due before R4 and final acceptance in M16 and M17. The table below records the original milestones.
 
 This index follows the delivery gates in the [V2 blueprint](V2_PROJECT_BLUEPRINT.md).
 Each milestone has an owner document and a practical completion check.

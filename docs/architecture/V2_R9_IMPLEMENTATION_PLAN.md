@@ -11,7 +11,7 @@ An operator should be able to connect a recording folder, see which footage is s
 
 ## Delivery order
 
-Work in table order for a single developer. Dependencies identify which changes must work together. R9a through R9c passed local acceptance. R9d is next.
+Work in table order for a single developer. Dependencies identify which changes must work together. R9a through R9d passed local acceptance. R9e is next.
 
 | Stage | Deliverable | Requirements | Depends on |
 |---|---|---|---|
@@ -129,6 +129,14 @@ Keep naming, preview, location, bulk assignment and per-camera indexing controls
 
 **Acceptance** — Start with zero sites. Connect two valid channels and one ambiguous one. Verify automatic preparation, correction, rescan and reconnect without duplicates. Test a paused camera, inactive schedule and failed worker. On a healthy connected eight-camera site the indexing summary is visible without scrolling at 1366 × 768 and 390 × 844. Check all eight shortcuts are absent.
 
+### R9d local acceptance · 28 December 2026
+
+**Passed locally.** Create the first site by confirming the recording time zone. For later changes use **Site administration** in the header. In Setup, choose a server folder or paste its path, scan, review the selection and connect. Unknown times can be supplied in the site time zone. The connected view separates folder access, searchable coverage and indexing activity.
+
+- [Setup browser check](../../scripts/processing/r9d_browser.py) used a disposable archive. The first run began with zero sites. Two dated files connected while a third waited for correction. Three automatic schedules appeared. Rescanning and temporarily disconnecting the test folder preserved camera IDs and the paused camera.
+- Browser response overrides simulated worker access failure, a failed schedule and missing schedules. Retry and schedule review were available. Choosing a fixed range selected the two unpaused cameras and required operator review. This verifies recovery controls, not worker throughput.
+- [Registration regression](../../scripts/processing/r8b_browser.py) covered preview, recorder isolation, bulk assignment, discovery and automatic scheduling. The eight-camera preview showed 62% searchable with no active schedule. The progress bar fit above the fold at 1366 × 768 and 390 × 844. No range was expanded.
+
 ## R9e — Keep the map in view
 
 Replace the stacked expanders with three toolbar controls. Use one side panel on desktop and a dismissible sheet on phones. Preserve selection, zoom, focus and draft state. Show the active search version independently of draft status.
@@ -158,6 +166,12 @@ Carry R9d–R9f conventions into the remaining screens. Preserve existing routes
 | Coverage | Show exact intervals and labelled gaps. Move stages under Details. **Search this interval** prefills camera and time for review without submission or losing a draft. |
 | Results and History | Lead with clip, time, place and outcome. Put scores under **Why this result?** and job counts under Details. Explain uncertainty and open saved journeys directly. |
 | Journey | Prioritize **Review next** and **Save**. Keep the selected visit synchronized between map, timeline and clip. Verify gaps, unsaved export labels and reviewed-only PNG/PDF output. |
+
+## Owner review after R9g
+
+Pause for the owner's review before R9h. Provide the running eight-camera site and walk through Setup, Cameras, Coverage, all three Search modes, History, journey review and export, Camera map and Storage. Collect requested changes and confusing steps in [EDIT](../guides/EDIT.md). Agree what to fix now, implement it, repeat affected tests and record the owner's decision to proceed. Leave destructive tests on disposable copies. The independent R9h trial follows this review.
+
+The [January 4 handover plan](V2_REVISED_IMPLEMENTATION_PLAN.md#delivery-around-the-january-4-archive-handover) separates local development through the M16 candidate from full-site verification. Neither this review nor R9h requires the external drive.
 
 ## R9h — Local acceptance before M16
 

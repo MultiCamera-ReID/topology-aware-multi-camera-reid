@@ -19,7 +19,8 @@ Frame numbers below are original, zero-based and inclusive. An ID count refers t
 | Stage or experiment | Data | IDs | Samples | Purpose |
 |---|---|---:|---:|---|
 | R7 | Sequence 2, timed frames 0–11959, 22 cameras | — | About 7.31 camera-hours | Base-model showcase, indexing, playback, latency and storage measurements |
-| M16 | Reuse the R7 archive and disposable copies | — | As needed | Installation, restart, retention and replacement tests |
+| M16 local candidate | Sequence 1 cameras 0–7 and disposable copies | — | As needed | Installation, restart, retention and replacement tests. Prepare evaluation scripts with fixtures and keep the base model active. |
+| M16 full-site sign-off | Verified R7 Sequence 2 archive after the [drive handover](../architecture/V2_REVISED_IMPLEMENTATION_PLAN.md#when-the-drive-is-available) | — | Confirm roster on arrival | Repeat operational checks and fix regressions before M17a. Keep held-out accuracy cases sealed. |
 | M17a frozen baseline | Sequence 1 validation, cameras 0–7 | 42 | 187 queries + 374 gallery images | Measure the pretrained encoder before adaptation |
 | M17a pilot | Sequence 1, frames 0–7799, cameras 0–7 | 301 | 4,560 crops | Existing reproducible package for pipeline checks or a smaller comparison run |
 | **M17a primary training** | **Sequence 1, frames 0–7799, cameras 0–7** | **301** | **17,851 crops** | More samples per identity and camera under the existing split |

@@ -2,11 +2,12 @@
 
 import json
 import logging
+import os
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, NaiveDatetime
 from sqlalchemy import text
 
 from app.api.archive_setup import Connect, connect_source, mounted_root
@@ -32,6 +33,8 @@ LOG = logging.getLogger(__name__)
 
 
 class Batch(Connect):
+    local_times: dict[str, NaiveDatetime] = Field(default_factory=dict, max_length=100)
+    timezone: str | None = None
     files: list[ImportCandidate] = Field(min_length=1, max_length=100)
 
 
@@ -60,14 +63,32 @@ def enqueue(site: UUID, body: Batch, db: SessionDep):
             422, "Each selected file needs one reviewed camera mapping."
         )
     require_site(db, site)
+    if body.local_times:
+        from app.api.search_plans import absolute_local
+
+        zone = db.scalar(
+            text("SELECT timezone FROM archive_sites WHERE id=:site"), {"site": site}
+        )
+        if zone != body.timezone:
+            raise HTTPException(409, "Site time zone changed. Scan again.")
+        for name, local in body.local_times.items():
+            if name not in files or files[name].starts_at is not None:
+                raise HTTPException(422, "Choose one time per selected recording.")
+            files[name].starts_at = absolute_local(local, zone)
     for item in body.files:
         try:
             _, path = safe_candidate(body.root, item.relative_path, mounted_root())
             verify_observation(path, item)
         except (DiscoveryError, OSError) as error:
-            raise HTTPException(422, "A selected recording is unavailable. Scan again.") from error
+            raise HTTPException(
+                422, "A selected recording is unavailable. Scan again."
+            ) from error
         if is_settling(item.observed_modified_ns):
-            raise HTTPException(409, "A recording was recently modified. Wait for it to finish and scan again.")
+            raise HTTPException(
+                409,
+                "A recording was recently modified. "
+                "Wait for it to finish and scan again.",
+            )
     source = connect_source(site, body, db)
     payload = body.model_dump_json(include={"files"})
     row = (
@@ -121,15 +142,17 @@ def imports(site: UUID, db: SessionDep):
 
 
 @router.get(SETUP + "/discovery")
-def discovery_state(site: UUID, db: SessionDep):
+def discovery_state(site: UUID, db: SessionDep, check_access: bool = False):
     require_site(db, site)
-    return (
+    rows = (
         db.execute(
             text("""
         SELECT s.id AS source_id,s.settings->>'root' AS root,
                s.settings->>'filename_time_format' AS filename_time_format,
                coalesce(d.enabled,false) AS enabled, d.summary,
                d.probe_result, d.probe IS NOT NULL AS probe_pending,
+               (SELECT max(j.created_at) FROM archive_import_jobs j
+                WHERE j.site_id=s.site_id AND j.source_id=s.id) AS last_import,
                (SELECT f.external_key FROM archive_source_files f
                 WHERE f.source_id=s.id ORDER BY f.external_key LIMIT 1) AS sample
         FROM archive_sources s
@@ -142,6 +165,21 @@ def discovery_state(site: UUID, db: SessionDep):
         .mappings()
         .all()
     )
+
+    if not check_access:
+        return rows
+    # Check only registered server-side roots. Never enumerate their contents here.
+    result = []
+    for row in rows:
+        try:
+            root = configured_root(row["root"], mounted_root())
+            with os.scandir(root):
+                pass
+            accessible = True
+        except (DiscoveryError, OSError):
+            accessible = False
+        result.append(dict(row, accessible=accessible))
+    return result
 
 
 def guided_source(db, site, source):
@@ -278,6 +316,16 @@ def advance_import(db):
     """),
         {"id": row["id"], "failures": json.dumps(failures)},
     )
+    if not failure and row["done"] + 1 == row["item_count"]:
+        # Refresh stale exceptions after an operator corrects a recording.
+        db.execute(
+            text("""
+            UPDATE archive_discovery_settings SET next_scan=now()
+            WHERE source_id=:source AND enabled AND cursor_path IS NULL
+              AND coalesce((summary->>'awaiting_review')::int,0)>0
+            """),
+            {"source": row["source_id"]},
+        )
     return True
 
 
@@ -390,6 +438,13 @@ def scan_next_source(db):
         cursor = next_path
         delay = 3 if cursor else 60
     summary["checked_at"] = datetime.now(UTC).isoformat()
+    previous = state["summary"] or {}
+    summary["last_success"] = (
+        summary["checked_at"]
+        if summary.get("state") == "checked"
+        else previous.get("last_success")
+        or (previous.get("checked_at") if previous.get("state") == "checked" else None)
+    )
     db.execute(
         text("""
         UPDATE archive_discovery_settings SET cursor_path=:cursor,

@@ -42,22 +42,24 @@ def run(page, base, name, growing, expect_automatic):
     folder = page.get_by_label("Folder path on the PersonReId server")
     browse = page.request.get(setup + "/folders", params={"path": "/etc"})
     assert browse.status == 422
-    click("Browse server folders")
+    click("Choose folder")
     click(name)
     click("one")
     click("Use this folder")
-    expect(folder).to_have_value(f"/archive/{name}/one")
+    expect(page.get_by_text(f"/archive/{name}/one",exact=True)).to_be_visible()
     # Leave the clip fresh during review. Keep the clock identical on the
     # worker mirror so automatic discovery can process it once finalized.
     assert time() - growing.stat().st_mtime < 60, "Recreate the fixture after a slow startup."
     click("Scan folder")
     expect(page.get_by_text("No camera folder found.", exact=True)).to_be_visible()
     expect(page.get_by_text("Recently modified.", exact=False)).to_be_visible()
-    connect = page.get_by_role("button", name="Connect 2 selected videos", exact=True)
+    connect = page.get_by_role("button", name="Connect and start indexing", exact=True)
     expect(connect).to_be_enabled()
+    page.get_by_text("Camera names, locations and previews",exact=True).click()
     page.get_by_role("button", name="Preview first frame").first.click()
     expect(page.get_by_role("img", name="First frame from", exact=False)).to_be_visible()
     connect.click()
+    page.get_by_text("Folder details and history", exact=True).click()
     expect(page.get_by_text(re.compile(r"2 registered.*0 waiting.*0 need attention"))).to_be_visible(timeout=60000)
     snapshot = page.request.get(root).json()
     ids = {entry["id"] for entry in snapshot["cameras"]}
@@ -100,9 +102,10 @@ def run(page, base, name, growing, expect_automatic):
     click("Preview registered footage")
     expect(page.locator("video.setupCameraPreview")).to_be_visible()
 
+    click("Paste path")
     folder.fill(f"/archive/{name}/two")
     click("Scan folder")
-    click("Connect 1 selected video")
+    click("Connect and start indexing")
     expect(page.get_by_text(re.compile(r"1 registered.*0 waiting.*0 need attention"))).to_be_visible(timeout=60000)
     snapshot = page.request.get(root).json()
     assert len(snapshot["cameras"]) == 3

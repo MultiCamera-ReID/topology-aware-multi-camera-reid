@@ -2,6 +2,17 @@
 
 Use **Sequence 1 for development, CLIP-ReID training and the held-out crop test**. Use **Sequence 2 for the end-to-end showcase, performance measurements and a separately reviewed accuracy evaluation**. This is the project protocol for the local SCOUT 1.0 release.
 
+## Local readiness
+
+Checked on 28 December 2026 for the [January 4 handover plan](../architecture/V2_REVISED_IMPLEMENTATION_PLAN.md#delivery-around-the-january-4-archive-handover). No external drive is required through the M16 local candidate.
+
+| Local input | Verified evidence | Boundary |
+|---|---|---|
+| Sequence 1 MP4s under `C:\Users\fayas\SCOUT_sequence_1_MP4` | ffprobe reported 1920 × 1080, 10 fps and 1,196 seconds per camera for IDs 0–7. Together they provide 2 h 39 min 28 s of video. | Metadata checks do not prove frame alignment or indexed coverage. Check Coverage before timing a search. |
+| Primary training and validation | SHA-256 matched the manifests for all 17,851 training crops from 301 IDs and 561 validation crops from 42 IDs. The pilot ZIP and base weights are present. | Prepare tooling locally. Recheck identity separation and model fingerprints before training in M17a. |
+| Held-out Sequence 1 | 696 manifest rows across 48 IDs reference 538 available JPEG paths. | Only path existence was checked. Keep these images out of development, tuning and checkpoint selection. |
+| Sequence 2 | The local timestamp inventory lists 22 timed IDs. | Inspect actual recordings on arrival. Fixtures can test paging and selection only. |
+
 ## What the local release contains
 
 | Local source | Sequence 1 | Sequence 2 | Project use |
@@ -12,7 +23,7 @@ Use **Sequence 1 for development, CLIP-ReID training and the held-out crop test*
 | COCO image records | 22 cameras, 66,138 records | 11 cameras, 38,749 records | Optional format and spot checks. Use MOT and raw for the coverage inventory. |
 | Loose local JPEGs | All 11,960 frames each for cameras 0–7 | 1,200 frames each for cameras 0, 2, 5, 6, 7, 8, 9 and 10 | Existing development and short rehearsal data |
 
-Sequence 2's timed and labelled roster is **cam_0, cam_2 and cam_5 through cam_24**. The local release omits **cam_1, cam_3 and cam_4** from both the timestamp map and the raw and MOT camera rosters. The supported full showcase target is **22 cameras**, pending a check of the full image folders in Drive. Each timed camera spans about **19 minutes 56 seconds**, or about **7.31 camera-hours** across all 22. A timestamp roster alone does not verify the presence or integrity of every JPEG.
+Sequence 2's timed and labelled roster is **cam_0, cam_2 and cam_5 through cam_24**. The local release omits **cam_1, cam_3 and cam_4** from both the timestamp map and the raw and MOT camera rosters. The supported full showcase target is **22 cameras**, pending a check of the external drive at handover. Each timed camera spans about **19 minutes 56 seconds**, or about **7.31 camera-hours** across all 22. A timestamp roster alone does not verify the presence or integrity of every JPEG.
 
 Use the camera-device mapping from calibration for Sequence 1 timestamps and the `camN` keys for Sequence 2. Preserve original frame indices and capture times in a conversion manifest with the MP4 offset and missing-frame handling. The actual capture times contain irregular intervals. The Sequence 2 raw timeline has frames beyond the timestamp map, and 11 MOT files contain a labelled frame 11960. Exclude untimed frames from timed playback and scoring until a verified time mapping exists. Keep the original annotations intact.
 
@@ -38,17 +49,17 @@ Follow the [V2 fine-tuning guide](V2_CLIP_REID_FINETUNING.md) to prepare the pri
 
 | Role | Range and cameras | Inputs and evaluation |
 |---|---|---|
-| R7 archive, playback and performance | Full timed frames 0–11959 for the 22 verified camera IDs | Stream each camera's source frames from Drive as needed. Keep synchronized MP4s locally with the conversion manifest, camera roster and timestamps. Measure indexing time, derived storage, coverage, warm search latency and zero new processing jobs per warm search. |
+| R7 archive, playback and performance | Full timed frames 0–11959 for the 22 verified camera IDs | Read one camera at a time from the external drive or a verified backup. Keep synchronized MP4s locally with the conversion manifest, camera roster and timestamps. Measure indexing time, derived storage, coverage, warm search latency and zero new processing jobs per warm search. |
 | R7 rehearsal and academic showcase | Use frames 10500–11959 for planned showcase examples | The existing eight-camera clips cover 10500–11699 and can rehearse the workflow. Use the full synchronized MP4s for the full showcase. |
 | M17b separate-sequence crop evaluation | Candidate frames 0–10499 across the 22 cameras | The local weak-reference manifest contains 114,244 crops from 3,555 annotation IDs. It excludes two IDs with raw occurrences in the showcase interval. Reuse the pre-extracted lossless archives if this evaluation is run. Report weak-label scores separately. |
 | M17b end-to-end accuracy evaluation | Pre-register independently checked cases within frames 0–10499 | Use MP4s, time mapping, annotations and a reviewed case sheet recording expected cameras and sightings, including negative cases. Use calibration or a verified camera map for topology scoring. Freeze the prompts, cases and scoring rules before inspecting accuracy results. Report person retrieval and journey results separately from operational metrics and any weak-label benchmark. |
 
-Training and model selection use the Sequence 1 partitions. Sequence 2 landmark annotations, boxes and IDs can support human scoring. Their presence does not establish verification quality. The complete Sequence 2 JPG archive stays in Drive; locally retrieve single cameras for conversion and only additional source frames needed to resolve label or timing discrepancies.
+Training and model selection use the Sequence 1 partitions. Sequence 2 landmark annotations, boxes and IDs can support human scoring. Their presence does not establish verification quality. Keep the complete JPG archive on the external drive with a backup. Stage individual cameras only as needed for conversion and timing checks.
 
 ## What to have ready at each stage
 
-1. **R7:** Fetch the 22 Sequence 2 camera folders one at a time for conversion, or provide verified synchronized MP4s with a frame-to-time manifest. The annotations, timestamp maps and calibrations are already local. Keep the successfully checked MP4s and conversion manifest.
-2. **M16:** Reuse the registered showcase MP4s and small disposable copies for installation, indexing resumption, source-loss and recovery tests. Use synthetic or disposable inputs when exercising deletion and replacement. No new SCOUT download is needed.
+1. **Full R7 after handover:** Read the 22 expected Sequence 2 camera folders one at a time for conversion, or provide verified synchronized MP4s with a frame-to-time manifest. The annotations, timestamp maps and calibrations are already local. Keep the successfully checked MP4s and conversion manifest.
+2. **M16:** Use local Sequence 1 and disposable copies for installation, indexing resumption, source-loss and recovery. Use synthetic or disposable inputs for deletion and replacement. Reuse the verified full R7 archive for final sign-off after the drive arrives.
 3. **M17a:** Prepare the 17,851-crop training package from local filtered archives with the existing validation set and pinned base model. Keep checkpoints, crops and labels outside Git.
 4. **M17b:** Use the local Sequence 1 held-out JPEGs selected by the manifest and the registered Sequence 2 archive with reviewed accuracy cases. Verify saved queries and cross-camera positives before scoring. Keep SCOUT material in authorized academic storage. For product or deployment evaluation, use separately authorized camera archives.
 

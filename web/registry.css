@@ -120,3 +120,49 @@
   .registryGrid { grid-template-columns: minmax(0,1fr) }
   .topologyBounds { grid-template-columns: minmax(0,1fr) }
 }
+/* Keep the everyday path short, with recorder details below the summary. */
+.registryPage {padding:clamp(12px,2.5vw,30px); max-width:1160px}
+.registryPage h1 {margin:0 0 16px}
+.registryPage .guidedArchive,.registryPage .firstSite {padding:18px 22px;border-radius:16px;border-color:#d1e2df;margin-bottom:14px}
+.folderHeading,.folderRow,.adminModes {display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between}
+.registryPage .folderHeading h2,.registryPage .archive-ops h2 {margin:0}
+.folderRow {padding:12px 0 6px}
+.folderRow>div {display:grid;gap:4px;min-width:0;flex:1 1 175px}
+.folderRow small,.registryPage .guidedArchive small {color:#476467;line-height:1.5}
+.folderBadge {color:#116354;background:#ddf6ec;border-radius:18px;padding:5px 11px;font-weight:600;font-size:13px}
+.folderBadge::before {content:"";display:inline-block;border-radius:50%;background:#179974;width:8px;height:8px;margin-right:7px}
+.folderDetails>summary {cursor:pointer;color:#17655e;font-weight:600;font-size:14px;padding:8px 0 2px}
+.registryPage .archiveFolderForm {margin:12px 0;max-width:760px}
+.registryPage .archiveFolderForm button,.registryPage .guidedArchive form>button {width:fit-content}
+.connectionProgress {display:grid;gap:6px;padding:10px 0}
+.connectionProgress progress {width:100%;accent-color:#117469}
+.registryPage .archive-ops {padding:16px 20px;margin:0 0 16px;border-radius:16px;border-color:#d1e2df}
+.registryPage .indexStatus {font-weight:650;color:#17645e}
+.indexRecovery {padding:10px 14px;background:#fff7e7;color:#624915;border-radius:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.indexRecovery p {flex:1 1 240px;margin:0}
+.registryPage .index-camera .cameraEdit {font-size:13px;background:white;color:#11665f;padding:5px 0;width:fit-content}
+.siteAdmin {width:min(440px,94vw);margin:auto;padding:22px;background:white;color:#183837;border:1px solid #d2e4df;border-radius:18px}
+.siteAdmin::backdrop {background:#092b3080}
+.siteAdmin button,.siteForm button {padding:10px 14px;border-radius:9px;background:#e8f5f1;color:#14594f;font-weight:600;cursor:pointer}
+.siteForm button,.adminModes button[aria-pressed=true] {background:#106b62;color:white}
+.siteForm button:disabled {opacity:.5;cursor:default}
+.adminModes {justify-content:flex-start;margin:16px auto}
+.siteForm,.siteForm label {display:grid;gap:8px}
+.siteForm {gap:16px;margin-top:16px}
+.siteForm input {padding:10px;border:1px solid #b9cdca;border-radius:8px;width:100%;min-width:0}
+.siteForm .zoneConfirm,.registryPage .zoneConfirm {display:flex;align-items:center;gap:10px}
+.siteForm .zoneConfirm input {width:18px;height:18px;accent-color:#106b62}
+.siteForm [role=alert]{color:#913322}
+@media(max-width:700px){
+  .registryPage h1 {font-size:23px;margin-bottom:10px}
+  .registryPage .guidedArchive,.registryPage .archive-ops {padding:12px}
+  .registryPage .folderHeading h2 {font-size:17px}
+  .registryPage .folderHeading button {padding:8px}
+  .registryPage .archive-ops>.ops-line>a {font-size:13px}
+  .registryPage .index-overview {padding:10px}
+  .folderRow {font-size:14px}
+  .folderRow small {font-size:12px}
+  .arc .desk .bar {gap:8px;padding:9px 12px}
+  .arc .desk .bar select {max-width:calc(100% - 95px);text-overflow:ellipsis}
+  .arc .desk .bar span {order:5;font-size:12px}
+}
