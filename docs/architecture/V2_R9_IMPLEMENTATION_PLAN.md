@@ -11,7 +11,7 @@ An operator should be able to connect a recording folder, see which footage is s
 
 ## Delivery order
 
-Work in table order for a single developer. Dependencies identify which changes must work together. R9a through R9d passed local acceptance. R9e is next.
+Work in table order for a single developer. Dependencies identify which changes must work together. R9a through R9e passed local acceptance. R9f is next.
 
 | Stage | Deliverable | Requirements | Depends on |
 |---|---|---|---|
@@ -146,6 +146,14 @@ Replace the stacked expanders with three toolbar controls. Use one side panel on
 - **Version history** shows dated changes, comparison and distinct latest and active badges. Restore into a draft with an unsaved-work warning.
 
 **Acceptance** — Test an empty map, an older active version and a stale draft. Run one check without enabling recurring checks. Pause recurring checks without losing decisions. Accept, reject, protect and restore connections. Compare the active revision before and after. Only explicit search activation changes it. Verify arrows, trackpad zoom, keyboard dismissal, list view and returning from another tab.
+
+### R9e local acceptance · 28 December 2026
+
+The map toolbar opens one panel alongside the desktop map or in a dismissible sheet on phones. Escape and Close return focus to the toolbar. Automatic suggestions show their status, last check and pending connections before scope settings. Version history identifies the latest publication and the revision used for search. Restoring a version creates draft changes and prompts before replacing unsaved edits.
+
+- The [R9e browser check](../../scripts/processing/r9e_browser.py) used a disposable API database to test empty maps, directed arrows, pinch input, list view, paused checks, protected and rejected connections, revision comparison, stale drafts and restore confirmation. Simulated generation responses exercised coverage gaps, progress, cancellation and review. Only explicit search activation changed the pinned revision.
+- A live one-time check on two indexed SCOUT cameras completed one pair over 12:55–12:57 Asia/Kolkata with zero suggested connections. The check left recurring settings and search activation unchanged. This run verifies job execution. It supplies no accuracy measurement.
+- The archive workspace browser regression passed at 1440 px and 390 px, including a tab change with a panel open. The production build passed. The unit suite passed 168 tests with three skips for optional dependencies or local weights.
 
 ## R9f — Make Storage safe to understand
 

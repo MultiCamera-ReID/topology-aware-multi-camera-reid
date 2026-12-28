@@ -122,8 +122,7 @@ export function MapVersions({
 
   const changes = version && compared ? diff(compared, version) : null;
   return (
-    <details className="site-map-history">
-      <summary>Version history</summary>
+    <div className="map-versions">
       {!history.length && <p>No published map yet.</p>}
       {history.length > 0 && (
         <ul className="map-version-list">
@@ -178,6 +177,6 @@ export function MapVersions({
         </section>
       )}
       <button disabled={busy || !latest.revision} onClick={loadLatest}>Load latest published map</button>
-    </details>
+    </div>
   );
 }

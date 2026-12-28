@@ -317,6 +317,11 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   const [cameraQuery, setCameraQuery] = useState("");
   const [neighbourFocus, setNeighbourFocus] = useState("");
   const [listOnly, setListOnly] = useState(false);
+  const [tool, setTool] = useState<"once" | "updates" | "versions">();
+  const toolTrigger = useRef<HTMLButtonElement | null>(null);
+  const toolClose = useRef<HTMLButtonElement>(null);
+  const toolId = useId();
+  const toolLabels = { once: "Suggest once", updates: "Keep suggesting", versions: "Version history" } as const;
   const inspector = useRef<HTMLElement>(null);
   const [zoom, setZoom] = useState(0.8);
   const [busy, setBusy] = useState(false);
@@ -336,6 +341,18 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
     null,
   );
   const ready = Boolean(content && published && registry);
+
+  useEffect(() => {
+    if (!tool || !workspaceActive) return;
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      closeTool();
+    }
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [tool, workspaceActive]);
+
 
   useLayoutEffect(() => {
     renderedZoom.current = zoom;
@@ -650,7 +667,14 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
     return layout;
   }
 
+  function closeTool() {
+    setTool(undefined);
+    toolTrigger.current?.focus();
+  }
+
+
   function reviewSuggestion(edge: MapSuggestion, run: string) {
+    setTool(undefined);
     selectEdge(undefined);
     setSuggestion({ original: edge, edge, run });
     setListOnly(false);
@@ -917,55 +941,6 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
           )}
         </section>
       )}
-      <MapGeneration
-        site={site}
-        zone={zone}
-        cameras={labelledCameras}
-        policy={policy}
-        published={publishedKeys}
-        drafted={draftedKeys}
-        onReview={reviewSuggestion}
-      />
-      <MapUpdates
-        site={site}
-        zone={zone}
-        cameras={labelledCameras}
-        policy={policy}
-        drafted={draftedKeys}
-        onReview={reviewSuggestion}
-      />
-      {(policy.protected.length > 0 || policy.rejected.length > 0) && (
-        <details className="site-map-history">
-          <summary>Suggestion decisions</summary>
-          {(["protected", "rejected"] as const).flatMap((kind) => policy[kind].map((key) => {
-            const [relationship, from, to] = key.split(":");
-            return <p key={kind + key}>
-              {name(from)} {relationship === "overlap" ? "↔" : "→"} {name(to)}{" "}
-              <span className="ops-pill">{kind === "protected" ? "Protected" : "Rejected"}</span>{" "}
-              <button disabled={busy} onClick={() => void perform(() => setDecision(key, kind, false))}>
-                {kind === "protected" ? "Remove protection" : "Restore for review"}
-              </button>
-            </p>;
-          }))}
-        </details>
-      )}
-      <MapVersions
-        history={history} latest={currentRevision} active={searchMap?.revision ?? null}
-        zone={zone} busy={busy} formatEdge={formatEdge} name={name}
-        read={(revision) => request<Revision>(url + "/revisions/" + revision)}
-        restore={(revision) => {
-          if (hasUnsaved && !window.confirm("Replace your unsaved draft changes with this published revision? You can undo the restore.")) return;
-          edit(initialContent(revision));
-          setBase(currentRevision.revision);
-          setNeighbourFocus("");
-          resetSelection();
-          setMessage(`Revision ${revision.revision} restored into the draft.`);
-        }}
-        loadLatest={() => {
-          if (hasUnsaved && !window.confirm("Replace your unsaved changes with the latest published map?")) return;
-          void perform(reloadLatest);
-        }}
-      />
       {review && (
         <section className="site-map-review" aria-label="Publication preview">
           <h2>Publish map</h2>
@@ -1051,7 +1026,20 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
           {neighbourFocus ? "Show all cameras" : "Focus neighbours"}
         </button>
       </div>
-      <div className="site-map-workspace">
+      <div className="map-tools site-map-actions" role="group" aria-label="Map tools">
+        {(Object.keys(toolLabels) as (keyof typeof toolLabels)[]).map((key) => (
+          <button key={key} type="button" aria-expanded={tool === key} aria-controls={toolId}
+            onClick={(event) => {
+              toolTrigger.current = event.currentTarget;
+              if (tool === key) closeTool();
+              else {
+                setTool(key);
+                requestAnimationFrame(() => toolClose.current?.focus({ preventScroll: true }));
+              }
+            }}>{toolLabels[key]}</button>
+        ))}
+      </div>
+      <div className={`site-map-workspace${tool ? " map-tools-open" : ""}`}>
         <aside className="site-map-cameras" aria-label="Camera locations">
           <h2>Cameras</h2>
           <label className="map-camera-finder">Find a camera
@@ -1336,7 +1324,73 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
             {suggestion && " The highlighted arrow shows the suggestion under review."}
           </p>
         </section>
-        <aside className="site-map-inspector" ref={inspector} tabIndex={-1}
+        <section id={toolId} className="site-map-tool-panel" aria-label={tool ? toolLabels[tool] : "Map tools"} hidden={!tool}>
+          <header>
+            <h2>{tool ? toolLabels[tool] : ""}</h2>
+            <button ref={toolClose} type="button" onClick={closeTool} aria-label="Close map panel">Close</button>
+          </header>
+          <div className="site-map-tool-content">
+            <div hidden={tool !== "once"}>
+              <MapGeneration
+                opened={tool === "once"}
+                site={site}
+                zone={zone}
+                cameras={labelledCameras}
+                policy={policy}
+                published={publishedKeys}
+                drafted={draftedKeys}
+                onReview={reviewSuggestion}
+              />
+            </div>
+            <div hidden={tool !== "updates"}>
+              <MapUpdates
+                open={tool === "updates"}
+                site={site}
+                zone={zone}
+                cameras={labelledCameras}
+                policy={policy}
+                drafted={draftedKeys}
+                onReview={reviewSuggestion}
+              />
+              {(policy.protected.length > 0 || policy.rejected.length > 0) && (
+                <details className="site-map-history">
+                  <summary>Suggestion decisions</summary>
+                  {(["protected", "rejected"] as const).flatMap((kind) => policy[kind].map((key) => {
+                    const [relationship, from, to] = key.split(":");
+                    return <p key={kind + key}>
+                      {name(from)} {relationship === "overlap" ? "↔" : "→"} {name(to)}{" "}
+                      <span className="ops-pill">{kind === "protected" ? "Protected" : "Rejected"}</span>{" "}
+                      <button disabled={busy} onClick={() => void perform(() => setDecision(key, kind, false))}>
+                        {kind === "protected" ? "Remove protection" : "Restore for review"}
+                      </button>
+                    </p>;
+                  }))}
+                </details>
+              )}
+            </div>
+            <div hidden={tool !== "versions"}>
+              <MapVersions
+                history={history} latest={currentRevision} active={searchMap?.revision ?? null}
+                zone={zone} busy={busy} formatEdge={formatEdge} name={name}
+                read={(revision) => request<Revision>(url + "/revisions/" + revision)}
+                restore={(revision) => {
+                  if (hasUnsaved && !window.confirm("Replace your unsaved draft changes with this published revision? You can undo the restore.")) return;
+                  closeTool();
+                  edit(initialContent(revision));
+                  setBase(currentRevision.revision);
+                  setNeighbourFocus("");
+                  resetSelection();
+                  setMessage(`Revision ${revision.revision} restored into the draft.`);
+                }}
+                loadLatest={() => {
+                  if (hasUnsaved && !window.confirm("Replace your unsaved changes with the latest published map?")) return;
+                  void perform(reloadLatest);
+                }}
+              />
+            </div>
+          </div>
+        </section>
+        <aside className="site-map-inspector" hidden={!!tool} ref={inspector} tabIndex={-1}
           aria-label={suggestion ? "Review suggestion" : "Map connections"}>
           {suggestion && (
             <section className="map-suggestion-review" aria-label="Selected suggestion">

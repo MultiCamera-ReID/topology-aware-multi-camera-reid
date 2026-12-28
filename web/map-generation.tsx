@@ -131,6 +131,7 @@ export function SuggestionQueue({
 }
 
 export function MapGeneration({
+  opened,
   site,
   zone,
   cameras,
@@ -139,6 +140,7 @@ export function MapGeneration({
   drafted,
   onReview,
 }: {
+  opened: boolean;
   site: string;
   zone: string;
   cameras: Camera[];
@@ -148,7 +150,6 @@ export function MapGeneration({
   onReview: ReviewSuggestion;
 }) {
   const url = `/v2/sites/${site}/topology/generation`;
-  const [opened, setOpened] = useState(false);
   const [selected, setSelected] = useState(
     cameras.slice(0, 24).map(({ id }) => id),
   );
@@ -259,11 +260,7 @@ export function MapGeneration({
   }
 
   return (
-    <details
-      className="site-map-history map-generation"
-      onToggle={(event) => setOpened(event.currentTarget.open)}
-    >
-      <summary>Suggest once</summary>
+    <div className="map-generation">
       <div className="archive-ops">
         <p>
           Check a time window for possible connections using searchable footage.
@@ -512,7 +509,7 @@ export function MapGeneration({
           </section>
         )}
       </div>
-    </details>
+    </div>
   );
 }
 
