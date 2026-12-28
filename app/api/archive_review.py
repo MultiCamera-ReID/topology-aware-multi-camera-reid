@@ -6,11 +6,13 @@ import os
 import re
 from datetime import date, datetime, timedelta
 from fractions import Fraction
+from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from app.api.registry import require_site
@@ -147,36 +149,133 @@ def archive_day(site: UUID, db: SessionDep, day: date | None = None):
     return dict(day=day, start=start, end=end, recordings=list(recordings.values()))
 
 
+HistoryStatus = Literal["finished", "partial", "in_progress", "expired", "paused", "cancelled", "failed"]
+
+
 @router.get("/investigations")
-def history(site: UUID, db: SessionDep, offset: int = Query(0, ge=0)):
+def history(
+    site: UUID,
+    db: SessionDep,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(25, ge=1, le=26),
+    keyword: str = Query("", max_length=200),
+    submitted_from: date | None = None,
+    submitted_to: date | None = None,
+    camera: UUID | None = None,
+    mode: Literal["text", "image", "combined"] | None = None,
+    status: HistoryStatus | None = None,
+    journeys: bool = False,
+    pinned: bool = False,
+):
     require_site(db, site)
-    return (
-        db.execute(
-            text("""
-        SELECT q.id,p.original_prompt AS prompt,q.created_at,q.state,
-          q.review_expires_at <= now() AS review_expired,
-          (SELECT j.id FROM archive_journeys j
-           WHERE j.site_id=q.site_id AND j.request_id=q.id
-             AND j.reviewed_at IS NOT NULL AND j.expires_at>now()
-           ORDER BY j.reviewed_at DESC,j.id LIMIT 1) AS saved_journey_id,
-          coalesce(p.interpretation->>'input_mode','text') AS input_mode,
-          p.scope->>'starts_at' AS start,p.scope->>'ends_at' AS "end",
-          count(w.id) AS total,count(*) FILTER(WHERE w.state='complete') AS done,
-          count(*) FILTER(WHERE w.state IN ('failed','blocked')) AS failed,
-          count(*) FILTER(WHERE w.state='evicted') AS evicted
-        FROM archive_processing_requests q
-        JOIN archive_processing_plans p ON p.id=q.plan_id
-        LEFT JOIN archive_request_work rw ON rw.request_id=q.id
-        LEFT JOIN archive_feature_work w ON w.id=rw.work_id
-        WHERE q.site_id=:site AND (nullif(btrim(p.original_prompt),'') IS NOT NULL
-          OR p.interpretation->>'photo_revision' IS NOT NULL)
-        GROUP BY q.id,p.id ORDER BY q.created_at DESC,q.id LIMIT 25 OFFSET :offset
-    """),
-            dict(site=site, offset=offset),
+    if submitted_from and submitted_to and submitted_to < submitted_from:
+        raise HTTPException(422, "Choose an end date on or after the start date.")
+    return db.execute(
+        text("""
+        WITH history AS (
+          SELECT q.id,p.original_prompt AS prompt,q.created_at,q.state,
+            q.review_expires_at <= now() AS review_expired,
+            (SELECT j.id FROM archive_journeys j
+             WHERE j.site_id=q.site_id AND j.request_id=q.id
+               AND j.reviewed_at IS NOT NULL AND j.expires_at>now()
+             ORDER BY j.reviewed_at DESC,j.id LIMIT 1) AS saved_journey_id,
+            coalesce(p.interpretation->>'input_mode','text') AS input_mode,
+            p.scope->>'starts_at' AS start,p.scope->>'ends_at' AS "end",
+            jsonb_array_length(p.scope->'camera_ids') AS camera_count,
+            CASE WHEN q.review_expires_at > now() AND jobs.evicted=0
+                 THEN jsonb_array_length(q.result_refs)
+                 END AS match_count,
+            m.name,coalesce(m.pinned,false) AS pinned,coalesce(m.version,0) AS version,
+            jobs.total,jobs.done,jobs.failed,jobs.evicted
+          FROM archive_processing_requests q
+          JOIN archive_sites s ON s.id=q.site_id
+          JOIN archive_processing_plans p ON p.site_id=q.site_id AND p.id=q.plan_id
+          LEFT JOIN archive_investigation_metadata m
+            ON m.site_id=q.site_id AND m.request_id=q.id
+          CROSS JOIN LATERAL (
+            SELECT count(w.id) AS total,
+              count(*) FILTER(WHERE w.state='complete') AS done,
+              count(*) FILTER(WHERE w.state IN ('failed','blocked')) AS failed,
+              count(*) FILTER(WHERE w.state='evicted') AS evicted
+            FROM archive_request_work rw
+            JOIN archive_feature_work w ON w.site_id=rw.site_id AND w.id=rw.work_id
+            WHERE rw.site_id=q.site_id AND rw.request_id=q.id
+          ) jobs
+          WHERE q.site_id=:site
+            AND (nullif(btrim(p.original_prompt),'') IS NOT NULL OR
+                 p.interpretation->>'photo_revision' IS NOT NULL)
+            AND (:keyword='' OR strpos(lower(coalesce(m.name,'')),lower(:keyword))>0
+                  OR strpos(lower(coalesce(p.original_prompt,'')),lower(:keyword))>0)
+            AND (CAST(:first AS date) IS NULL OR
+                  q.created_at >= (CAST(:first AS date)::timestamp AT TIME ZONE s.timezone))
+            AND (CAST(:last AS date) IS NULL OR
+                  q.created_at < ((CAST(:last AS date)+1)::timestamp AT TIME ZONE s.timezone))
+            AND (CAST(:camera AS text) IS NULL OR
+                  jsonb_exists(p.scope->'camera_ids',CAST(:camera AS text)))
+        ), outcomes AS (
+          SELECT *, CASE
+            WHEN state IN ('cancelled','paused') THEN state
+            WHEN review_expired OR evicted>0 THEN 'expired'
+            WHEN state='failed' OR (failed>0 AND done=0 AND failed=total) THEN 'failed'
+            WHEN state='partial' AND done+failed=total THEN 'partial'
+            WHEN done+failed<total OR (total=0 AND state IN ('running','queued'))
+                THEN 'in_progress'
+            WHEN failed>0 THEN 'partial'
+            ELSE 'finished'
+          END AS outcome
+          FROM history
         )
-        .mappings()
-        .all()
-    )
+        SELECT * FROM outcomes
+        WHERE (CAST(:mode AS text) IS NULL OR input_mode=:mode)
+          AND (CAST(:status AS text) IS NULL OR outcome=:status)
+          AND (NOT :journeys OR saved_journey_id IS NOT NULL)
+          AND (NOT :pinned OR pinned)
+        ORDER BY created_at DESC,id DESC LIMIT :limit OFFSET :offset
+        """),
+        dict(site=site, offset=offset, limit=limit, keyword=keyword.strip(),
+             first=submitted_from, last=submitted_to, camera=str(camera) if camera else None,
+             mode=mode, status=status, journeys=journeys, pinned=pinned),
+    ).mappings().all()
+
+
+class InvestigationMetadata(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, max_length=100)
+    pinned: bool
+    version: int = Field(ge=0, le=2**53 - 1)
+
+
+@router.put("/investigations/{investigation}/metadata")
+def update_investigation(site: UUID, investigation: UUID, body: InvestigationMetadata,
+                         db: SessionDep):
+    require_site(db, site)
+    # Update only the shared label and pin. A stale editor cannot overwrite either field.
+    params = dict(site=site, request=investigation,
+                  name=(body.name or "").strip() or None,
+                  pinned=body.pinned, version=body.version)
+    exists = db.scalar(text("""
+        SELECT true FROM archive_processing_requests
+        WHERE site_id=:site AND id=:request
+    """), params)
+    if not exists:
+        raise HTTPException(404, "Investigation unavailable for this site.")
+    if body.version == 0:
+        sql = """
+            INSERT INTO archive_investigation_metadata(site_id,request_id,name,pinned)
+            VALUES (:site,:request,:name,:pinned)
+            ON CONFLICT (site_id,request_id) DO NOTHING
+        """
+    else:
+        sql = """
+            UPDATE archive_investigation_metadata
+            SET name=:name,pinned=:pinned,version=version+1
+            WHERE site_id=:site AND request_id=:request AND version=:version
+        """
+    row = db.execute(text(sql + " RETURNING name,pinned,version"), params).mappings().one_or_none()
+    if row is None:
+        raise HTTPException(409, "History details changed. Refresh History and try again.")
+    db.commit()
+    return dict(row)
 
 
 def presented_frames(src, video, offset, length, rate):

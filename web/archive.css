@@ -365,3 +365,25 @@
   padding: 3px 7px;
   font-size: .84rem;
 }
+
+.history-page, .history-day { display: grid; gap: 12px; min-width: 0; }
+.history-header, .history-card-title, .history-shortcuts, .history-actions, .history-name {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.history-header, .history-card-title { justify-content: space-between; }
+.history-header h1, .history-header p, .history-card h3, .history-card p { margin: 0; }
+.history-card h3 { overflow-wrap: anywhere; }
+.history-card-title > div { flex: 1 1 14rem; min-width: 0; }
+.history-day h2 { margin: 12px 0 0; }
+.history-filters { display: grid; gap: 10px; background: #f4faf8; padding: 14px; border-radius: 12px; }
+.history-filters label, .history-name label { display: grid; gap: 4px; min-width: 0; }
+.history-filters label > *, .history-name input { max-width: 100%; min-width: 0; }
+.history-filter-grid, .history-card-times { display: grid; gap: 8px 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
+.history-filter-grid { padding-top: 10px; }
+.history-card.panel { display: grid; gap: 10px; margin: 0; padding: 14px; }
+.history-card-times { margin: 0; }
+.history-card-times dt { font-weight: 650; }
+.history-card-times dd { margin: 0; }
+.history-name label { flex: 1 1 16rem; }
+.history-page button[aria-pressed="true"] { color: white; background: #12645c; }

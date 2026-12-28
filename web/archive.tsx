@@ -1,6 +1,5 @@
 import { FindPerson, FrameSearch, usePresentation, type FrameDraft } from "./paused-frame";
-import { reviewStatus } from "./review-status";
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import {
   Aperture,
   CalendarDays,
@@ -641,79 +640,226 @@ function Cameras({ site, info, initialDay }: { site: Site; info: Info; initialDa
   );
 }
 
-type Job = {
+const historyStatuses = {
+  finished: "Search finished",
+  partial: "Partial results",
+  in_progress: "In progress",
+  expired: "Expired",
+  paused: "Paused",
+  cancelled: "Cancelled",
+  failed: "Failed",
+};
+
+type HistoryMetadata = { name: string | null; pinned: boolean; version: number };
+type Job = HistoryMetadata & {
   id: string;
   prompt: string | null;
-  input_mode?: string;
-  review_expired?: boolean;
+  input_mode: string;
+  outcome: keyof typeof historyStatuses;
   saved_journey_id?: string | null;
   start: string;
   end: string;
-  state: string;
+  camera_count: number | null;
+  match_count: number | null;
   total: number;
   done: number;
   failed: number;
-  evicted: number;
   created_at: string;
 };
+
+const emptyHistoryFilters = {
+  keyword: "", submitted_from: "", submitted_to: "", camera: "", mode: "", status: "",
+  journeys: false, pinned: false,
+};
+const historyPageSize = 25;
+
 function Past({ site }: { site: Site }) {
+  const [filters, setFilters] = useState(emptyHistoryFilters);
+  const [applied, apply] = useState(emptyHistoryFilters);
   const [offset, page] = useState(0);
-  const when = (t: string) =>
-    new Date(t).toLocaleString("en-GB", { timeZone: site.timezone });
-  return (
-    <>
-      <h1>Search history</h1>
-      <Load<Job[]> url={base(site.id) + "/investigations?offset=" + offset}>
-        {(jobs) => (
-          <>
-            {!jobs.length && (
-              <p>
-                No more searches.{" "}
-                <a href={"/investigate?site=" + site.id}>Start a search →</a>
-              </p>
-            )}
-            {jobs.map((j) => (
-              <article className="panel" key={j.id}>
-                <div className="line">
-                  <span className="status-pill">{inputLabel(j.input_mode)}</span>
-                  <strong>{j.prompt || "Search by photo"}</strong>
-                  <a
-                    className="watch"
-                    href={"/investigate?site=" + site.id + "&request=" + j.id}
-                  >
-                    Review →
-                  </a>
-                  {j.saved_journey_id && <a className="watch" href={"/investigate?" + new URLSearchParams({
-                    site: site.id, request: j.id, journey: j.saved_journey_id,
-                  })}>Open saved journey</a>}
+  const [refresh, setRefresh] = useState(0);
+  const [issue, setIssue] = useState("");
+  const [notice, setNotice] = useState("");
+  const [editing, edit] = useState<string>();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState<string>();
+  const requestInFlight = useRef(false);
+  const when = (value: string) =>
+    value ? new Date(value).toLocaleString("en-GB", { timeZone: site.timezone }) : "Unknown time";
+  const dayKey = (value: string | number) =>
+    new Date(value).toLocaleDateString("sv-SE", { timeZone: site.timezone });
+  const today = dayKey(Date.now());
+  const yesterday = new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10);
+  const dayLabel = (day: string) => day === today ? "Today" : day === yesterday ? "Yesterday" :
+    new Date(day + "T00:00Z").toLocaleDateString("en-GB", {
+      day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
+    });
+  const endpoint = base(site.id) + "/investigations";
+  const params = new URLSearchParams({
+    offset: String(offset), limit: String(historyPageSize + 1), refresh: String(refresh),
+  });
+  Object.entries(applied).forEach(([key, value]) => {
+    if (value) params.set(key, String(value));
+  });
+
+  function updateFilters(next: typeof filters) {
+    setFilters(next);
+    apply(next);
+    page(0);
+    setIssue("");
+    setNotice("");
+    edit(undefined);
+  }
+
+  function submitFilters(event: FormEvent) {
+    event.preventDefault();
+    if (filters.submitted_from && filters.submitted_to && filters.submitted_to < filters.submitted_from) {
+      setIssue("Choose a submission end date on or after the start date.");
+      return;
+    }
+    updateFilters({ ...filters, keyword: filters.keyword.trim() });
+  }
+
+  async function save(job: Job, changes: Partial<HistoryMetadata>) {
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
+    setBusy(job.id);
+    setIssue("");
+    setNotice("");
+    try {
+      await read<HistoryMetadata>(endpoint + "/" + job.id + "/metadata", "PUT", {
+        name: job.name, pinned: job.pinned, ...changes, version: job.version,
+      });
+      if (applied.keyword || (applied.pinned && changes.pinned === false)) page(0);
+      setRefresh(value => value + 1);
+      edit(undefined);
+      setNotice("Shared History details updated.");
+    } catch (error) {
+      edit(undefined);
+      setIssue(error instanceof Error ? error.message : "Could not update History.");
+      setRefresh(value => value + 1);
+    } finally {
+      requestInFlight.current = false;
+      setBusy(undefined);
+    }
+  }
+
+  return <section className="history-page" aria-labelledby="history-heading">
+    <header className="history-header">
+      <div><h1 id="history-heading">Search history</h1>
+      <p>Find an earlier search or reopen a saved journey.</p></div>
+      <a className="watch" href={"/investigate?site=" + site.id}>Start a search</a>
+    </header>
+    <div className="history-shortcuts" role="group" aria-label="Quick filters">
+      <button type="button" className="watch" aria-pressed={applied.journeys}
+        onClick={() => updateFilters({ ...applied, journeys: !applied.journeys })}>Saved journeys</button>
+      <button type="button" className="watch" aria-pressed={applied.pinned}
+        onClick={() => updateFilters({ ...applied, pinned: !applied.pinned })}>Pinned searches</button>
+    </div>
+    <form className="history-filters" onSubmit={submitFilters}>
+      <label>Search History
+        <input type="search" maxLength={200} placeholder="Name or description" value={filters.keyword}
+          onChange={e => setFilters({ ...filters, keyword: e.target.value })} />
+      </label>
+      <details>
+        <summary>More filters</summary>
+        <div className="history-filter-grid">
+          <label>Submitted from <input type="date" value={filters.submitted_from}
+            onChange={e => setFilters({ ...filters, submitted_from: e.target.value })} /></label>
+          <label>Submitted through <input type="date" value={filters.submitted_to}
+            onChange={e => setFilters({ ...filters, submitted_to: e.target.value })} /></label>
+          <label>Camera
+            <Load<Info> url={base(site.id)}>{info =>
+              <select aria-label="Camera" value={filters.camera} onChange={e => setFilters({ ...filters, camera: e.target.value })}>
+                <option value="">All cameras</option>
+                {info.cameras.map(camera => <option key={camera.id} value={camera.id}>{camera.name}</option>)}
+              </select>}
+            </Load>
+          </label>
+          <label>Search type
+            <select value={filters.mode} onChange={e => setFilters({ ...filters, mode: e.target.value })}>
+              <option value="">Any type</option><option value="text">Text</option>
+              <option value="image">Photo</option><option value="combined">Photo + text</option>
+            </select>
+          </label>
+          <label>Status
+            <select value={filters.status} onChange={e => setFilters({ ...filters, status: e.target.value })}>
+              <option value="">Any status</option>
+              {Object.entries(historyStatuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+        </div>
+      </details>
+      <div className="history-actions">
+        <button className="action">Apply filters</button>
+        <button className="watch" type="button" onClick={() => updateFilters(emptyHistoryFilters)}>Clear filters</button>
+      </div>
+      <small>Submission dates use {site.timezone}. Names and pins are shared for this site.</small>
+    </form>
+    {issue && <p role="alert">{issue}</p>}
+    {notice && <p role="status">{notice}</p>}
+    <Load<Job[]> url={endpoint + "?" + params}>
+      {jobs => {
+        const groups = new Map<string, Job[]>();
+        for (const job of jobs.slice(0, historyPageSize)) {
+          const key = dayKey(job.created_at);
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key)!.push(job);
+        }
+        return <>
+          {!jobs.length && <p>{offset ? "No searches on this page." : "No searches match these filters."}</p>}
+          {[...groups].map(([day, group]) => <section key={day} className="history-day">
+            <h2>{dayLabel(day)}</h2>
+            {group.map(job => {
+              const title = job.name || job.prompt || "Search by photo";
+              const href = "/investigate?" + new URLSearchParams({ site: site.id, request: job.id });
+              return <article className="panel history-card" key={job.id} aria-label={title}>
+                <div className="history-card-title">
+                  <div><h3>{title}</h3><span>{inputLabel(job.input_mode)} / {historyStatuses[job.outcome]}</span></div>
+                  <button type="button" className="watch" disabled={!!busy}
+                    aria-pressed={job.pinned} onClick={() => void save(job, { pinned: !job.pinned })}>
+                    {job.pinned ? "Unpin search" : "Pin search"}
+                  </button>
                 </div>
-                <p>
-                  {when(j.start)} – {when(j.end)}
-                </p>
-                <span>
-                  Submitted {when(j.created_at)} ·{" "}
-                  {reviewStatus(j.state, Boolean(j.review_expired || j.evicted), Boolean(j.failed), j.done === j.total)}{" "}
-                  · {j.done}/{j.total} jobs complete
-                </span>
+                <dl className="history-card-times">
+                  <div><dt>Recorded footage</dt><dd>{when(job.start)} to {when(job.end)}</dd></div>
+                  <div><dt>Search submitted</dt><dd>{when(job.created_at)}</dd></div>
+                </dl>
+                <p>{job.camera_count == null ? "Camera count unavailable" :
+                  `${job.camera_count} ${job.camera_count === 1 ? "camera" : "cameras"}`}
+                  {" / "}{job.match_count == null ? "Match count unavailable" :
+                  `${job.match_count} possible ${job.match_count === 1 ? "match" : "matches"}`}</p>
+                <div className="history-actions">
+                  <a className="watch" href={href}>View results</a>
+                  {job.saved_journey_id && <a className="watch" href={href + "&journey=" + job.saved_journey_id}>Open saved journey</a>}
+                  <button type="button" className="watch" disabled={!!busy} onClick={() => {
+                    edit(job.id);
+                    setName(job.name ?? "");
+                  }}>Rename</button>
+                </div>
+                {editing === job.id && <form className="history-name" onSubmit={e => {
+                  e.preventDefault();
+                  void save(job, { name: name.trim() || null });
+                }}>
+                  <label>Investigation name <input maxLength={100} value={name}
+                    placeholder="Leave blank to use the original description" onChange={e => setName(e.target.value)} /></label>
+                  <button className="watch" disabled={!!busy}>Save name</button>
+                  <button type="button" className="watch" disabled={!!busy} onClick={() => edit(undefined)}>Cancel</button>
+                </form>}
                 <details><summary>Details</summary>
-                  <p>{j.done} of {j.total} processing jobs complete ? {j.failed} with issues</p>
+                  {job.name && <p>Original description: {job.prompt || "Photo search"}</p>}
+                  <p>{job.done} of {job.total} processing jobs complete. {job.failed} with issues.</p>
                 </details>
-              </article>
-            ))}
-            <div className="line">
-              <button disabled={!offset} onClick={() => page(offset - 25)}>
-                Previous
-              </button>
-              <button
-                disabled={jobs.length < 25}
-                onClick={() => page(offset + 25)}
-              >
-                Next
-              </button>
-            </div>
-          </>
-        )}
-      </Load>
-    </>
-  );
+              </article>;
+            })}
+          </section>)}
+          <nav className="history-actions history-pages" aria-label="History pages">
+            <button disabled={!offset} onClick={() => page(offset - historyPageSize)}>Previous</button>
+            <span>Page {offset / historyPageSize + 1}</span>
+            <button disabled={jobs.length <= historyPageSize} onClick={() => page(offset + historyPageSize)}>Next</button>
+          </nav>
+        </>;
+      }}
+    </Load>
+  </section>;
 }

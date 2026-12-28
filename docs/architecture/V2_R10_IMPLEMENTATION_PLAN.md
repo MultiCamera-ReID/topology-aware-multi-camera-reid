@@ -1,6 +1,6 @@
 # R10 implementation plan — Operator experience and investigation workflows
 
-**28 December 2026 · projectV2 · Planned.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). R10a through R10d passed local browser checks. Continue with R10e.
+**28 December 2026 · projectV2 · Planned.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). R10a through R10e passed local browser checks. Continue with R10f.
 
 ## Start here
 
@@ -103,6 +103,12 @@ Distinguish recorded sightings, operator decisions, pending candidates, gaps and
 Group by local submission day. Show recording range separately, available result count, camera count, mode and outcome. Put jobs under Details. Remove broken separators. Provide View results and Open saved journey.
 
 **Pass when** repeated descriptions, unnamed image searches, unknown counts, dates spanning midnight and multiple pages remain distinguishable. Renames and pins survive reload without changing evidence. Verify isolation, concurrent edits, migration rollback and restoration of filters, page and scroll position.
+
+### R10e local verification
+
+- [History browser regression](../../scripts/processing/r10e_browser.py) passed at desktop and phone widths on the eight-camera development preview. It checked the second page, reopening results and a saved journey, filter restoration, image-only searches and the rename and pin controls. It intercepted metadata changes to preserve the preview records.
+- [PostgreSQL regression](../../tests/integration/test_investigation_history.py) exercised real metadata writes, stale versions, cross-site access, known and unknown result counts, duplicate descriptions, site-local date boundaries and filtering before pagination. Migration 0029 was upgraded, downgraded and upgraded again on a disposable database. Downgrading removes shared names and pins. Preserve them in the database backup if rolling back.
+- Names and pins are shared by site. M16 must enforce and test which authenticated roles can read History and change this shared metadata. The migration preserves request IDs and stores no reference image or token.
 
 ## R10f — Improve the camera wall
 
