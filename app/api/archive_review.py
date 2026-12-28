@@ -275,6 +275,13 @@ def stream_recording(site: UUID, revision: UUID, request: Request, db: SessionDe
     )
 
 
+@router.head("/archive/{revision}/playback", status_code=204)
+def playback_source(site: UUID, revision: UUID, db: SessionDep):
+    """Check that the recording is still readable without generating video."""
+    source_path(current_recording(site, revision, db))
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
+
+
 @router.post("/archive/{revision}/frame")
 def displayed_frame(
     site: UUID,

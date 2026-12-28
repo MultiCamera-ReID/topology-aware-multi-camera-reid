@@ -330,6 +330,12 @@ export function SearchPlan({
   const [journeysReload, setJourneysReload] = useState(0);
   const [journeyOpen, setJourneyOpen] = useState(false);
   const [reviewDirty, setReviewDirty] = useState(false);
+  useEffect(() => {
+    if (!reviewDirty) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => window.removeEventListener("beforeunload", beforeUnload);
+  }, [reviewDirty]);
   const [journeyInstance, setJourneyInstance] = useState(0);
   const lockKey = `personreid-locked:${siteId}:${requestId}`;
   const activeLock = lock?.key === lockKey ? lock : undefined;
@@ -966,7 +972,8 @@ export function SearchPlan({
   }, [siteId, requestId, refreshId, workspaceActive]);
 
   return (
-    <main className="search-plan-page">
+    <main className={"search-plan-page" + (journeyOpen && locked && indexedOnly ? " investigation-page" : "")}>
+      <div hidden={journeyOpen && !!locked && indexedOnly}>
       <header className="search-plan-header">
         <a href={"/?site=" + siteId}>
           {" "}
@@ -1756,41 +1763,6 @@ export function SearchPlan({
               });
             }}>Resume locked journey</button>
           )}
-          {locked &&
-            indexedOnly &&
-            (activeLock?.journeyId ||
-              (searchResults && searchResults.status !== "processing")) && (
-              <div hidden={!journeyOpen}>
-                <JourneyReview
-                panelId={fieldId + "-locked-person"}
-                key={requestId + ":" + locked.media_id + ":" + journeyInstance}
-                site={siteId}
-                request={requestId}
-                reference={locked}
-                zone={zone}
-                cameraNames={cameraNames}
-                cameraLocations={cameraLocations}
-                active={journeyOpen}
-                onDirty={setReviewDirty}
-                backToResults={returnToResults}
-                savedId={activeLock?.journeyId}
-                originalScope={
-                  saved?.time_range && saved.camera_scope
-                    ? {
-                        starts_at: saved.time_range.starts_at,
-                        ends_at: saved.time_range.ends_at,
-                        camera_ids: saved.camera_scope.included_camera_ids,
-                      }
-                    : undefined
-                }
-                onSaved={(id) => {
-                  lockSighting(locked, id, false);
-                  setJourneysReload((value) => value + 1);
-                }}
-                unlock={() => { lockSighting(); returnToResults(); }}
-                />
-              </div>
-            )}
           {!journeyOpen && indexedOnly && !!searchResults?.results.length &&
             searchResults.status !== "processing" && !locked && (
               <div className="journey-start">
@@ -1868,6 +1840,45 @@ export function SearchPlan({
           {searchResults?.ranking && <details><summary>Ranking details</summary><small>{searchResults.ranking}</small></details>}
         </section>
       )}
+      </div>
+      {journeyOpen && locked && indexedOnly && resultIssue && <p role="status">
+        {resultIssue} The journey can be reviewed separately.
+      </p>}
+          {locked &&
+            indexedOnly &&
+            (activeLock?.journeyId ||
+              (searchResults && searchResults.status !== "processing")) && (
+              <div hidden={!journeyOpen}>
+                <JourneyReview
+                panelId={fieldId + "-locked-person"}
+                key={requestId + ":" + locked.media_id + ":" + journeyInstance}
+                site={siteId}
+                request={requestId}
+                reference={locked}
+                zone={zone}
+                cameraNames={cameraNames}
+                cameraLocations={cameraLocations}
+                active={journeyOpen}
+                onDirty={setReviewDirty}
+                backToResults={returnToResults}
+                savedId={activeLock?.journeyId}
+                originalScope={
+                  saved?.time_range && saved.camera_scope
+                    ? {
+                        starts_at: saved.time_range.starts_at,
+                        ends_at: saved.time_range.ends_at,
+                        camera_ids: saved.camera_scope.included_camera_ids,
+                      }
+                    : undefined
+                }
+                onSaved={(id) => {
+                  lockSighting(locked, id, false);
+                  setJourneysReload((value) => value + 1);
+                }}
+                unlock={() => { lockSighting(); returnToResults(); }}
+                />
+              </div>
+            )}
       <footer className="search-plan-footer">
         Searches use indexed footage in the reviewed scope.{" "}
         <a href={"/registry?site=" + siteId}>Open Setup</a>

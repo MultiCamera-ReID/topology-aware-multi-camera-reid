@@ -1,6 +1,6 @@
 # R10 implementation plan — Operator experience and investigation workflows
 
-**28 December 2026 · projectV2 · Planned.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). R10a through R10c passed local browser checks. Continue with R10d.
+**28 December 2026 · projectV2 · Planned.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). R10a through R10d passed local browser checks. Continue with R10e.
 
 ## Start here
 
@@ -89,6 +89,12 @@ The photo picker now uses thin, transparent outlines. Hover or keyboard focus op
 Distinguish recorded sightings, operator decisions, pending candidates, gaps and inferred paths. Provide one print/export action with a preview of the saved review, time zone, missing clips and excluded visits. Require saving or explicitly using the last saved version. With no map, retain the ordered visits.
 
 **Pass when** a two-visit route with pending and rejected candidates reopens correctly. Revisit one camera, undo a decision and test missing footage. Verify export order, labels and exact reference/accepted visit set against the preview at both widths. No pending sighting appears as confirmed.
+
+### R10d local verification
+
+- The production build and four targeted unit tests passed. The [saved journey browser regression](../../scripts/processing/r9g_browser.py) passed at 1440 and 390 px on the eight-camera preview. It reopened two saved visits on the same camera, checked synchronization between map, timeline and selected footage, downloaded PNG and PDF, and compared the export's ordered visit IDs with the saved decision set.
+- The browser changed a decision, previewed the last saved version, tested undo and exercised **Save and preview** with an intercepted save response to preserve the original review. It simulated unavailable recordings and checked that the export retained the visits with a warning. The [review status regression](../../scripts/processing/review_status_browser.py) confirmed that saved journeys remained accessible with delayed or expired ranking results.
+- Export checks current recording availability without decoding every clip. A source that passes that check can still have a playback error.
 
 ## R10e — Organize History
 

@@ -4,6 +4,9 @@ import type { JourneyEvidence } from "./journey-review";
 import { diagram, hasRouteGap, visitLayout, type RouteCoverage } from "./archive-journey-route";
 
 type Report = {
+  site: string;
+  pendingCount: number;
+  rejectedCount: number;
   id: string;
   zone: string;
   scope: { starts_at: string; ends_at: string };
@@ -19,7 +22,7 @@ type Report = {
   topologyRevision: number;
   model: string;
   reviewedAt: string | null;
-  dirty: boolean;
+  missingMedia: ReadonlyMap<string, string>;
 };
 
 function mapLabel(revision: number) {
@@ -82,10 +85,7 @@ function drawMap(report: Report) {
     32,
     108,
   );
-  const status =
-    !report.reviewedAt || report.dirty
-      ? "Unsaved review"
-      : `Saved review ${stamp(report.reviewedAt, report.zone)}`;
+  const status = report.reviewedAt ? `Saved review ${stamp(report.reviewedAt, report.zone)}` : "Saved review";
   ctx.fillText(status, 32, 134);
   ctx.fillStyle = "#edf6f3";
   ctx.fillRect(26, 160, 1008, 433);
@@ -140,7 +140,7 @@ function drawMap(report: Report) {
     626,
   );
   ctx.fillText(
-    "Footage between sightings may contain additional visits.",
+    `Inferred route. Excluded: ${report.pendingCount} pending and ${report.rejectedCount} rejected sightings.`,
     32,
     651,
   );
@@ -150,7 +150,7 @@ function drawMap(report: Report) {
   ctx.font = "17px system-ui";
   for (const [index, visit] of report.visits.entries()) {
     ctx.fillText(
-      `${index + 1}. ${visit.camera} · ${visit.location ?? "Location unassigned"}  |  ${stamp(visit.observed_at, report.zone)}${visit.track_id === report.referenceId ? "  |  Reference" : "  |  Accepted sighting"}`,
+      `${index + 1}. ${visit.camera} · ${visit.location ?? "Location unassigned"}  |  ${stamp(visit.observed_at, report.zone)}${visit.track_id === report.referenceId ? "  |  Reference" : "  |  Accepted sighting"}${report.missingMedia.has(visit.revision_id) ? "  |  " + report.missingMedia.get(visit.revision_id) : ""}`,
       32,
       (y += 24),
       WIDTH - 64,
@@ -214,8 +214,33 @@ async function pdfBytes(report: Report, map: HTMLCanvasElement) {
 
 export function JourneyReport({
   close,
-  ...report
-}: Report & { close: () => void }) {
+  ...data
+}: Omit<Report, "missingMedia"> & { close: () => void }) {
+  const [missingMedia, setMissingMedia] = useState<ReadonlyMap<string, string>>();
+  const report: Report = { ...data, missingMedia: missingMedia ?? new Map() };
+  const revisions = useMemo(() => [...new Set(data.visits.map(visit => visit.revision_id))], [data.visits]);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function checkSources() {
+      const issues = new Map<string, string>();
+      for (let index = 0; index < revisions.length && !controller.signal.aborted; index += 4) {
+        await Promise.all(revisions.slice(index, index + 4).map(async id => {
+          if (!id) { issues.set(id, "Footage unavailable"); return; }
+          try {
+            const response = await fetch(`/v2/sites/${data.site}/archive/${id}/playback`,
+              { method: "HEAD", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), cache: "no-store" });
+            if (!response.ok) issues.set(id, [404, 409, 410].includes(response.status)
+              ? "Footage unavailable" : "Source check failed");
+          } catch {
+            issues.set(id, "Source check failed");
+          }
+        }));
+      }
+      if (!controller.signal.aborted) setMissingMedia(issues);
+    }
+    void checkSources();
+    return () => controller.abort();
+  }, [data.site, revisions]);
   const dialog = useRef<HTMLDialogElement>(null);
   const printMap = useRef<HTMLCanvasElement>(null);
   const [busy, setBusy] = useState(false);
@@ -227,7 +252,9 @@ export function JourneyReport({
       report.coverage,
       report.layout,
       report.reviewedAt,
-      report.dirty,
+      missingMedia,
+      report.pendingCount,
+      report.rejectedCount,
       report.scope,
       report.zone,
       report.topologyRevision,
@@ -301,25 +328,37 @@ export function JourneyReport({
       onCancel={close}
     >
       <h3>Journey export preview</h3>
+      <p>{stamp(report.scope.starts_at, report.zone)} to {stamp(report.scope.ends_at, report.zone)} ({report.zone})</p>
+      <p>Excluded from this saved review: {report.pendingCount} pending, {report.rejectedCount} rejected.</p>
+      <ol className="journey-export-visits" aria-label="Visits included in export">
+        {report.visits.map(visit => <li key={visit.track_id} data-visit={visit.track_id}>
+          <strong>{visit.camera}</strong> / {stamp(visit.observed_at, report.zone)} / {visit.track_id === report.referenceId ? "Reference" : "Accepted sighting"}
+          {report.missingMedia.has(visit.revision_id) && <small> / {report.missingMedia.get(visit.revision_id)}</small>}
+        </li>)}
+      </ol>
+      {!missingMedia && <p role="status">Checking recording availability...</p>}
+      {gaps.length > 0 && <details><summary>Coverage gaps ({gaps.length})</summary>
+        <ul>{gaps.map((line,index) => <li key={index}>{line}</li>)}</ul>
+      </details>}
       <p>
         {report.visits.length === 1 ? "Only the locked sighting is on this map. Accept more sightings to include them." :
           `${report.visits.length} visits on this route. Print and PDF include all recorded coverage gaps.`}
       </p>
       {error && <p role="alert">{error}</p>}
       <div className="journey-verdict">
-        <button className="watch journey-primary" disabled={busy} onClick={() => window.print()}>
+        <button className="watch journey-primary" disabled={busy || !missingMedia} onClick={() => window.print()}>
           Print journey
         </button>
         <button
           className="watch"
-          disabled={busy}
+          disabled={busy || !missingMedia}
           onClick={() => void download("png")}
         >
           Download PNG
         </button>
         <button
           className="watch"
-          disabled={busy}
+          disabled={busy || !missingMedia}
           onClick={() => void download("pdf")}
         >
           Download PDF

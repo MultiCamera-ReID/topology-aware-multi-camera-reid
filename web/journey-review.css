@@ -344,3 +344,21 @@
   .journey-print li::marker { font-weight: 700; }
   .journey-print li, .journey-print p { margin: 4pt 0; break-inside: avoid; }
 }
+
+.search-plan-page.investigation-page { max-width: 1240px; }
+.investigation-page > [hidden] { display: none; }
+.journey-review h2 { margin: 0 0 4px; }
+.journey-reference h3 { font-size: .9rem; margin-bottom: 8px; }
+.journey-reference { position: static; }
+.reference-actions { position: relative; }
+.reference-actions summary { padding: 8px; }
+.reference-actions .watch { margin: 4px; }
+.journey-export-choice {
+  padding: 12px;
+  border-radius: 9px;
+  border: 1px solid #d8cead;
+  background: #fff8e7;
+}
+.journey-export-choice p { margin-bottom: 8px; }
+.journey-export-visits { max-height: 10rem; overflow-y: auto; padding-inline-start: 2rem; }
+.journey-export-visits li { padding: 4px; }

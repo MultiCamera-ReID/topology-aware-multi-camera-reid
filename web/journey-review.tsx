@@ -198,6 +198,7 @@ export function JourneyReview({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [showReport, setShowReport] = useState(false);
+  const [chooseVersion, setChooseVersion] = useState(false);
   const [message, setMessage] = useState("");
   const [selectedId, setSelectedId] = useState(reference.track_id);
   const [layer, setLayer] = useState<Layer>("reviewed");
@@ -222,7 +223,10 @@ export function JourneyReview({
   ));
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   useEffect(() => {
-    if (!workspaceActive || !active) setShowReport(false);
+    if (!workspaceActive || !active) {
+      setShowReport(false);
+      setChooseVersion(false);
+    }
   }, [workspaceActive, active]);
   const stamp = (value: string) =>
     new Date(value).toLocaleString(undefined, {
@@ -306,7 +310,7 @@ export function JourneyReview({
     });
   }
 
-  function save() {
+  function save(openReport = false) {
     if (!current) return;
     void act(async () => {
       const row = await journeyApi<Evaluation>(
@@ -321,6 +325,8 @@ export function JourneyReview({
       setVerdicts(row.decisions);
       setMessage("Journey saved until " + stamp(row.expires_at) + ".");
       onSaved(row.id);
+      setChooseVersion(false);
+      if (openReport) setShowReport(true);
     });
   }
 
@@ -337,6 +343,9 @@ export function JourneyReview({
     referenceVisit,
     ...candidates.filter((item) => verdicts[item.track_id] === "accepted"),
   ]);
+  const savedVisits = chronological([referenceVisit,
+    ...candidates.filter(item => current?.decisions[item.track_id] === "accepted")]);
+  const savedRejected = candidates.filter(item => current?.decisions[item.track_id] === "rejected").length;
   const possible = chronological(candidates.filter((item) => !verdicts[item.track_id]));
   const rejected = chronological(candidates.filter((item) => verdicts[item.track_id] === "rejected"));
   const rows = layer === "possible" ? possible : layer === "rejected" ? rejected : visits;
@@ -472,22 +481,42 @@ export function JourneyReview({
     >
       <header>
         <div>
-          <h3>Locked sighting</h3>
+          <h2>{savedId ? "Saved journey" : "Person journey"}</h2>
           <p>{current
-            ? `${visits.length} reviewed ${visits.length === 1 ? "visit" : "visits"} on your route. Only the reference and accepted sightings will print.`
+            ? `${visits.length} ${visits.length === 1 ? "visit" : "visits"} on the reviewed route`
             : "Check the dates and cameras below, then select Review indexed coverage."}</p>
         </div>
         <div className="journey-controls">
           {current && <button className="watch journey-save" disabled={busy}
-            onClick={() => setShowReport(true)}>Print or export journey</button>}
+            onClick={() => {
+              if (dirty || !current.reviewed_at) setChooseVersion(true);
+              else setShowReport(true);
+            }}>Print or export journey</button>}
           <button className="watch" onClick={() => backToResults()}>Back to results</button>
-          <button className="watch" onClick={() => backToResults(true)}>Change person</button>
+          <details className="reference-actions">
+            <summary>Reference options</summary>
+            <button className="watch" onClick={() => backToResults(true)}>Change person</button>
           <button className="watch" onClick={() => {
             if (!dirty || window.confirm("Unlock the reference and discard unsaved review decisions?")) unlock();
           }}>Unlock person</button>
+          </details>
         </div>
       </header>
-      <div className="journey-evidence journey-reference">{evidence(referenceVisit, true)}</div>
+      {chooseVersion && current && <section className="journey-export-choice" aria-label="Choose a review to export">
+        <p>{current.reviewed_at ? "Your latest decisions are unsaved." : "Save the review before exporting."}</p>
+        <div className="journey-controls">
+          <button className="watch journey-primary" disabled={busy} onClick={() => save(true)}>Save and preview</button>
+          {current.reviewed_at && <button className="watch" disabled={busy} onClick={() => {
+            setChooseVersion(false);
+            setShowReport(true);
+          }}>Preview last saved review</button>}
+          <button className="watch" onClick={() => setChooseVersion(false)}>Cancel export</button>
+        </div>
+      </section>}
+      <div className="journey-reference">
+        <h3>Locked sighting</h3>
+        <div className="journey-evidence">{evidence(referenceVisit, true)}</div>
+      </div>
       <details className="journey-scope" open={result ? undefined : true}>
         <summary>Investigation scope · {zone}</summary>
         <form onSubmit={preview}>
@@ -623,8 +652,7 @@ export function JourneyReview({
         </div>
         {current && <div className="journey-controls">
           <button className="watch" disabled={busy || !edits.length} onClick={undoDecision}>Undo decision</button>
-          <button className="watch journey-save" disabled={busy || (!dirty && Boolean(current.reviewed_at))} onClick={save}>Save reviewed journey</button>
-          <button className="watch" disabled={busy} onClick={() => setShowReport(true)}>Export journey map</button>
+          <button className="watch journey-save" disabled={busy || (!dirty && Boolean(current.reviewed_at))} onClick={() => save()}>Save reviewed journey</button>
         </div>}
       </div>
       {result && missingLayout && result.topology_revision > 0 &&
@@ -703,7 +731,10 @@ export function JourneyReview({
               id={current.id}
               zone={timeZone}
               scope={result.scope}
-              visits={visits}
+              site={site}
+              visits={savedVisits}
+              pendingCount={candidates.length - savedVisits.length + 1 - savedRejected}
+              rejectedCount={savedRejected}
               referenceId={anchor.track_id}
               layout={result.layout}
               coverage={result.coverage.map((row) => ({
@@ -713,7 +744,6 @@ export function JourneyReview({
               topologyRevision={result.topology_revision}
               model={result.appearance_model}
               reviewedAt={current.reviewed_at}
-              dirty={dirty}
               close={() => setShowReport(false)}
             />
       )}

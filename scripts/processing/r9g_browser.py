@@ -90,6 +90,7 @@ def check(browser, width):
         if verdict == "accepted"
     )
     review.click()
+    expect(page.locator(".prompt-form:visible")).to_have_count(0)
     expect(page.get_by_role("button", name="Print or export journey")).to_be_visible()
     expect(
         page.get_by_text("Saved review", exact=False).filter(visible=True).first
@@ -123,10 +124,55 @@ def check(browser, width):
     expect(page.get_by_text("Unsaved review decisions", exact=True)).to_be_visible()
     page.evaluate("window.reportLines = []")
     page.get_by_role("button", name="Print or export journey").click()
-    expect(dialog.get_by_role("img")).to_be_visible()
-    lines = page.evaluate("window.reportLines")
-    assert "Unsaved review" in lines
-    assert not any(line.endswith("|  Accepted sighting") for line in lines)
+    expect(page.get_by_role("region", name="Choose a review to export")).to_be_visible()
+    expect(dialog).to_be_hidden()
+    page.route(
+        "**/archive/*/playback",
+        lambda route: (
+            route.fulfill(status=410)
+            if route.request.method == "HEAD"
+            else route.continue_()
+        ),
+    )
+    page.get_by_role("button", name="Preview last saved review").click()
+    included = dialog.get_by_role("list", name="Visits included in export")
+    expect(included.get_by_role("listitem")).to_have_count(2)
+    expect(included.get_by_role("listitem").first).to_contain_text(
+        "Footage unavailable"
+    )
+    expect(included.get_by_text("Accepted sighting", exact=False)).to_have_count(1)
+    expect(included.get_by_text("Reference", exact=False)).to_have_count(1)
+    evaluated = saved.json()["result"]
+    accepted = next(
+        item for item in evaluated["candidates"] if item["track_id"] == visit
+    )
+    order = sorted(
+        [evaluated["reference"], accepted], key=lambda item: item["observed_at"]
+    )
+    assert included.get_by_role("listitem").evaluate_all(
+        "rows => rows.map(row => row.dataset.visit)"
+    ) == [row["track_id"] for row in order]
+    expect(dialog.get_by_role("button", name="Download PDF")).to_be_enabled()
+    page.keyboard.press("Escape")
+    expect(page.get_by_text("Unsaved review decisions", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Undo decision").click()
+    expect(page.get_by_text("Unsaved review decisions", exact=True)).to_have_count(0)
+    # Simulate saving on the production UI without editing a real saved review.
+    footprint = page.get_by_role("region", name="Selected footage")
+    footprint.get_by_role("button", name="Reject sighting").click()
+
+    def save_copy(route):
+        body = route.request.post_data_json
+        assert body["decisions"][visit] == "rejected"
+        route.fulfill(json=dict(saved.json(), decisions=body["decisions"]))
+
+    page.route("**/journeys/*/review", save_copy)
+    page.get_by_role("button", name="Print or export journey").click()
+    page.get_by_role("button", name="Save and preview").click()
+    expect(included.get_by_role("listitem")).to_have_count(1)
+    expect(included.get_by_role("listitem").first).to_contain_text("Reference")
+    expect(dialog.get_by_role("button", name="Download PDF")).to_be_enabled()
+    page.keyboard.press("Escape")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     print(f"Coverage handoff, draft, History and exports passed at {width}px")
     page.close()

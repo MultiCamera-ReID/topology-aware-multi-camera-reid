@@ -33,7 +33,7 @@ with sync_playwright() as driver:
     delayed[0].fulfill(status=410,json={"detail":"Saved review expired."})
     page.unroute(results)
     page.route(results, lambda route: route.fulfill(status=410,json={"detail":"Saved review expired."}))
-    expect(page.get_by_text("Saved review expired.",exact=False).first).to_be_visible()
+    expect(page.get_by_text("Saved review expired.",exact=False).filter(visible=True).first).to_be_visible()
     page.goto(url.split("&journey=")[0])
     expect(page.get_by_text("Expired",exact=True).first).to_be_visible()
     page.unroute(results)

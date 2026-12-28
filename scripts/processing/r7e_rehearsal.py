@@ -44,7 +44,7 @@ def main():
         assert sorted(saved["decisions"].values()) == ["accepted", "rejected"]
         page.get_by_role("button", name=re.compile("^Reviewed route")).click()
         timeline = page.locator(".journey-timeline").inner_text()
-        click(page, "Export journey map")
+        click(page, "Print or export journey")
         for extension in ("PNG", "PDF"):
             with page.expect_download() as download:
                 click(page, "Download " + extension)
