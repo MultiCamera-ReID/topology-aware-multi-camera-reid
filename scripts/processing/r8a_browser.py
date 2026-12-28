@@ -34,6 +34,7 @@ def check_workspace(page, url, site):
 
     def tab(name):
         menu = page.get_by_role("button", name="Navigation menu")
+        expect(navigation.or_(menu).first).to_be_visible()
         if menu.is_visible() and menu.get_attribute("aria-expanded") != "true":
             menu.click()
         navigation.get_by_role("link", name=name, exact=True).click()
@@ -70,7 +71,7 @@ def check_workspace(page, url, site):
     expect(prompt).to_have_value(draft)
 
     tab("Storage")
-    page.get_by_text("How long to keep data", exact=True).click()
+    page.get_by_text("How long to keep search data", exact=True).click()
     budget = page.get_by_role("spinbutton", name="Index budget in MiB")
     budget.fill("8999")
     page.get_by_role("link", name="Background indexing").click()
@@ -106,6 +107,7 @@ def check_workspace(page, url, site):
     tab("Cameras")
     wall = page.get_by_role("region", name="Synchronized playback")
     expect(wall).to_be_visible()
+    page.locator("video").first.scroll_into_view_if_needed()
     page.wait_for_function(
         "Array.from(document.querySelectorAll('video')).some(video => !video.paused)"
     )
@@ -114,6 +116,7 @@ def check_workspace(page, url, site):
         "Array.from(document.querySelectorAll('video')).every(video => video.paused)"
     )
     tab("Cameras")
+    page.locator("video").first.scroll_into_view_if_needed()
     page.wait_for_function(
         "Array.from(document.querySelectorAll('video')).some(video => !video.paused)"
     )

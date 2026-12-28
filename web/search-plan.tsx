@@ -1,3 +1,4 @@
+import { formatLocalInputDisplay, formatSiteDateTime } from "./ui-format";
 import type { FrameDraft } from "./paused-frame";
 import { reviewStatus } from "./review-status";
 import { useId, useRef } from "react";
@@ -191,10 +192,7 @@ const api = async <T,>(
   return data as T;
 };
 const stamp = (value: string, timeZone: string) =>
-  new Date(value).toLocaleString(undefined, {
-    timeZone,
-    timeZoneName: "short",
-  });
+  formatSiteDateTime(value, timeZone);
 function localInput(value: string | undefined, timeZone: string) {
   return value && Number.isFinite(Date.parse(value))
     ? new Date(value)
@@ -1071,7 +1069,9 @@ export function SearchPlan({
             <Search size={17} />
             {busy ? "Preparing review…" : "Review search"}
           </button>
-          {coverageCamera && <button type="button" disabled={busy} onClick={() => {
+          {coverageCamera && <button type="button" disabled={busy}
+            aria-label={`Remove camera filter: ${cameraNames.get(coverageCamera) ?? "Camera selected in Coverage"}`}
+            onClick={() => {
             setCoverageCamera("");
             changed("location");
           }}>{cameraNames.get(coverageCamera) ?? "Camera selected in Coverage"} &times;</button>}
@@ -1079,19 +1079,23 @@ export function SearchPlan({
             <button
               type="button"
               disabled={busy}
+              aria-label={`Remove time filter: ${formatLocalInputDisplay(from, zone)} to ${formatLocalInputDisplay(until, zone)} ${zone}`}
               onClick={() => {
                 setDay(""); setFrom("");
                 setUntil("");
                 changed("time");
               }}
             >
-              {from.replace("T"," ")} to {until.replace("T"," ")} {zone} &times;
+              {formatLocalInputDisplay(from, zone)} to {formatLocalInputDisplay(until, zone)} ({zone}) &times;
             </button>
           )}
           {area && (
             <button
               type="button"
               disabled={busy}
+              aria-label={`Remove location filter: ${area.mode === "all"
+                ? "All cameras"
+                : area.mode + " - " + locations.filter((l) => area.ids.includes(l.id)).map((l) => l.name).join(", ")}`}
               onClick={() => {
                 setArea(undefined);
                 changed("location");

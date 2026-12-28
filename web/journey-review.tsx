@@ -4,6 +4,7 @@ import { ArchiveJourneyMap } from "./archive-journey-map";
 import { ArchiveJourneyClip } from "./archive-journey-clip";
 import { chronological, hasRouteGap, type Gap } from "./archive-journey-route";
 import { JourneyReport } from "./archive-journey-report";
+import { formatSiteDateTime } from "./ui-format";
 import { useWorkspaceActive } from "./workspace-active";
 import "./journey-review.css";
 
@@ -144,7 +145,7 @@ export function SavedJourneys({
       {rows.map((item) => (
         <button key={item.id} className="watch" onClick={() => open(item)}>
           Open journey · {item.reference.camera} ·{" "}
-          {new Date(item.reference.observed_at).toLocaleString(undefined, {timeZone: zone})}
+          {formatSiteDateTime(item.reference.observed_at, zone)}
         </button>
       ))}
     </section>
@@ -228,11 +229,7 @@ export function JourneyReview({
       setChooseVersion(false);
     }
   }, [workspaceActive, active]);
-  const stamp = (value: string) =>
-    new Date(value).toLocaleString(undefined, {
-      timeZone,
-      timeZoneName: "short",
-    });
+  const stamp = (value: string) => formatSiteDateTime(value, timeZone);
 
   useEffect(() => {
     if (!savedId || currentId.current === savedId) return;

@@ -1,3 +1,4 @@
+import { formatSiteDateTime } from "./ui-format";
 import { useWorkspaceActive } from "./workspace-active";
 import { createContext, useContext, type ReactNode, useEffect, useRef, useState, type FormEvent } from "react";
 import "./archive-operations.css";
@@ -342,8 +343,7 @@ export function IndexingPanel({
   const initialRangeLoaded = useRef(false);
   const name = (id: string) =>
     cameras.find((camera) => camera.id === id)?.name ?? "Camera";
-  const stamp = (value: string) =>
-    new Date(value).toLocaleString(undefined, { timeZone: zone });
+  const stamp = (value: string) => formatSiteDateTime(value, zone);
 
   useEffect(() => {
     if (!workspace) return;

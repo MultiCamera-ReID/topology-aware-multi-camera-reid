@@ -15,6 +15,7 @@ import {
   X,
   RefreshCw,
 } from "lucide-react";
+import { formatSiteDateTime, pluralCount } from "./ui-format";
 import { Registry, SiteForm } from "./registry";
 import { indexState, type ArchiveDay } from "./archive-coverage";
 import { CoverageView } from "./coverage-view";
@@ -914,8 +915,7 @@ function Past({ site }: { site: Site }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<string>();
   const requestInFlight = useRef(false);
-  const when = (value: string) =>
-    value ? new Date(value).toLocaleString("en-GB", { timeZone: site.timezone }) : "Unknown time";
+  const when = (value: string) => formatSiteDateTime(value, site.timezone);
   const dayKey = (value: string | number) =>
     new Date(value).toLocaleDateString("sv-SE", { timeZone: site.timezone });
   const today = dayKey(Date.now());
@@ -974,7 +974,7 @@ function Past({ site }: { site: Site }) {
     }
   }
 
-  return <section className="history-page" aria-labelledby="history-heading">
+  return <main className="history-page" aria-labelledby="history-heading">
     <header className="history-header">
       <div><h1 id="history-heading">Search history</h1>
       <p>Find an earlier search or reopen a saved journey.</p></div>
@@ -1055,10 +1055,8 @@ function Past({ site }: { site: Site }) {
                   <div><dt>Recorded footage</dt><dd>{when(job.start)} to {when(job.end)}</dd></div>
                   <div><dt>Search submitted</dt><dd>{when(job.created_at)}</dd></div>
                 </dl>
-                <p>{job.camera_count == null ? "Camera count unavailable" :
-                  `${job.camera_count} ${job.camera_count === 1 ? "camera" : "cameras"}`}
-                  {" / "}{job.match_count == null ? "Match count unavailable" :
-                  `${job.match_count} possible ${job.match_count === 1 ? "match" : "matches"}`}</p>
+                <p>{job.camera_count == null ? "Camera count unavailable" : pluralCount(job.camera_count, "camera")}
+                  {" / "}{job.match_count == null ? "Match count unavailable" : pluralCount(job.match_count, "possible match", "possible matches")}</p>
                 <div className="history-actions">
                   <a className="watch" href={href}>View results</a>
                   {job.saved_journey_id && <a className="watch" href={href + "&journey=" + job.saved_journey_id}>Open saved journey</a>}
@@ -1091,5 +1089,5 @@ function Past({ site }: { site: Site }) {
         </>;
       }}
     </Load>
-  </section>;
+  </main>;
 }
