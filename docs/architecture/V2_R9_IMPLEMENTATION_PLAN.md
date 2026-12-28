@@ -11,7 +11,7 @@ An operator should be able to connect a recording folder, see which footage is s
 
 ## Delivery order
 
-R9a through R9g passed local implementation checks. The owner review is next, followed by R9h local acceptance.
+R9a through R9g passed local implementation checks. The owner reviewed EDIT-028 through EDIT-040. Implement [R10a–R10j](V2_R10_IMPLEMENTATION_PLAN.md) before running R9h alongside R10k. Record both decisions on the same revised build before M16.
 
 | Stage | Deliverable | Requirements | Depends on |
 |---|---|---|---|

@@ -1,6 +1,8 @@
 # Project V2 product revision log
 
-**Latest review · 28 December 2026** — [First-time use and image search](#first-time-use-and-image-search) covers EDIT-020 through EDIT-024. These are requests for the next plan. The new Setup layout replaces the shortcut instructions in EDIT-013. The new search inputs extend EDIT-007. The underlying indexing, map approval, storage and journey controls remain in scope.
+**Latest review · 28 December 2026** — [Operator review before M16](#operator-review-before-m16) consolidates both walkthroughs in EDIT-028 through EDIT-040. The owner reviewed these entries for the [R10 implementation plan](../architecture/V2_R10_IMPLEMENTATION_PLAN.md). EDIT-025 through EDIT-027 record the preceding fixes.
+
+[First-time use and image search](#first-time-use-and-image-search) covers EDIT-020 through EDIT-024. The new Setup layout replaces the shortcut instructions in EDIT-013. The new search inputs extend EDIT-007. The underlying indexing, map approval, storage and journey controls remain in scope.
 
 [Operator experience after R7e](#operator-experience-after-r7e) covers EDIT-012 through EDIT-019. Those decisions still take precedence over earlier entries on manual indexing, map updates and using a published map during search. The earlier order below applies only to EDIT-001 through EDIT-011.
 
@@ -497,6 +499,115 @@ Follow-up inspection found one native CPU indexing worker and no failed jobs. Ca
 
 The earlier [R7c CPU run](../architecture/V2_R7C_CAPACITY.md) indexed 30 fresh camera-minutes in about 40 elapsed minutes. At that rate the original 59.7 camera-minute backlog would take about 80 minutes. The new stage timings vary, so use this as a reference measurement. Profile decoding and the two encoders on the same representative clips before changing sampling or model settings. Test cross-track appearance batching with descriptor and ranking comparisons.
 
+## Operator review before M16
+
+**Reviewed for R10 · 28 December 2026 · baseline 4983807.** Implementation and local acceptance are pending. These entries refine the earlier designs, including EDIT-006 for Coverage and History. Preserve existing data, indexed-only search, temporary photo handling, operator approval of map changes and reviewed-only exports.
+
+The second Edge walkthrough used the eight-camera Sequence 1 preview at 1366 × 768 and checked navigation at 390 × 844. These are observations from a running development site. Counts change as indexing progresses. No new operator study, destructive cleanup, full-dataset benchmark or 25-stream playback test took place.
+
+| Priority | Recommended order |
+|---|---|
+| First | Correct saved-review status (028), clarify coverage (029), simplify Search (030), support selecting a person in playback (031) and streamline journey review (032). |
+| Next | Improve History (033), camera wall (034), map (035), indexing (036), navigation (037) and continuity (038). |
+| Polish | Clarify storage and cleanup (039) and standardize language, dates and accessibility (040). Apply accessibility checks throughout. |
+
+### EDIT-028 | Tell saved reviews apart from running searches
+
+**Observed.** History showed a finished search. Seven seconds after opening its saved journey, the page still said **Finding Matches** above two reviewed visits and 28 possible sightings. History uses job counts in `web/archive.tsx`. In `web/search-plan.tsx` a completed or partial phase without result data falls back to “Finding matches”. That label alone cannot establish that work is running.
+
+- Give saved journeys their own heading and saved time. Show a separate loading indicator only for data still being retrieved. Distinguish processing, complete, partial, no matches, expired evidence and unavailable review.
+- Explain what remains accessible and offer the appropriate retry or reattachment. Opening a saved review must never silently submit another search.
+- **Check** a fresh search, a partial result, a saved journey with delayed results, an expired photo and an offline worker. History and detail must agree about the outcome. A saved route stays readable when only its clips are missing.
+
+### EDIT-029 | Count each camera once in Coverage
+
+**Observed.** The second visit reported eight cameras that could search and five needing indexing. Three had full coverage and five had partial coverage. All eight could play. These counts describe different things.
+
+- Separate playback availability from a breakdown of **Fully searchable**, **Partly searchable**, **Waiting for indexing**, **Recording unavailable** and **No recording**. For the selected time, classify readable recordings by the fraction searchable. With none readable, distinguish missing files from no recorded interval. Flag gaps and unreadable portions separately even when all readable footage is indexed.
+- Make each count a filter, including a shortcut to all incomplete cameras. Show the active date, range and filters, with **Clear filters**. Explain whether unprepared footage is queued, paused or outside a schedule. Show an estimate only when supported by recent work.
+- **Check** counts sum to the selected camera population. Preserve recorded-hours zoom, full-day view, exact intervals and playback. Camera 2's 12:45–12:50 interval on 25 Dec 2026 correctly prefilled camera and time in Search. Keep this working, including site time zone, without overwriting another draft.
+
+### EDIT-030 | Make search scope and results easy to scan
+
+- Lead with one description field, **Share image**, date/time, optional location and **Review search**. Keep photo-only, text-only and combined modes, automatic detection, person choice, retry and manual crop. Explain photo expiry and preserve valid inputs after errors.
+- Offer available recording dates, a specific interval or **All searchable footage** within supported limits. Show the actual range and camera count before confirmation. Help users narrow oversized requests. Never start indexing from Search.
+- Show one compact summary with local time, cameras, searchable fraction of requested camera-time, excluded intervals, **Change scope** and **Start search**. Ask only for missing information. Block empty coverage with a link to available times. Put conversation, parsed attributes, capabilities, map reasoning and technical coverage under details. Keep material exclusions visible.
+- Lead results with image, place, time, playback and **Lock person**. Offer grid/list views. Move raw scores and group IDs under **Why this result?** Explain that similarity ranks candidates and cannot confirm identity.
+- **Check** all three modes, missing dates, overnight ranges, partial and empty coverage, conflicting filters, invalid images and worker retry. Verify the submitted scope matches the preview and a double-click submits once.
+
+### EDIT-031 | Search for a person directly from playback
+
+- Add **Find this person** to paused archive playback. Freeze the exact frame, highlight detected people and allow selection or manual crop. Offer retry when detection is unavailable. Show the selected reference before leaving playback.
+- Carry source camera, site and timestamp into a temporary search draft. Distinguish the source from the cameras to search. Offer other cameras and an editable time range. Reuse EDIT-020 expiry, removal and privacy rules. Avoid saving the frame to History or browser storage.
+- **Check** a frame with multiple people, no detection, an unavailable frame and an expired selection. Cancel returns to the same paused frame. Confirming opens review without a screenshot, upload or automatic submission.
+
+### EDIT-032 | Put the reviewed journey first
+
+- Open a dedicated view with reference, reviewed count, map, chronological visits and clip playback. Collapse the unrelated new-search form. Synchronize selected stop, timeline, map and clip. Preserve selection when changing layouts.
+- Distinguish the reference, operator-accepted sightings, pending candidates, rejected sightings, gaps and inferred travel. Keep **Review next**, accept, reject, undo and save nearby. Separate change/unlock from primary actions and protect unsaved decisions.
+- Unify **Print or export journey** and **Export journey map** behind one action. Preview the exact reviewed visits, date range, time zone, gaps and missing evidence. Explain unsaved changes before printing. Keep suggested sightings out of exports and never present inferred paths as recorded observations.
+- **Check** reopen, review, undo, save and preview a route with two accepted visits and pending candidates. Verify map and export order, repeated camera visits, no published map, unavailable clips and narrow screens.
+
+### EDIT-033 | Find previous investigations quickly
+
+- Add keyword search, date, camera, mode, status and saved-journey filters. Group by submission day in site time with Today, Yesterday and dated sections. Support optional names, pins and a saved-journeys shortcut.
+- Show recording interval separately from submission time, camera count, mode, outcome, available match count and **View results** or **Open saved journey**. Move job counts into details, fix the literal question-mark separator and avoid showing unknown counts as zero. Never recover expired query photos for thumbnails.
+- **Check** distinguish repeated identical prompts and image-only runs. Open a result and return to the same filter, page and scroll position. Renaming must preserve original query and audit information.
+
+### EDIT-034 | Give footage more room on Cameras
+
+- Retain 1, 4 and 8 tiles. Offer 9, 16 and 25 where practical, a wall fullscreen mode, double-click expansion and an equivalent button/keyboard action. Overlay camera name and location without covering essential footage. Move quality and secondary controls under settings.
+- Group date, shared clock, timeline, gap markers, speed, restart and **Pause playback**. Keep individual player controls. Distinguish archive playback from live video and pausing playback from pausing indexing.
+- **Check** synchronization after seeking, speed changes, expansion, paging and late starts. Show buffering and missing footage per tile. Limit simultaneous decoding, use lighter previews or paginate if needed. Measure CPU, memory, dropped frames and clock drift before promising a wall size. A 25-tile layout does not establish 25 simultaneous streams.
+
+### EDIT-035 | Guide operators through camera map editing
+
+- Group tools into **Build map**, **Suggestions** and **Versions**. On an empty map guide users to place cameras, connect them, then review and publish. Offer automatic arrangement with preview and undo. Keep list editing available.
+- Support dragging between nodes or selecting two cameras, including keyboard access. Explain one-way travel, overlapping views and realistic travel times with examples. Preserve visible arrowheads and trackpad zoom. Hide diagram-only tools in list view.
+- Keep draft state, published version and **Use this map for search** distinct. Explain why activation is unavailable. Separate one-time suggestions from ongoing suggestions and show cost before generation. Suggestions require review and never replace the active map silently.
+- **Check** an empty map, a dense map, a saved unpublished edit, disabled map use and version restoration. Verify new searches use only the enabled published version and historical reviews retain their original context.
+
+### EDIT-036 | Show indexing activity without overwhelming Setup
+
+- Keep recording folders, compact progress, searchable camera list and advanced settings. Filter by state, put active work within reach and retain bulk controls. Label toggles **Index this camera** and explain that playback and already indexed footage remain available. Separate reset/delete actions and preview their effects.
+- Put a compact site-wide status in the header linking to Setup. Show searchable percentage, active camera and stage, elapsed time and completed steps. Keep per-camera tracking, photo and text durations expandable. Explicitly label sample totals, typical time per video minute and current segment time.
+- Distinguish footage remaining from wall-clock time. Estimate completion only with sufficient recent comparable samples and an active schedule. Explain uncertainty. Show last successful update, stale data, worker offline, queue, paused, storage blocked and no schedule with relevant recovery actions.
+- **Check** leave the details open through a stage change and segment completion without reloading. Verify status across tabs, pause/resume, disconnected worker and recovery. The percentage changes only as footage becomes searchable. An elapsed timer alone cannot prove worker activity.
+
+### EDIT-037 | Make all seven destinations discoverable
+
+**Observed.** At 390 px the navigation had 370 px visible for 713 px of tabs. History was partly visible and Camera map, Setup and Storage extended beyond the initial view.
+
+- Provide a labelled **More** menu or compact navigation drawer. Show the active destination and site at all widths. Keep indexing status reachable without covering controls. Use consistent tab names and clear back links.
+- Keep demo and QA sites out of the ordinary operator picker using explicit site classification or access rules. Never delete them or infer access from site names. Show searchable authorized sites and a clear switch confirmation for unsaved work.
+- **Check** reach every destination without discovering a hidden swipe. Test keyboard, touch, browser Back, deep links, long site names and zoom. Confirm production users cannot accidentally operate on test data.
+
+### EDIT-038 | Preserve work across detours and failures
+
+- Preserve the working search-draft behaviour from EDIT-012. Keep filters, selected camera, paused time, result scroll position, map viewport, unsaved edits and review selection on ordinary tab changes. Scope state to the active user and site.
+- When Coverage, playback or History opens another investigation, offer a separate draft or a clear return path. Refresh data in place. Warn before replacing unsaved work. Respect expiry and clear sensitive temporary state on logout or site change.
+- **Check** start a draft, open a saved journey, visit Setup, return and open an interval from Coverage. Verify both scopes remain distinct. Test Back, refresh, network interruption and switching sites. Never restore another site's photo or evidence.
+
+### EDIT-039 | Explain usable storage and safe cleanup
+
+- Say **Search storage limit**, **Server storage**, **How long to keep search data** and **Clean up search data**. Show remaining site allowance and free disk above reserve separately. Explain which currently limits indexing. Avoid presenting shared free space as guaranteed capacity.
+- Visualize measured search features and thumbnails. Show other generated data only where measured, separating shared database totals from site usage. Label forecasts with assumptions and avoid misleading precision on a short demo archive.
+- Preview affected cameras, dates, estimated space reclaimed, lost search coverage and impact on saved evidence. Keep original recordings explicitly protected. Require confirmation and show the result or recovery action.
+- **Check** healthy, near-limit, low-disk and unknown-size states. Cancel a cleanup preview without changing anything. Test actual cleanup only with disposable data and confirm original recordings remain intact.
+
+### EDIT-040 | Use consistent language and accessible feedback
+
+- Format dates as **25 Dec 2026, 12:43:03 PM** with site time zone. Keep seconds when boundaries matter. Replace raw ISO strings in scope chips and review summaries. Make removal controls describe the exact filter they clear.
+- Use plain, consistent states such as **Searchable**, **Watch only**, **Preparing**, **Waiting**, **Paused**, **Needs attention** and **Completed**. Explain the difference between a completed job and searchable footage. Use meaningful labels for icons, singular/plural counts and actions.
+- Provide loading, empty, stale, offline, retry and success messages near the affected control. Keep warnings visible with details closed. Preserve focus, visible keyboard outlines, contrast, touch targets and text cues alongside colour. Announce important changes without reading every timer tick.
+- **Check** keyboard-only navigation, screen-reader labels, 200% zoom, narrow and desktop layouts, long names, date boundaries and recovery after a failed request.
+
+#### Acceptance before closing this review
+
+Use local Sequence 1 for functional checks and clearly labelled 22/25-camera fixtures for layout. Verify actual Sequence 2 camera count, throughput and synchronization separately when the archive arrives. Do not claim dataset results from fixtures.
+
+Ask an unfamiliar operator to connect a disposable folder, explain partial coverage, find an active stage, pause indexing for one camera, select someone from playback, run all three search modes, identify the active map, reopen and export a reviewed journey and preview cleanup. Record unaided completion, time, wrong turns and help needed. Repeat failed tasks after changes. Record the owner review of the revised build and both local acceptance decisions before M16.
+
 ## Recommended implementation order for EDIT-001 through EDIT-011
 
 1. Apply the branding and navigation change. Establish the shared camera, location and recording-time model in installation and Setup.
@@ -511,7 +622,7 @@ Use Sequence 1 development footage for iteration under EDIT-001. Keep the held-o
 
 ## To clarify
 
-Add new items below as the product review continues. Use `Proposed` until the user agrees. Once agreed, move the point into **Agreed decisions**, assign the next `EDIT-NNN` ID and state what evidence or implementation will make it complete.
+Add new items below as the product review continues. Use `Proposed` until the user agrees. Once agreed, move the point into **Agreed decisions**, keep its reserved ID or assign the next unused `EDIT-NNN` ID, and state what evidence will make it complete.
 
 | Topic | Question or proposed change | Status |
 |---|---|---|
@@ -533,3 +644,4 @@ Add new items below as the product review continues. Use `Proposed` until the us
 | EDIT-025 | Fix recovery after photo detection and combined search timeouts during the owner review. | 2026-12-28 |
 | EDIT-026 | Clarify camera coverage, recording gaps and playback and search actions during the owner review. | 2026-12-28 |
 | EDIT-027 | Explain indexing readiness and schedule the remaining preview footage. | 2026-12-28 |
+| EDIT-028 to EDIT-040 | Owner reviewed the seven-tab improvements, saved journeys and navigation. Scheduled in the R10 plan before M16. | 2026-12-28 |

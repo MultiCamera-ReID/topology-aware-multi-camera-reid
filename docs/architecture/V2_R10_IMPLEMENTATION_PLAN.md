@@ -1,0 +1,129 @@
+# R10 implementation plan — Operator experience and investigation workflows
+
+**28 December 2026 · projectV2 · Planned.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). No stage below has passed yet.
+
+## Start here
+
+Start **R10a** on the eight-camera Sequence 1 development preview. First reproduce the conflicting saved-journey heading and overlapping coverage counts on the same build. Record the revision, worker state and indexed window. Preserve the existing working preview. Use an isolated copy for changes to data, schedules, maps or storage.
+
+Implement R10a through R10j in order. Each row lists minimum dependencies if a change needs to be isolated. Apply accessibility and state preservation throughout. R10i and R10j consolidate and retest them. Run R10k and the pending [R9h checks](V2_R9_IMPLEMENTATION_PLAN.md#r9h--local-acceptance-before-m16) together on the final local build. Record both decisions before M16 starts.
+
+| Stage | Scope | Edit IDs | Depends on |
+|---|---|---|---|
+| R10a | Saved review status and Coverage | EDIT-028, EDIT-029 | Reviewed R9g and fixes through EDIT-027 |
+| R10b | Search and results | EDIT-030 | R10a |
+| R10c | Select a person in playback | EDIT-031 | R10b |
+| R10d | Reviewed journey workspace | EDIT-032 | R10a, R10b, R10c |
+| R10e | Find and resume investigations | EDIT-033 | R10a, R10d |
+| R10f | Synchronized camera wall | EDIT-034 | R10c |
+| R10g | Camera map editing and activation | EDIT-035 | R10b, R10d |
+| R10h | Setup and indexing feedback | EDIT-036 | R10a |
+| R10i | Navigation and work preservation | EDIT-037, EDIT-038 | R10a–R10h |
+| R10j | Storage, language and accessibility | EDIT-039, EDIT-040 | R10i |
+| R10k | Acceptance, regression and handoff | All 13 | R10a–R10j |
+
+## Delivery rules
+
+- Keep the base encoder, existing index and map versions. A search may encode a temporary query. Searches, replays and exports must create zero archive indexing jobs. Separate background work from work caused by the test request.
+- Use Sequence 1 cameras 0–7 and approved development photos. Keep held-out data sealed. Use labelled fixtures for 22 channels (0, 2, 5–24) and 25 tiles (0–24). Neither requires the external drive. Measure actual stream limits later on the verified archive.
+- Prefer existing API contracts. Any schema change needs an additive migration, defaults for existing rows, site checks, a backup and a tested rollback on a copy. Keep new calls compatible with the previous UI during rollout. Never log query photos, descriptors or temporary references.
+- For each stage capture a failing example before changing behaviour, add regression coverage, run affected tests and the production web build, then review desktop and phone views. Record commit, environment, commands, expected and observed results, skips and remaining risks. Commit each verified stage separately. If a test fails, fix and rerun before marking that stage passed.
+
+## R10a — Correct status and coverage
+
+**Work.** Trace History, result retrieval and saved review loading through `app/api/archive_review.py`, `web/archive.tsx` and `web/search-plan.tsx`. Separate request state, saved journey state and retrieval errors. Share a display-state resolver. Only show “Finding matches” for an active search. Opening a saved journey should load the reviewed route independently of candidate or clip availability. Keep retry specific to the failed operation.
+
+In `web/archive-coverage.ts` and `web/coverage-view.tsx`, merge overlapping intervals within the selected range. Keep playback counts separate. With readable time, classify all, some or zero searchable seconds as fully searchable, partly searchable or waiting. Without readable time, distinguish unavailable recordings from no recording. Flag missing portions independently. Add clickable categories, an incomplete filter, clear filters and reasons linking to Setup. Reuse R10h estimates when available.
+
+**Pass when**
+
+- Delayed results, complete, partial, no matches, paused, cancelled, worker failure, expired evidence and missing clips all show the correct state. A saved route opens without a submission or a false running label.
+- A fixed eight-camera example with three complete and five partial cameras reports eight playable and exactly eight classified. Verify missing, overlapping, unreadable and zero-length intervals separately. Filtering changes the list predictably.
+- Camera 2 on 25 Dec 2026, 12:45–12:50 Asia/Kolkata opens the exact interval in a separate draft on the reviewed fixture. Live coverage may change. Preserve playback, zoom and the original draft.
+
+## R10b — Simplify search and results
+
+**Work.** Update `web/search-plan.tsx`, `web/photo-picker.tsx` and `app/api/search_plans.py` where needed. Start with one description, Share image, date/time, optional location and Review search. Offer available dates and all searchable footage within server limits. Ask only for missing information. Summarize camera count, actual time range, map use, excluded intervals and indexed camera-seconds divided by requested camera-seconds. Keep warnings visible and technical details expandable. Require explicit confirmation after scope changes.
+
+Show image, location, time, playback and Lock person in both grid and list. Explain ranking uncertainty under **Why this result?** Preserve automatic detection, manual selection, removal, retry and expiry.
+
+**Pass when** text, image and combined searches work with matching preview and submitted scope. Exercise overnight dates, empty and partial coverage, conflicting filters, excessive scope, invalid image, worker retry and double-click submission. Empty coverage offers available times. One confirmation creates one search and no video jobs.
+
+## R10c — Search from paused footage
+
+**Work.** Connect `web/playback.tsx` to `web/photo-picker.tsx` and `web/search-photo.ts`. Freeze the displayed source frame and presentation timestamp. Map selection boxes to original pixels across scaling, letterboxing and rotation. If playback cannot provide the frame, use a site-authorized still from that exact revision and time or explain why it is unavailable. Never silently substitute a nearby person or frame.
+
+Offer **Find this person**, detection boxes, retry, manual crop and preview. Keep source camera/time separate from editable target cameras/time. Reuse R9 temporary selection limits, session binding and expiry. Release temporary data on replacement, cancellation or site change. Preserve the previous draft and paused position.
+
+**Pass when** single, multiple, missed and unavailable detections, zoomed playback, expired selection and cancellation all have a usable outcome. Confirm selection opens review without submitting. Check that query bytes and tokens never enter persistent browser storage, URLs, logs or History.
+
+## R10d — Review and export a journey
+
+**Work.** Reuse `web/journey-review.tsx`, `web/archive-journey-map.tsx`, `web/archive-journey-report.tsx` and `app/api/archive_journey.py`. Give a locked reference its own workspace. Synchronize the selected visit across the route, chronological list and player using visit IDs. Keep review next, accept, reject, undo and save close together. Guard change, unlock and navigation when edits are unsaved.
+
+Distinguish recorded sightings, operator decisions, pending candidates, gaps and inferred paths. Provide one print/export action with a preview of the saved review, time zone, missing clips and excluded visits. Require saving or explicitly using the last saved version. With no map, retain the ordered visits.
+
+**Pass when** a two-visit route with pending and rejected candidates reopens correctly. Revisit one camera, undo a decision and test missing footage. Verify export order, labels and exact reference/accepted visit set against the preview at both widths. No pending sighting appears as confirmed.
+
+## R10e — Organize History
+
+**Work.** Extend the paginated history query in `app/api/archive_review.py` and the list in `web/archive.tsx`. Apply site-scoped keyword, date, camera, input mode, status and saved-journey filters before pagination. Use stable ordering with an ID tie-breaker. Store optional display names and pins separately from original query and audit data. Until authenticated ownership exists, label shared site metadata explicitly and document the M16 permissions decision.
+
+Group by local submission day. Show recording range separately, available result count, camera count, mode and outcome. Put jobs under Details. Remove broken separators. Provide View results and Open saved journey.
+
+**Pass when** repeated descriptions, unnamed image searches, unknown counts, dates spanning midnight and multiple pages remain distinguishable. Renames and pins survive reload without changing evidence. Verify isolation, concurrent edits, migration rollback and restoration of filters, page and scroll position.
+
+## R10f — Improve the camera wall
+
+**Work.** Update `web/camera-wall.tsx`, `web/src.tsx` and playback controls. Retain 1/4/8 tiles. Add 9/16/25 layouts with bounded decoder use, lighter previews and paging fallback. Group date, clock, gap markers, speed, restart and Pause playback. Add wall fullscreen, camera/location overlays, keyboard and double-click expansion, per-tile buffering and compact quality settings. Clearly label recorded footage.
+
+**Pass when** eight real cameras remain synchronized after seeks, speed changes, fullscreen, paging and late starts. Compare drift, CPU, memory, dropped frames and recovery against the same baseline playback run. Verify camera selection on both fixtures, off-screen suspension and the R10c frame action after resizing. Record supported layouts and any fallback. Reserve full-stream claims for real footage.
+
+## R10g — Make map activation explicit
+
+**Work.** Group `web/map-editor.tsx`, generation, updates and versions into Build map, Suggestions and Versions. Guide first placement and connection. Support node dragging, two-camera selection, keyboard/list editing and automatic layout preview with undo. Explain travel direction, realistic times and overlap. Preserve visible arrows, trackpad zoom and diagram space. Hide diagram-only tools in list view.
+
+Show draft, published revision and **Use this map for search** independently. Explain unavailable activation. Show scope and cost before one-time or continuing suggestions. Require review before changing the draft and explicit publication before changing the searchable map.
+
+**Pass when** empty and dense fixtures work by mouse and keyboard. Preview/undo layout, reject suggestions, save without publishing, publish with search off, enable use and restore a version. Verify the actual revision used by new requests and prove old reviews retain their original context.
+
+## R10h — Explain indexing progress
+
+**Work.** Use `web/registry.tsx`, `web/indexing-panel.tsx`, `app/api/indexing.py` and the shared header. Keep folders, progress, filterable cameras, bulk actions and advanced settings compact. Add an active-camera filter, explicit indexing switches and a separate reset impact preview. Link the site-wide indicator to Setup. Share a site-scoped refresh source and discard late responses after site changes.
+
+Show coverage, active camera, segment, stage, elapsed time, completed steps and last successful refresh. Retain per-camera tracking, photo and text durations. Distinguish sample totals, time per video minute, footage remaining and estimated wall time. Derive estimates only from comparable completed work and an active schedule. Explain sample selection and suppress estimates on stale or insufficient data. Distinguish idle, no schedule, paused, queued, storage blocked, offline and unreachable status.
+
+**Pass when** an already open panel advances through all stages and segment completion without reload. Test controlled poll responses and one real transition. A timer alone never changes searchable coverage. Check all tabs, camera pause/resume, worker loss and recovery, stale requests, filters and reset cancellation. Indexing controls leave playback intact.
+
+## R10i — Keep navigation and work predictable
+
+**Work.** Extend `web/src.tsx` and `web/workspace-active.ts`. Provide a labelled narrow-screen menu, visible current destination and authorized site picker. Classify test sites explicitly, retain data and keep authorization checks server-side. Confirm site changes with unsaved work. Isolate drafts by site and session. Reserve authenticated account enforcement for M16.
+
+Preserve ordinary detours, Back/Forward, selected times, valid references, result position, map viewport, filters and unsaved decisions. Give incoming Coverage, playback and History links separate context and a return path. Refresh data in place. Explain which temporary inputs require reattachment after hard reload.
+
+**Pass when** all seven tabs are discoverable at 390 px without a hidden swipe. Start a draft, open a saved journey, visit Setup, open a Coverage interval and return. Verify scope, focus, position and paused playback. Test rapid site switches, deep links, failed refreshes and expiry. No cross-site evidence, stale response or duplicate submission is acceptable.
+
+## R10j — Clarify storage and standardize feedback
+
+**Work.** Update `web/storage-panel.tsx` and shared UI helpers. Show Search storage limit, Server storage, How long to keep search data and Clean up search data. Separate site allowance from free disk above reserve. Identify the limiting resource. Visualize measured features and thumbnails, distinguish shared database totals and qualify forecasts. Preview affected dates, cameras, lost coverage, saved evidence impact and estimated reclaimed space. Revalidate stale confirmations and protect source video.
+
+Use site-local human-readable dates with seconds when relevant, accessible filter removal, consistent status wording, plurals, keyboard focus, contrast, touch targets and text alongside colour. Keep actionable warnings visible. Announce meaningful transitions without reading timer ticks.
+
+**Pass when** normal, low-space, unknown and stale preview cases behave correctly. Cancellation makes no changes. On a disposable copy verify cleanup impact, source checksums and restoration. Check seven tabs with keyboard, screen-reader labels, long names, 200% zoom, empty states and offline/retry flows.
+
+## R10k — Local acceptance and M16 handoff
+
+Create `docs/architecture/V2_R10_LOCAL.md` during execution. Link it here and from the R9 plan. Use one candidate revision for both decisions. Mark each row **Pass**, **Fail** or **Pending** with evidence. Record skipped checks as pending. Repeat affected tests when fixes change the candidate.
+
+| Check | Required evidence |
+|---|---|
+| Build and regression | From the repository root run `npm --prefix web run build` and `python -m pytest tests/unit` in the configured environment. Run integration tests on isolated services. Extend the existing coverage, setup timing, R8 and R9 browser checks under `scripts/processing`. Record commands and failures. |
+| Workflow | Exercise seven tabs at 1440 × 900 and 390 × 844. Repeat the review at 1366 × 768. Record navigation, focus, loading, failure recovery and separate 22/25-channel layout results. |
+| Timing | Repeat [R7e](V2_R7E_REHEARSAL.md) with map off and pinned. Record cold starts and at least 30 warm runs per input mode per map setting. Report median and p95 to first visible result, photo selection separately, indexed scope, input size and worker load. Compare text to [R8h-local](V2_R8H_LOCAL.md). Investigate misses against the proposed five-second warm target. Keep accuracy evaluation in M17. |
+| Integrity | Compare source checksums and retained IDs, versions, settings and review decisions. Verify zero cross-site leaks and zero search-created archive jobs. Rehearse upgrade, recovery and rollback on a populated copy. |
+| Independent operator | On a disposable installation observe an unfamiliar user without coaching. Connect a folder, explain partial coverage, locate an active stage, pause one camera, select someone from playback, run all three modes, verify the active map, reopen and export a reviewed journey, preview and cancel cleanup. Record elapsed time, wrong turns, requests for help and outcome per task. Fix blocked tasks and repeat with a fresh operator. |
+| Owner review | Provide the candidate link, changes by edit ID, known limits and evidence. Record the owner's decision on revised workflows separately from the independent trial. |
+
+**Start M16 only after** R10a–R10j are verified, critical tasks pass unaided, integrity and rollback checks pass, blocking defects are resolved and both R9h and R10k have recorded local passes. An automated walkthrough cannot substitute for the independent trial.
+
+**Carry into M16** role checks for shared names, pins, site visibility and destructive actions, session invalidation at sign-out, offline workers and restore without temporary query data. Once the drive arrives, inventory real Sequence 2 channels, repeat the wall, indexing, search, map, export and recovery checks under load, and document actual capacity. Full R7, R8h-full and R9/R10 full-site verification remain required before M16 release sign-off. M17 remains last.
