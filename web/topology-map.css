@@ -95,6 +95,9 @@
 .site-map-review p {
   margin-block: 8px;
 }
+.site-map-actions.site-map-activation {
+  justify-content: flex-start;
+}
 .site-map-review {
   background: #edf8f4;
 }

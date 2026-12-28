@@ -611,7 +611,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   );
   const draftConflict = draftVersion !== (savedDraft?.version ?? 0);
   const changes = contentKey(draft) !== contentKey(currentRevision);
-  const hasUnsaved = !matchesSaved && (changes || savedDraft !== null);
+  const hasUnsaved = !matchesSaved && changes;
   const requestBody = { expected_revision: base, edges: draft.edges, layout: draft.layout };
 
   function edit(next: Content) {
@@ -919,7 +919,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
               ? "A newer saved draft is available."
               : matchesSaved
                 ? "Draft saved"
-                : changes || savedDraft
+                : hasUnsaved
                   ? "Draft changes are unsaved"
                   : "No draft changes"}
           </p>
@@ -934,7 +934,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
           <button
             disabled={busy}
             onClick={() => {
-              if (!matchesSaved && (changes || savedDraft) &&
+              if (hasUnsaved &&
                 !window.confirm("Replace your current editor changes with the saved draft?")) return;
               void perform(loadSavedDraft);
             }}
@@ -1005,7 +1005,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
             <p>Earlier versions of PersonReId used the latest published map automatically. Choose a revision here to use it for new searches.</p>
           )}
           {currentRevision.revision > 0 && (
-            <div className="site-map-actions">
+            <div className="site-map-actions site-map-activation">
               <label>
                 Published revision{" "}
                 <select

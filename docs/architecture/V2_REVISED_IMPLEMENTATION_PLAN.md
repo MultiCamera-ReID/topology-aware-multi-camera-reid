@@ -1,6 +1,6 @@
 # PersonReId revised implementation plan
 
-**Current roadmap for projectV2 · 28 December 2026** — [R8h-local](V2_R8H_LOCAL.md) and [R9a–R9g](V2_R9_IMPLEMENTATION_PLAN.md) passed local checks. The owner reviewed EDIT-028 through EDIT-040. R10a through R10e passed local checks. Continue with [R10f](V2_R10_IMPLEMENTATION_PLAN.md). R9h and R10k local acceptance remain pending.
+**Current roadmap for projectV2 · 28 December 2026** — [R8h-local](V2_R8H_LOCAL.md) and [R9a–R9g](V2_R9_IMPLEMENTATION_PLAN.md) passed local checks. The owner reviewed EDIT-028 through EDIT-040. R10a through R10g passed local checks. Continue with [R10h](V2_R10_IMPLEMENTATION_PLAN.md#r10h--explain-indexing-progress). R9h and R10k local acceptance remain pending.
 
 Keep R0 through R7 as the implementation baseline. R8 through R10 refine the operator workflow before installation and recovery. M17 remains the final fine-tuning and evaluation milestone. The original M0 through M15 records describe the earlier implementation.
 
@@ -456,7 +456,7 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next step.** Continue with [R10f](V2_R10_IMPLEMENTATION_PLAN.md) to improve the camera wall.
+**Next step.** Continue with [R10h](V2_R10_IMPLEMENTATION_PLAN.md#r10h--explain-indexing-progress) for Setup and indexing feedback.
 
 ### R7b local playback evidence
 
