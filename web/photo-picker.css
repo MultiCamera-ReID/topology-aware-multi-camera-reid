@@ -180,6 +180,24 @@
   }
 }
 
+.photo-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.photo-alert button {
+  background: white;
+  color: #155850;
+  border: 1px solid #a6c7c3;
+  padding: 7px 12px;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+.photo-alert button:hover { background: #e8f5f2; }
+.photo-alert button:disabled { opacity: 0.6; cursor: default; }
 .photo-numbers { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 10px; }
 .photo-numbers small { flex-basis: 100%; }
 .photo-numbers button {

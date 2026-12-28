@@ -293,6 +293,7 @@
 }
 .arc .viewer input[type=range] { flex: 1; accent-color: #6ce2c2; }
 .arc .viewer span,
+.arc .viewer small,
 .arc .viewer p {
   color: white;
 }

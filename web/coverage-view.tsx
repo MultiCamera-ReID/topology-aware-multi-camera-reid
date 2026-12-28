@@ -207,7 +207,7 @@ export function CoverageView({ day, site, zone, cameras, locations, setDate }: {
                 if (open !== !!expanded[camera.id]) setExpanded(old => ({...old, [camera.id]: open}));
               }}>
               <summary>
-                <span>{categories[category]}{totals.gap > 0 && category !== "gap" && " - Recording gaps"}{totals.unavailable > 0 && category !== "unavailable" && " - Source issue"}</span>
+                <span className="coverage-camera-status">{categories[category]}{totals.gap > 0 && category !== "gap" && " · Recording gaps"}{totals.unavailable > 0 && category !== "unavailable" && " · Source issue"}</span>
                 <span className="coverage-camera-heading">
                   <strong>{camera.name}</strong>
                   <small>{place ?? "Location unassigned"}</small>

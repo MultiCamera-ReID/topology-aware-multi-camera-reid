@@ -249,8 +249,8 @@ export function usePhotoPicker(
       )}
       {progress && <p role="status">{progress}</p>}
       {issue && (
-        <div role="alert" className="plan-note">
-          {issue}
+        <div role="alert" className="plan-note photo-alert">
+          <span>{issue}</span>
           {source && photoFile.current && !chosen && !manual && !progress && !!issue && (
             <button type="button" disabled={busy}
               onClick={() => void attach(photoFile.current, playbackSource.current)}>
