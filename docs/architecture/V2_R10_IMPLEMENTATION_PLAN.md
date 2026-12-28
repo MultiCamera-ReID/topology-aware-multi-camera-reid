@@ -1,6 +1,6 @@
 # R10 implementation plan — Operator experience and investigation workflows
 
-**28 December 2026 · projectV2 · Planned.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). R10a passed local browser checks. Continue with R10b.
+**28 December 2026 · projectV2 · Planned.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). R10a and R10b passed local browser checks. Continue with R10c.
 
 ## Start here
 
@@ -56,6 +56,15 @@ On 28 December 2026 the production web build passed on the Sequence 1 preview. T
 Show image, location, time, playback and Lock person in both grid and list. Explain ranking uncertainty under **Why this result?** Preserve automatic detection, manual selection, removal, retry and expiry.
 
 **Pass when** text, image and combined searches work with matching preview and submitted scope. Exercise overnight dates, empty and partial coverage, conflicting filters, excessive scope, invalid image, worker retry and double-click submission. Empty coverage offers available times. One confirmation creates one search and no video jobs.
+
+### R10b local verification
+
+On 28 December 2026 the eight-camera Sequence 1 preview passed the production web build and the following local checks. Use the same site ID and preview origin as R10a. Both scripts are specific to this development archive, site timezone and indexed window.
+
+- [Review and confirmation](../../scripts/processing/r10b_browser.py) passed in Edge at 1440 and 390 pixels. The check compares aggregated coverage, edits eight cameras down to seven, checks the revised plan ID and intercepts a double click with a simulated 503. It covers overnight and excessive windows, empty coverage with recovery, partial coverage with excluded times, unreadable photos and a prompt date conflicting with a selected date. One confirmation sent one submission attempt.
+- [Live modes](../../scripts/processing/r10b_modes.py) takes an additional `--clip` argument for a group frame from Sequence 1 Camera 0. Run on a development site where adding three History entries is acceptable. At 390 pixels, text, image and combined queries over 12:45?12:47 Asia/Kolkata on 25 Dec 2026 each returned 20 candidates. Each submitted the reviewed plan ID, cameras, time and map revision once. Each reported indexed-only processing with zero queued or leased video work. The test checked both layouts, the lock action and score explanation. This was a functional run. M17 measures accuracy.
+- The backend shares the Coverage readiness query. Date suggestions span the site and depend on the required feature stages. The reviewed plan checks exact gaps, current sources, camera limits and scope before submission. A missing worker or invalidated segment still requires recovery through the existing review flow.
+- The prompt planning, photo, ranking and replay unit suites passed 40 tests. Coverage navigation passed at 1440 and 390 pixels using a browser-only watch-only fixture so the filter remains testable after indexing finishes.
 
 ## R10c — Search from paused footage
 

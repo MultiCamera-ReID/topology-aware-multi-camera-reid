@@ -59,7 +59,7 @@ def check(browser, width):
     with page.expect_response(
         lambda response: response.url == base + "/search-plans"
     ) as plan:
-        page.get_by_role("button", name="Plan this search").click()
+        page.get_by_role("button", name="Review search").click()
     data = plan.value.json()
     assert plan.value.ok and data["status"] == "ready", data
     interpretation = data["interpretation"]

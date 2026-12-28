@@ -148,3 +148,15 @@
     flex: 1 1 50%;
   }
 }
+
+.photo-numbers { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 10px; }
+.photo-numbers small { flex-basis: 100%; }
+.photo-numbers button {
+  min-width: 44px;
+  min-height: 44px;
+  background: white;
+  color: #115c55;
+  border: 1px solid #a9cbc7;
+  border-radius: 8px;
+}
+.photo-numbers button:hover, .photo-numbers button:focus-visible { background: #d8f6ef; }

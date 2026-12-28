@@ -331,6 +331,15 @@ export function usePhotoPicker(
                   ))
                 )}
               </div>
+              {!manual && boxes.length > 1 && (
+                <div className="photo-numbers" role="group" aria-label="Choose by number">
+                  <small>Overlapping boxes? Choose a number.</small>
+                  {boxes.map((box, index) => (
+                    <button type="button" key={index} aria-label={"Choose number " + (index + 1)}
+                      onClick={() => select(box)}>{index + 1}</button>
+                  ))}
+                </div>
+              )}
               {manual && (
                 <div className="photo-edges">
                   {["Left", "Top", "Right", "Bottom"].map((label, i) => (

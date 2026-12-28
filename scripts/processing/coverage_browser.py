@@ -15,6 +15,14 @@ def check(browser, width):
     page.set_default_timeout(12000)
     api = f"{args.url}/v2/sites/{args.site}/archive"
     payload = page.request.get(api).json()
+    # Background indexing can finish between runs. Keep one watch-only camera
+    # in the browser response so the filter can still be exercised.
+    watch_id = payload["recordings"][-1]["camera"]
+    watch_fixture = dict(payload, recordings=[
+        dict(row, segments=[]) if row["camera"] == watch_id else row
+        for row in payload["recordings"]
+    ])
+    page.route(api, lambda route: route.fulfill(json=watch_fixture))
     page.goto(f"{args.url}/coverage?site={args.site}")
     overview = page.get_by_role("region", name="Coverage overview")
     expect(overview.locator(".coverage-counts button").first).to_be_visible()
@@ -48,6 +56,7 @@ def check(browser, width):
     page.get_by_role("button", name="Clear time filter").click()
     expect(page.get_by_text("Recorded hours", exact=False)).to_be_visible()
 
+    page.unroute(api)
     camera_id = payload["recordings"][0]["camera"]
     ids = list(dict.fromkeys(row["camera"] for row in payload["recordings"]))
     template = next(row for row in payload["recordings"] if row["segments"])
@@ -103,7 +112,7 @@ def check(browser, width):
     assert params["camera"] == [target] and params["start"] == ["2026-12-25T07:15:00.000Z"]
     assert params["end"] == ["2026-12-25T07:20:00.000Z"]
     expect(page.locator("textarea:visible").first).to_have_value("")
-    expect(page.get_by_role("button", name="2026-12-25T12:45:00 to 2026-12-25T12:50:00 Asia/Kolkata")).to_be_visible()
+    expect(page.get_by_role("button", name="2026-12-25 12:45:00 to 2026-12-25 12:50:00 Asia/Kolkata")).to_be_visible()
     page.unroute(api)
     page.go_back()
     page.locator("nav").get_by_text("Search", exact=True).click()

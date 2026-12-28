@@ -46,7 +46,7 @@ with sync_playwright() as pw:
         ).click()
 
     try:
-        button("Plan this search").click()
+        button("Review search").click()
         expect(
             page.get_by_text("Add a photo or describe the person.", exact=True)
         ).to_be_visible()
@@ -57,7 +57,7 @@ with sync_playwright() as pw:
         expect(person).to_be_visible()
         person.press("Enter")
         expect(page.get_by_text("Person selected", exact=True)).to_be_visible()
-        button("Plan this search").press("Enter")
+        button("Review search").press("Enter")
         expect(page.get_by_text(re.compile("What date or time"))).to_be_visible()
         button("Set date and time").click()
         page.get_by_label("Full day", exact=True).fill(args.day)
@@ -94,7 +94,7 @@ with sync_playwright() as pw:
         page.get_by_role("slider", name="Left").press("ArrowRight")
         button("Use crop").click()
         expect(page.get_by_text("Person selected", exact=True)).to_be_visible()
-        button("Plan this search").press("Enter")
+        button("Review search").press("Enter")
         with page.expect_response(
             lambda r: r.url.endswith("/results"), timeout=65000
         ) as returned:

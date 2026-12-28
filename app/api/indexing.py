@@ -23,7 +23,7 @@ from app.api.runs import SessionDep
 from app.api.search_plans import _features, _fingerprint, absolute_local
 from app.storage.database import get_engine
 from app.storage.indexing_health import media_volume, worker_health
-from app.storage.scheduler import inspect_scope
+from app.storage.scheduler import MAX_SEGMENTS, inspect_scope
 
 router = APIRouter(
     prefix="/v2/sites/{site}/indexing-schedules", tags=["Background indexing"]
@@ -277,11 +277,7 @@ def workspace(site: UUID, db: SessionDep):
     }
 
 
-@router.get("/coverage")
-def searchable_coverage(site: UUID, db: SessionDep):
-    require_site(db, site)
-    rows = db.execute(
-        text("""
+READY_SEGMENTS = """
         WITH eligible AS MATERIALIZED (
             SELECT b.camera_id,seg.id,seg.starts_at,seg.ends_at
             FROM archive_segments seg
@@ -313,8 +309,48 @@ def searchable_coverage(site: UUID, db: SessionDep):
                   AND other.prerequisite_work_id<>tracking.id
             )
             GROUP BY e.id
-            HAVING count(DISTINCT w.stage)=2
-        ), ranges AS (
+            HAVING count(DISTINCT w.stage)=:required_stages
+        )
+"""
+
+
+@router.get("/search-times")
+def search_times(site: UUID, db: SessionDep, image_only: bool = False):
+    """Return date suggestions. The reviewed plan checks exact coverage."""
+    require_site(db, site)
+    features = _features()
+    if image_only:
+        features.pop("semantic")
+    rows = db.execute(
+        text(READY_SEGMENTS + """
+        , days AS (
+            SELECT e.starts_at, e.ends_at,
+                   (e.starts_at AT TIME ZONE s.timezone)::date AS day
+            FROM eligible e JOIN ready USING(id)
+            JOIN archive_sites s ON s.id=:site
+            WHERE e.ends_at > e.starts_at
+        )
+        SELECT day, min(starts_at) AS first, max(ends_at) AS last,
+               min(min(starts_at)) OVER () AS earliest,
+               (SELECT count(*) FROM eligible) <= :limit AS within_limit
+        FROM days GROUP BY day ORDER BY day DESC LIMIT 31
+        """),
+        {
+            "site": site,
+            "features": json.dumps(features),
+            "required_stages": len(features) - 1,
+            "limit": MAX_SEGMENTS,
+        },
+    ).mappings().all()
+    return {"dates": [dict(row) for row in rows]}
+
+
+@router.get("/coverage")
+def searchable_coverage(site: UUID, db: SessionDep):
+    require_site(db, site)
+    rows = db.execute(
+        text(READY_SEGMENTS + """
+, ranges AS (
             SELECT e.camera_id,
                 range_agg(tstzrange(e.starts_at,e.ends_at,'[)')) AS eligible,
                 range_agg(tstzrange(e.starts_at,e.ends_at,'[)'))
@@ -358,7 +394,7 @@ def searchable_coverage(site: UUID, db: SessionDep):
         ) found ON true
         WHERE c.site_id=:site ORDER BY lower(c.name),c.id
         """),
-        {"site": site, "features": json.dumps(_features())},
+        {"site": site, "features": json.dumps(_features()), "required_stages": 2},
     ).mappings().all()
     return {"cameras": [dict(row) for row in rows]}
 

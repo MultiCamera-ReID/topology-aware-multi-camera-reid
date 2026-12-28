@@ -117,7 +117,7 @@ def check_workspace(page, url, site):
     tab("Search")
     expect(prompt).to_have_value(draft)
     hold_request(page, "/search-plans")
-    page.get_by_role("button", name="Plan this search", exact=True).click()
+    page.get_by_role("button", name="Review search", exact=True).click()
     page.wait_for_function("window.r8aCalls === 1")
     tab("History")
     tab("Search")
