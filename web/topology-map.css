@@ -98,6 +98,54 @@
 .site-map-review {
   background: #edf8f4;
 }
+.site-map-guide {
+  border: 1px solid #b9dcd4;
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #f3fbf8;
+  display: grid;
+  gap: 8px;
+}
+.site-map-guide ol {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 0.86rem;
+  color: var(--map-ink);
+}
+.site-map-guide li[data-done="true"] {
+  color: #14695f;
+}
+.site-map-guide-note {
+  color: var(--map-muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+.site-map-tool-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: end;
+}
+.site-map-tool-group {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--map-edge);
+  border-radius: 10px;
+  background: #fafdfe;
+}
+.site-map-group-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--map-muted);
+}
+.site-map-tool-groups button[hidden] {
+  display: none;
+}
 .site-map-error {
   color: #8b2528;
   overflow-wrap: anywhere;

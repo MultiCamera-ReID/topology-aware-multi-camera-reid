@@ -87,6 +87,72 @@ function openPosition(layout: Content["layout"]): Point {
   );
 }
 
+function autoArrangeLayout(cameras: Entry[], edges: Edge[]): Content["layout"] {
+  const ids = cameras.map((camera) => camera.id);
+  const outgoing = new Map<string, string[]>();
+  const indegree = new Map<string, number>();
+  for (const id of ids) {
+    outgoing.set(id, []);
+    indegree.set(id, 0);
+  }
+  for (const edge of edges) {
+    if (!outgoing.has(edge.source_camera_id) || !outgoing.has(edge.target_camera_id)) continue;
+    outgoing.get(edge.source_camera_id)!.push(edge.target_camera_id);
+    if (edge.relationship === "transition") {
+      indegree.set(edge.target_camera_id, (indegree.get(edge.target_camera_id) ?? 0) + 1);
+    } else {
+      outgoing.get(edge.target_camera_id)!.push(edge.source_camera_id);
+    }
+  }
+  const linked = new Set(edges.flatMap((edge) => [edge.source_camera_id, edge.target_camera_id]));
+  const layer = new Map<string, number>();
+  const queue = ids.filter((id) => linked.has(id) && (indegree.get(id) ?? 0) === 0);
+  if (!queue.length) {
+    const first = ids.find((id) => linked.has(id));
+    if (first) queue.push(first);
+  }
+  for (const id of queue) layer.set(id, 0);
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
+    const nextLayer = (layer.get(cur) ?? 0) + 1;
+    for (const target of outgoing.get(cur) ?? []) {
+      if (!layer.has(target)) {
+        layer.set(target, nextLayer);
+        queue.push(target);
+      }
+    }
+  }
+  for (const id of ids) {
+    if (linked.has(id) && !layer.has(id)) layer.set(id, 0);
+  }
+  const buckets = new Map<number, string[]>();
+  for (const [id, depth] of layer.entries()) {
+    const list = buckets.get(depth) ?? [];
+    list.push(id);
+    buckets.set(depth, list);
+  }
+  const layout: Content["layout"] = {};
+  const maxDepth = Math.max(0, ...buckets.keys());
+  const stepX = maxDepth > 0 ? Math.min(250, Math.floor((1440 - 70) / maxDepth)) : 250;
+  let maxRow = 0;
+  for (const [depth, list] of buckets.entries()) {
+    list.forEach((id, row) => {
+      maxRow = Math.max(maxRow, row + 1);
+      layout[id] = clampPoint({ x: 70 + depth * stepX, y: 65 + row * 125 });
+    });
+  }
+  const unlinked = ids.filter((id) => !linked.has(id));
+  const startY = buckets.size > 0 ? Math.min(820, 65 + (maxRow + 0.5) * 125) : 65;
+  unlinked.forEach((id, index) => {
+    layout[id] = clampPoint({
+      x: 70 + (index % 5) * 240,
+      y: startY + Math.floor(index / 5) * 120,
+    });
+  });
+  return layout;
+}
+
 async function request<T>(url: string, body?: object, method = "POST"): Promise<T> {
   const response = await fetch(
     url,
@@ -121,12 +187,14 @@ function ConnectionForm({
   cameras,
   edge,
   first,
+  second,
   disabled,
   onApply,
 }: {
   cameras: Entry[];
   edge?: Edge;
   first: string;
+  second?: string;
   disabled: boolean;
   onApply: (edge: Edge) => void;
 }) {
@@ -194,7 +262,7 @@ function ConnectionForm({
           To camera
           <select
             name="to"
-            defaultValue={edge?.target_camera_id ?? ""}
+            defaultValue={edge?.target_camera_id ?? second ?? ""}
             required
           >
             <option value="">Choose a camera</option>
@@ -205,6 +273,11 @@ function ConnectionForm({
             ))}
           </select>
         </label>
+        <small className="site-map-guide-note">
+          {kind === "overlap"
+            ? "Overlapping views: both cameras see the same area at once, so no travel time is used."
+            : "One-way walk from From camera to To camera (e.g., 10 / 20 / 40 s for fastest / typical / slowest)."}
+        </small>
         {kind === "transition" && (
           <label className="site-map-check">
             <input
@@ -309,6 +382,9 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   const [undo, setUndo] = useState<EditSnapshot[]>([]);
   const [redo, setRedo] = useState<EditSnapshot[]>([]);
   const [selectedCamera, selectCamera] = useState("");
+  const [connectMode, setConnectMode] = useState(false);
+  const [connectTo, setConnectTo] = useState("");
+  const [layoutPreview, setLayoutPreview] = useState<Content["layout"] | null>(null);
   const [selectedEdge, selectEdge] = useState<number>();
   const [formVersion, setFormVersion] = useState(0);
   const [review, setReview] = useState<Validation>();
@@ -613,7 +689,10 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
       travel_seconds,
       support,
     } = suggestion;
-    if (draft.edges.some((edge) => connectionKey(edge) === connectionKey(suggestion))) return;
+    if (draft.edges.some((edge) => connectionKey(edge) === connectionKey(suggestion))) {
+      setMessage("This connection is already in the draft.");
+      return;
+    }
     const layout = { ...draft.layout };
     layout[source_camera_id] ??= openPosition(layout);
     layout[target_camera_id] ??= openPosition(layout);
@@ -776,7 +855,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
     selectedEdge === undefined ? undefined : draft.edges[selectedEdge];
   const evidenceLayout = suggestion ? evidencePositions(suggestion.edge) : {};
   const shownPoint = (id: string) =>
-    dragged?.id === id ? dragged.point : draft.layout[id] ?? evidenceLayout[id];
+    dragged?.id === id ? dragged.point : layoutPreview?.[id] ?? draft.layout[id] ?? evidenceLayout[id];
   const visibleCameras = cameras.filter((camera) => {
     const value = `${camera.name} ${placeName(camera.location_id)}`.toLowerCase();
     return value.includes(cameraQuery.trim().toLowerCase());
@@ -802,9 +881,27 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   const reversedSuggestion = suggestion && suggestion.edge.source_camera_id !== suggestion.original.source_camera_id;
   const publishedKeys = currentRevision.edges.map(connectionKey);
   const draftedKeys = draft.edges.map(connectionKey);
+  const placedCount = cameras.filter((camera) => Boolean(draft.layout[camera.id])).length;
+  const showGuide = cameras.length >= 2 && (!currentRevision.revision || !draft.edges.length);
+
+  function handleCameraPick(id: string) {
+    if (connectMode && selectedCamera && selectedCamera !== id) {
+      setConnectTo(id);
+      selectEdge(undefined);
+      setSuggestion(undefined);
+      setFormVersion((version) => version + 1);
+      setConnectMode(false);
+      setMessage(`Selected ${name(selectedCamera)} → ${name(id)}. Review travel time and click Add connection.`);
+      requestAnimationFrame(() => inspector.current?.focus({ preventScroll: true }));
+      return;
+    }
+    selectCamera(id);
+    setConnectTo("");
+    resetSelection();
+  }
 
   return (
-    <div className="site-map">
+    <main className="site-map">
       <header className="site-map-header">
         <div>
           <h1>Camera map</h1>
@@ -933,12 +1030,46 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
               </button>
             </div>
           )}
-          {!currentRevision.revision && <p>Publish a map to make it available for search.</p>}
+          {!currentRevision.revision && <p>Publish a map to make it available for search. Publishing does not automatically turn on map use.</p>}
+          {currentRevision.revision > 0 && targetRevision === searchMap.revision && (
+            <p className="site-map-guide-note">Revision {targetRevision} is already active for new searches.</p>
+          )}
           {searchMap.revision !== null && (
             <button disabled={busy} onClick={() => void perform(() => applySearchMap(null))}>
               Turn off map for search
             </button>
           )}
+        </section>
+      )}
+      {showGuide && !review && (
+        <section className="site-map-guide" aria-label="First-time map setup">
+          <h2>Set up your camera map</h2>
+          <ol>
+            <li data-done={placedCount >= 2}>
+              <strong>1. Place cameras</strong> ({placedCount} of {cameras.length} placed) — click a camera on the left or drag it on the grid.
+            </li>
+            <li data-done={draft.edges.length > 0}>
+              <strong>2. Connect cameras</strong> ({draft.edges.length} in draft) — use <em>Connect two cameras</em> or the Connections list.
+            </li>
+            <li data-done={currentRevision.revision > 0}>
+              <strong>3. Review &amp; publish</strong> — publishing saves a version without changing search until you enable <em>Use this map for search</em>.
+            </li>
+          </ol>
+        </section>
+      )}
+      {layoutPreview && (
+        <section className="site-map-review" aria-label="Auto-arrange preview">
+          <h2>Auto-arrange preview</h2>
+          <p>Previewing arranged positions for {Object.keys(layoutPreview).length} cameras. Your draft has not changed yet.</p>
+          <div className="site-map-actions">
+            <button className="site-map-primary" onClick={() => {
+              edit({ ...draft, layout: layoutPreview });
+              setLayoutPreview(null);
+              focusArea(Object.values(layoutPreview));
+              setMessage("Applied arranged layout. Use Undo to revert.");
+            }}>Apply layout</button>
+            <button onClick={() => setLayoutPreview(null)}>Cancel preview</button>
+          </div>
         </section>
       )}
       {review && (
@@ -1002,42 +1133,89 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
           </div>
         </section>
       )}
-      <div className="map-navigation site-map-actions" aria-label="Map navigation">
-        <button aria-pressed={!listOnly} onClick={() => setListOnly(false)}>Diagram view</button>
-        <button aria-pressed={listOnly} onClick={() => setListOnly(true)}>List view</button>
-        <button disabled={!Object.keys(draft.layout).length || listOnly}
-          onClick={() => {
-            setNeighbourFocus("");
-            focusArea(Object.values(draft.layout));
-          }}>Fit map to view</button>
-        <button disabled={!selectedCamera || !draft.layout[selectedCamera] || listOnly}
-          aria-pressed={Boolean(neighbourFocus)}
-          onClick={() => {
-            if (neighbourFocus) {
-              setNeighbourFocus("");
-              focusArea(Object.values(draft.layout));
-              return;
-            }
-            const neighbours = draft.edges.flatMap((edge) => edge.source_camera_id === selectedCamera
-              ? [edge.target_camera_id] : edge.target_camera_id === selectedCamera ? [edge.source_camera_id] : []);
-            setNeighbourFocus(selectedCamera);
-            focusArea([selectedCamera, ...neighbours].map((id) => draft.layout[id]).filter(Boolean));
-          }}>
-          {neighbourFocus ? "Show all cameras" : "Focus neighbours"}
-        </button>
-      </div>
-      <div className="map-tools site-map-actions" role="group" aria-label="Map tools">
-        {(Object.keys(toolLabels) as (keyof typeof toolLabels)[]).map((key) => (
-          <button key={key} type="button" aria-expanded={tool === key} aria-controls={toolId}
-            onClick={(event) => {
-              toolTrigger.current = event.currentTarget;
-              if (tool === key) closeTool();
-              else {
-                setTool(key);
-                requestAnimationFrame(() => toolClose.current?.focus({ preventScroll: true }));
-              }
-            }}>{toolLabels[key]}</button>
-        ))}
+      <div className="site-map-tool-groups">
+        <div className="site-map-tool-group" role="group" aria-label="Build map">
+          <span className="site-map-group-label">Build map</span>
+          <div className="map-navigation site-map-actions" aria-label="Map navigation">
+            <button aria-pressed={!listOnly} onClick={() => setListOnly(false)}>Diagram view</button>
+            <button aria-pressed={listOnly} onClick={() => setListOnly(true)}>List view</button>
+            {cameras.length >= 2 && (
+              <button
+                type="button"
+                aria-pressed={connectMode}
+                disabled={busy}
+                onClick={() => {
+                  const next = !connectMode;
+                  setConnectMode(next);
+                  setConnectTo("");
+                  setMessage(next
+                    ? (selectedCamera
+                        ? `Select the destination camera to connect from ${name(selectedCamera)}.`
+                        : "Select the starting camera, then select the destination camera.")
+                    : "");
+                }}
+              >
+                {connectMode ? "Cancel connect" : "Connect two cameras"}
+              </button>
+            )}
+            <button hidden={listOnly} disabled={!Object.keys(draft.layout).length}
+              onClick={() => {
+                setNeighbourFocus("");
+                focusArea(Object.values(layoutPreview ?? draft.layout));
+              }}>Fit map to view</button>
+            <button hidden={listOnly} disabled={!selectedCamera || !draft.layout[selectedCamera]}
+              aria-pressed={Boolean(neighbourFocus)}
+              onClick={() => {
+                if (neighbourFocus) {
+                  setNeighbourFocus("");
+                  focusArea(Object.values(draft.layout));
+                  return;
+                }
+                const neighbours = draft.edges.flatMap((edge) => edge.source_camera_id === selectedCamera
+                  ? [edge.target_camera_id] : edge.target_camera_id === selectedCamera ? [edge.source_camera_id] : []);
+                setNeighbourFocus(selectedCamera);
+                focusArea([selectedCamera, ...neighbours].map((id) => draft.layout[id]).filter(Boolean));
+              }}>
+              {neighbourFocus ? "Show all cameras" : "Focus neighbours"}
+            </button>
+            <button hidden={listOnly} disabled={busy || !cameras.length}
+              onClick={() => {
+                const arranged = autoArrangeLayout(cameras, draft.edges);
+                setLayoutPreview(arranged);
+                focusArea(Object.values(arranged));
+              }}>Auto-arrange</button>
+          </div>
+        </div>
+        <div className="site-map-tool-group" role="group" aria-label="Suggestions">
+          <span className="site-map-group-label">Suggestions</span>
+          <div className="map-tools site-map-actions" role="group" aria-label="Suggestion tools">
+            {(["once", "updates"] as const).map((key) => (
+              <button key={key} type="button" aria-expanded={tool === key} aria-controls={toolId}
+                onClick={(event) => {
+                  toolTrigger.current = event.currentTarget;
+                  if (tool === key) closeTool();
+                  else {
+                    setTool(key);
+                    requestAnimationFrame(() => toolClose.current?.focus({ preventScroll: true }));
+                  }
+                }}>{toolLabels[key]}</button>
+            ))}
+          </div>
+        </div>
+        <div className="site-map-tool-group" role="group" aria-label="Versions">
+          <span className="site-map-group-label">Versions</span>
+          <div className="map-tools site-map-actions" role="group" aria-label="Version tools">
+            <button type="button" aria-expanded={tool === "versions"} aria-controls={toolId}
+              onClick={(event) => {
+                toolTrigger.current = event.currentTarget;
+                if (tool === "versions") closeTool();
+                else {
+                  setTool("versions");
+                  requestAnimationFrame(() => toolClose.current?.focus({ preventScroll: true }));
+                }
+              }}>{toolLabels.versions}</button>
+          </div>
+        </div>
       </div>
       <div className={`site-map-workspace${tool ? " map-tools-open" : ""}`}>
         <aside className="site-map-cameras" aria-label="Camera locations">
@@ -1063,8 +1241,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
                         return;
                       }
                       const point = draft.layout[camera.id];
-                      selectCamera(camera.id);
-                      resetSelection();
+                      handleCameraPick(camera.id);
                       viewport.current?.scrollTo({
                         left: Math.max(0, point.x * zoom - 160),
                         top: Math.max(0, point.y * zoom - 130),
@@ -1247,10 +1424,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
                         aria-pressed={selectedCamera === camera.id}
                         style={{ left: point.x, top: point.y }}
                         disabled={busy}
-                        onClick={() => {
-                          selectCamera(camera.id);
-                          resetSelection();
-                        }}
+                        onClick={() => handleCameraPick(camera.id)}
                         onPointerDown={(event) => {
                           if (event.button !== 0) return;
                           drag.current = {
@@ -1487,6 +1661,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
               key={formVersion}
               cameras={labelledCameras}
               first={selectedCamera}
+              second={connectTo}
               edge={chosen}
               onApply={applyConnection}
               disabled={busy}
@@ -1514,6 +1689,6 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
           )}
         </aside>
       </div>
-    </div>
+    </main>
   );
 }
