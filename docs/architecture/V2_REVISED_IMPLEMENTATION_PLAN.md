@@ -1,6 +1,6 @@
 # PersonReId revised implementation plan
 
-**Current roadmap for projectV2 · 29 December 2026** — [R8h-local](V2_R8H_LOCAL.md) and [R9a–R9g](V2_R9_IMPLEMENTATION_PLAN.md) passed local checks. R10a through R10j passed local checks (R10h `9781463`, R10i `cd6a0f9`), the collapsible desktop sidebar and searchable picker landed in `ce0ef33`, and the R11 plan plus pre-R10k operator/Search audits landed in `6a9bce7`. [R11a](V2_R11_IMPLEMENTATION_PLAN.md#r11a--browser-stability-and-site-access) (`EDIT-041`, `EDIT-042`) passed isolated `0030` verification (`http://127.0.0.1:5178`, including deletion/prefix recovery under transient storage outages) and is ready for commit; manual 200% browser zoom and primary `0030` rollout remain pending. Next is `R11b`. R9h and R10k local acceptance remain pending until R11h.
+**Current roadmap for projectV2 · 29 December 2026** — [R8h-local](V2_R8H_LOCAL.md) and [R9a–R9g](V2_R9_IMPLEMENTATION_PLAN.md) passed local checks. R10a through R10j passed local checks (R10h `9781463`, R10i `cd6a0f9`), the collapsible desktop sidebar and searchable picker landed in `ce0ef33`, and the R11 plan plus audits landed in `6a9bce7`. [R11a](V2_R11_IMPLEMENTATION_PLAN.md#r11a--browser-stability-and-site-access) (`EDIT-041`, `EDIT-042`) is complete locally (`d571d4f`; actual 200% browser zoom PASS — manually verified by the project owner; primary `personreid_r0` `0030` rollout remains intentionally deferred). Now implementing [R11b](V2_R11_IMPLEMENTATION_PLAN.md#r11b--playback-and-evidence). R9h and R10k local acceptance remain pending until R11h.
 
 Keep R0 through R7 as the implementation baseline. R8 through R11 refine the operator workflow before installation and recovery. M17 remains the final fine-tuning and evaluation milestone. The original M0 through M15 records describe the earlier implementation.
 
@@ -44,7 +44,7 @@ The external drive is expected **4 January 2027**. Continue building the complet
 | Order | Work | Evidence needed to move forward |
 |---|---|---|
 | 1 | R9a–R9g local checks and owner review completed. | See [EDIT](../guides/EDIT.md#operator-review-before-m16) for the reviewed changes. |
-| 2 | Retain the locally verified [R10a–R10j](V2_R10_IMPLEMENTATION_PLAN.md) baseline. | Keep the pending browser zoom check separate from the completed stage tests. |
+| 2 | Retain the locally verified [R10a–R10j](V2_R10_IMPLEMENTATION_PLAN.md) baseline. | The owner verified 200% browser zoom. |
 | 2b | Implement [R11a–R11h](V2_R11_IMPLEMENTATION_PLAN.md) on the eight-camera preview and isolated copies. | Reproduce the audit findings, verify each edit and repeat the Search audit before operator acceptance. Use simulated channels for layout only. |
 | 3 | Run R9h and R10k on the same candidate. | Record both decisions, independent operator trial, search timings, regressions and rollback. Resolve blocking failures before M16. Owner review and automated checks cannot replace the unaided trial. |
 | 4 | M16 local implementation and release candidate. Build the installer, access controls, diagnostics, upgrade and recovery workflows described below. Use the base model. | Exercise a clean install and upgrade, role denials, offline operation, backup and restore on isolated copies. Record second-operator results and any unavailable environments. Keep the candidate versioned and full-site sign-off pending. |
@@ -410,7 +410,7 @@ Follow the [R10 implementation plan](V2_R10_IMPLEMENTATION_PLAN.md) for EDIT-028
 
 ## R11 — Operator reliability and Search correctness
 
-Follow the [R11 implementation plan](V2_R11_IMPLEMENTATION_PLAN.md) for EDIT-041 through EDIT-058. R11a (`EDIT-041`, `EDIT-042`) passed isolated `0030` verification (`test_r11a_qa`, `http://127.0.0.1:5178`), leaving `personreid_r0` untouched at `0029` and manual 200% browser zoom pending (`DevToolsActivePort` / browser-zoom API unavailable). Next stages (`R11b–R11h`) cover playback, evidence, and Search prompt interpretation through retrieval before repeating the audit on the shared candidate. Keep full-site validation pending until the verified dataset is available.
+Follow the [R11 implementation plan](V2_R11_IMPLEMENTATION_PLAN.md) for EDIT-041 through EDIT-058. R11a (`EDIT-041`, `EDIT-042`) is locally complete and committed as `d571d4f` against isolated `0030` (`test_r11a_qa`, `http://127.0.0.1:5178`), with actual 200% browser zoom PASS — manually verified by the project owner, and primary `personreid_r0` (`0029`) deployment intentionally deferred. Current stage `R11b` (`EDIT-043`, `EDIT-045`–`EDIT-048`) addresses playback performance, formatting/landmarks, Coverage/Setup polish, photo person selection, and Journey evidence/exports; subsequent stages `R11c–R11h` cover Search prompt interpretation through retrieval before repeating the audit on the shared candidate. Keep full-site validation pending until the verified dataset is available.
 
 ## M16 — Installation, access and recovery
 
@@ -462,7 +462,7 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next step.** Begin `R11b` while scheduling manual 200% browser zoom verification and owner rollout approval of `0030` on `personreid_r0`.
+**Next step.** Review the local R11b and R11c changes, then proceed to [R11d](V2_R11_IMPLEMENTATION_PLAN.md#r11d--date-and-time-reconciliation) for date and time conflicts. The owner verified R11b at 200% zoom. Track cold playback through acceptance.
 
 ### R7b local playback evidence
 

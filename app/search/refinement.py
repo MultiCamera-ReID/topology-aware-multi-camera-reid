@@ -20,27 +20,16 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
     )
     lower = prompt.lower()
 
-    if updated.get("area") or any(
-        item.get("relation") == "near" for item in included_locations
-    ):
-        camera_ids = set(updated["camera_scope"]["included_camera_ids"])
-    elif not updated_locations:
+    scope = updated.get("camera_scope") or {}
+    explicit = scope.get("basis") in {"explicit_cameras", "near_camera"}
+    if updated.get("area") or included_locations or explicit:
+        camera_ids = set(scope["included_camera_ids"])
+        if re.search(r"\b(also|add|include|including)\b", lower):
+            camera_ids.update(prior_camera_ids)
+    else:
         result["area"] = previous.get("area")
         camera_ids = prior_camera_ids
-        excluded_ids = set()
-        result["location"] = previous.get("location", [])
-        result["topology_aware"] = previous.get("topology_aware", False)
-    elif included_locations:
-        changed_ids = {
-            camera
-            for location in included_locations
-            for camera in location.get("camera_ids", [])
-        }
-        expands_scope = bool(re.search(r"\b(also|add|include|including)\b", lower))
-        camera_ids = (prior_camera_ids | changed_ids) if expands_scope else changed_ids
-        result["topology_aware"] = updated.get("topology_aware", False)
-    else:
-        camera_ids = prior_camera_ids
+        excluded_ids.update(prior_scope.get("excluded_camera_ids", []))
         result["location"] = previous.get("location", [])
         result["topology_aware"] = previous.get("topology_aware", False)
 

@@ -61,6 +61,7 @@ class PromptRequest(BaseModel):
     ] = ""
     window: LocalWindow | None = None
     coverage_camera_id: UUID | None = None
+    camera_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=256)
     coverage_window: CoverageWindow | None = None
     area: Area | None = None
     overrides: list[Literal["time", "location"]] = []
@@ -307,6 +308,33 @@ def reviewed_preview(preview, interpretation):
     return preview
 
 
+def _limit_to_selection(parsed, body, cameras):
+    scope = parsed["camera_scope"]
+    if body.camera_ids:
+        selected = set(map(str, body.camera_ids))
+        registered = {str(camera["id"]) for camera in cameras}
+        if not selected <= registered:
+            raise HTTPException(422, "Choose cameras registered to this site.")
+        scope["included_camera_ids"] = sorted(
+            selected.intersection(scope["included_camera_ids"])
+        )
+        scope["basis"] = "user_reviewed"
+        scope["excluded_camera_ids"] = sorted(
+            set(scope["excluded_camera_ids"]) | (registered - selected)
+        )
+        parsed["warnings"] = [
+            warning
+            for warning in parsed["warnings"]
+            if "all site cameras" not in warning
+        ]
+    if parsed["status"] == "ready" and not scope["included_camera_ids"]:
+        parsed["status"] = "clarification"
+        parsed["clarifications"].append(
+            "No cameras match. Review your camera and location filters."
+        )
+    _limit_to_coverage_camera(parsed, body.coverage_camera_id, cameras)
+
+
 def _limit_to_coverage_camera(parsed, camera_id, cameras):
     if camera_id is None:
         return
@@ -317,6 +345,7 @@ def _limit_to_coverage_camera(parsed, camera_id, cameras):
         return
     scope = parsed["camera_scope"]
     if camera not in scope["included_camera_ids"]:
+        scope["included_camera_ids"] = []
         parsed["status"] = "clarification"
         parsed["clarifications"].append(
             "The requested location excludes the camera selected in Coverage. "
@@ -325,6 +354,9 @@ def _limit_to_coverage_camera(parsed, camera_id, cameras):
         return
     scope["excluded_camera_ids"] = [
         str(row["id"]) for row in cameras if str(row["id"]) != camera
+    ]
+    parsed["warnings"] = [
+        message for message in parsed["warnings"] if "all site cameras" not in message
     ]
     scope["included_camera_ids"] = [camera]
     scope["basis"] = "user_reviewed"
@@ -346,7 +378,7 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep, http: Request):
         has_photo=bool(revision),
         **_filters(body, timezone, locations),
     )
-    _limit_to_coverage_camera(parsed, body.coverage_camera_id, cameras)
+    _limit_to_selection(parsed, body, cameras)
     describe_input(parsed, revision)
     _record_search_map(parsed, topology)
     if parsed["status"] != "ready":
@@ -575,11 +607,12 @@ def refine_prompt(
     describe_input(interpretation, revision)
     preserve_cameras = (
         body.preserve_cameras
+        and parsed["camera_scope"]["basis"] == "all_site_cameras"
         and previous.get("camera_scope", {}).get("basis") == "user_reviewed"
     )
     if preserve_cameras:
         interpretation["camera_scope"] = previous["camera_scope"]
-    _limit_to_coverage_camera(interpretation, body.coverage_camera_id, cameras)
+    _limit_to_selection(interpretation, body, cameras)
     _record_search_map(interpretation, topology)
     if (
         not preserve_cameras
@@ -754,9 +787,20 @@ def revise_scope(
     if not set(body.camera_ids) <= allowed:
         raise HTTPException(422, "Choose cameras registered to this site")
     interpretation = dict(original["interpretation"])
+    if interpretation.get("map_search_version", 0) != (
+        topology["version"] if topology else 0
+    ) or (interpretation.get("topology_revision") or 0) != (
+        (topology["revision"] or 0) if topology else 0
+    ):
+        raise HTTPException(409, "The camera map changed. Review the search again.")
+    excluded = interpretation["camera_scope"].get("excluded_camera_ids", [])
+    if set(map(str, body.camera_ids)).intersection(excluded):
+        raise HTTPException(
+            422, "Remove the exclusion or Coverage filter before adding this camera."
+        )
     interpretation["camera_scope"] = {
         "included_camera_ids": [str(item) for item in body.camera_ids],
-        "excluded_camera_ids": [],
+        "excluded_camera_ids": excluded,
         "basis": "user_reviewed",
     }
     interpretation["time_range"] = {

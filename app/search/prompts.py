@@ -66,6 +66,17 @@ LOCATION_WORDS_TO_IGNORE = (
         "left",
         "right",
         "wearing",
+        "dark",
+        "light",
+        "navy",
+        "blak",
+        "midnight",
+        "noon",
+        "jumper",
+        "jeens",
+        "jacet",
+        "tshrt",
+        "all",
     }
 )
 OBJECT_TERMS = {
@@ -225,23 +236,118 @@ def _edge_overlaps(edge, time_range):
     return True
 
 
-def _locations(prompt, locations, cameras, topology_edges, time_range, area=None, *, map_enabled=True):
-    lower = prompt.lower()
+_EXCLUSION = re.compile(
+    r"\b(?:exclude|excluding|except|without|outside|not(?:\s+(?:on|in|at))?)\s+(?:the\s+)?$"
+)
+
+
+def _camera_scope(prompt, cameras):
+    numbers = {}
+    names = {}
+    for camera in cameras:
+        name = camera["name"].strip().lower()
+        match = re.fullmatch(r"cam(?:era)?[ _-]*(\d+)", name)
+        if match:
+            numbers.setdefault(match[1], set()).add(str(camera["id"]))
+        elif name and not name.isdigit():
+            names.setdefault(name, set()).add(str(camera["id"]))
+
+    included, excluded, nearby, questions = set(), set(), set(), []
+    marker = r"cam(?:era)?s?[ _-]*"
+    # A list ends before a clock, even in "Camera 1, 12:45".
+    number = r"\d+\b(?!:)"
+    group = rf"{marker}{number}(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|or)\s+)(?:{marker})?{number})*"
+    alternatives = [re.escape(name) for name in sorted(names, key=len, reverse=True)]
+    alternatives.append(group)
+    pattern = r"(?<!\w)(?:" + "|".join(alternatives) + r")(?!\w)"
+
+    def resolve(match):
+        prefix = prompt[: match.start()]
+        target = excluded if _EXCLUSION.search(prefix) else included
+        label = match[0]
+        if label in names:
+            references = [(label, names[label])]
+        else:
+            references = [
+                (f"Camera {n}", numbers.get(n, set()))
+                for n in re.findall(r"\d+", label)
+            ]
+        for name, ids in references:
+            if len(ids) != 1:
+                questions.append(f"Choose a registered camera to clarify {name}.")
+            else:
+                target.update(ids)
+                if target is included and re.search(
+                    r"\b(?:near|around|by)\s+(?:the\s+)?$", prefix
+                ):
+                    nearby.update(ids)
+        return "@" * len(label)
+
+    masked = re.sub(pattern, resolve, prompt)
+    if re.search(
+        r"\b(?:on|in|at|near|except|excluding)\s+(?:the\s+)?cam(?:era)?\s+[a-z]", masked
+    ):
+        questions.append("Choose a registered camera from this site.")
+    return masked, included, excluded, nearby, questions
+
+
+def _locations(
+    prompt,
+    locations,
+    cameras,
+    topology_edges,
+    time_range,
+    area=None,
+    *,
+    map_enabled=True,
+):
+    lower, selected, omitted, nearby, questions = _camera_scope(prompt.lower(), cameras)
     found = []
-    for location in sorted(locations, key=lambda row: len(row["name"]), reverse=True):
-        name = location["name"].strip()
-        if name and re.search(rf"(?<!\w){re.escape(name.lower())}(?!\w)", lower):
-            found.append(location)
-    unique = {row["id"]: row for row in found}
-    found = list(unique.values())
+    spans = {}
     clarifications = []
+    occupied = set()
+    for location in sorted(locations, key=lambda row: len(row["name"]), reverse=True):
+        name = location["name"].strip().lower()
+        if not name:
+            continue
+        for hit in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", lower):
+            if name in LOCATION_WORDS_TO_IGNORE and not re.search(
+                r"\b(?:at|near|outside|inside|excluding)\s+$", lower[: hit.start()]
+            ):
+                continue
+            if hit.span() in occupied:
+                clarifications.append(
+                    f"Several locations match {name}. Choose one in Set location."
+                )
+            if any(
+                left < hit.end() and right > hit.start() for left, right in occupied
+            ):
+                continue
+            occupied.add(hit.span())
+            spans[location["id"]] = hit.start()
+            found.append(location)
+            break
     warnings = []
     if area:
+        clarifications.clear()
         found = [row for row in locations if str(row["id"]) in area["ids"]]
-    elif len(found) > 1:
+    route = re.search(r"\bfrom\s+(?:@+|[a-z][\w -]*?)\s+to\s+(?:@+|[a-z])", lower)
+    if route:
+        endpoints = selected | {
+            str(camera["id"])
+            for camera in cameras
+            if camera.get("location_id") in spans
+        }
+        active = map_enabled and any(
+            _edge_overlaps(edge, time_range)
+            and str(edge.get("source_camera_id")) in endpoints
+            and str(edge.get("target_camera_id")) in endpoints
+            for edge in topology_edges
+        )
         clarifications.append(
-            "The prompt names more than one registered place; "
-            "choose which area to search."
+            "A camera search cannot verify travel order. Replace the route with the cameras to review."
+            if active
+            else "This route needs an active camera map with connections. Choose exact cameras instead."
         )
 
     candidates = []
@@ -262,14 +368,12 @@ def _locations(prompt, locations, cameras, topology_edges, time_range, area=None
         return result
 
     for location in found:
-        start = lower.find(location["name"].lower())
+        start = spans.get(location["id"], 0)
         prefix = lower[max(0, start - 36) : start]
         suffix = lower[
             start + len(location["name"]) : start + len(location["name"]) + 20
         ]
-        excluded = bool(
-            re.search(r"\b(exclude|excluding|except|without)\s+(?:the\s+)?$", prefix)
-        )
+        excluded = bool(_EXCLUSION.search(prefix))
         near = bool(
             re.search(r"\b(near|around|by)\s+(?:the\s+)?$", prefix)
             or re.search(r"^\s*(near|around|by)\b", suffix)
@@ -335,38 +439,88 @@ def _locations(prompt, locations, cameras, topology_edges, time_range, area=None
                 )
 
     recognized_ids = {str(camera["id"]) for camera in cameras}
-    candidates = [
-        camera for camera in dict.fromkeys(candidates) if camera in recognized_ids
-    ]
-    exclusions = [
-        camera for camera in dict.fromkeys(exclusions) if camera in recognized_ids
-    ]
-    if found and exclusions and not candidates:
-        candidates = list(recognized_ids)
-    candidates = [camera for camera in candidates if camera not in set(exclusions)]
-    candidates.sort()
-    exclusions.sort()
+    if not found or all(row["excluded"] for row in location_results):
+        candidates = recognized_ids
+    for left, right in occupied:
+        lower = lower[:left] + "@" * (right - left) + lower[right:]
     unknown_places = re.finditer(
         r"\b(near|around|inside|outside|in|at|by)\s+"
         r"(?:the\s+|a\s+|an\s+)?([a-z]+)",
         lower,
     )
-    unknown_postpositions = re.finditer(r"\b([a-z]+)\s+(near|around|by)\b", lower)
+    unknown_postpositions = re.finditer(r"\b([a-z]+)\s+(near|around|by)\s*$", lower)
     unknown_named_place = any(
         place.group(2) not in LOCATION_WORDS_TO_IGNORE for place in unknown_places
     ) or any(
         place.group(1) not in LOCATION_WORDS_TO_IGNORE
         for place in unknown_postpositions
     )
-    if not area and not found and unknown_named_place:
+    if not area and unknown_named_place:
         clarifications.append(
             "I could not match that place to a registered location. Choose a location "
             "from this site's camera setup."
         )
-    if not found:
-        candidates = [str(camera["id"]) for camera in cameras]
+    all_requested = bool(re.search(r"\ball cameras\b", lower))
+    if not (
+        found
+        or selected
+        or omitted
+        or questions
+        or area
+        or clarifications
+        or all_requested
+    ):
         warnings.append("No location was specified, so all site cameras are included.")
-    return location_results, candidates, exclusions, clarifications, warnings
+    clarifications.extend(questions)
+    if nearby:
+        adjacent = set()
+        if map_enabled:
+            for edge in topology_edges:
+                pair = {
+                    str(edge.get(key))
+                    for key in ("source_camera_id", "target_camera_id")
+                }
+                if (
+                    pair & nearby
+                    and pair <= recognized_ids
+                    and _edge_overlaps(edge, time_range)
+                ):
+                    adjacent.update(pair)
+        if adjacent:
+            selected.update(adjacent)
+        else:
+            warnings.append(
+                "No active map connections are available. Review the named cameras only."
+            )
+    exclusions = sorted((set(exclusions) | omitted) & recognized_ids)
+    candidates = sorted(
+        (set(candidates) & (selected or recognized_ids)) - set(exclusions)
+    )
+    if questions or (not area and unknown_named_place):
+        candidates = []
+    elif not candidates and (found or selected or omitted):
+        if (
+            len(found) == 1
+            and not location_results[0]["camera_ids"]
+            and not location_results[0]["excluded"]
+        ):
+            clarifications.append(
+                f"No cameras are assigned to {found[0]['name']}. Choose another location or assign cameras in Setup."
+            )
+        else:
+            clarifications.append(
+                "No cameras match these restrictions. Review the camera selection."
+            )
+    explicit = (
+        "near_camera"
+        if nearby
+        else "explicit_cameras"
+        if selected or questions or area or all_requested
+        else "exclusions"
+        if omitted
+        else "all_site_cameras"
+    )
+    return location_results, candidates, exclusions, clarifications, warnings, explicit
 
 
 def _attributes(prompt):
@@ -515,13 +669,31 @@ def interpret(
         clarifications.append(
             "One on-demand plan can cover at most 31 days; narrow the time window."
         )
-    locations_found, camera_ids, excluded_ids, place_clarifications, place_warnings = (
-        _locations(
-            normalized, locations, cameras, topology_edges, time_range or inherited,
-            map_enabled=map_enabled,
-        )
+    (
+        locations_found,
+        camera_ids,
+        excluded_ids,
+        place_clarifications,
+        place_warnings,
+        explicit,
+    ) = _locations(
+        normalized,
+        locations,
+        cameras,
+        topology_edges,
+        time_range or inherited,
+        map_enabled=map_enabled,
     )
     if area:
+        if (
+            len(locations_found) > 1
+            and "location" not in overrides
+            and (
+                any(row["excluded"] for row in locations_found) or area["mode"] == "all"
+            )
+        ):
+            conflicts.append("location")
+            clarifications.append("Which location should I use, prompt or selection?")
         if len(locations_found) == 1 and "location" not in overrides:
             named = locations_found[0]
             if (
@@ -539,6 +711,7 @@ def interpret(
             excluded_ids,
             place_clarifications,
             place_warnings,
+            explicit,
         ) = _locations(
             normalized,
             locations,
@@ -548,8 +721,6 @@ def interpret(
             area,
             map_enabled=map_enabled,
         )
-        if area["ids"] and not camera_ids:
-            place_clarifications.append("No cameras here. Choose another location.")
     clarifications.extend(place_clarifications)
     warnings.extend(place_warnings)
     quantity, sort = _quantity(normalized)
@@ -568,8 +739,12 @@ def interpret(
         if generic_count
         else "person_search"
     )
-    if intent == "person_search" and not has_photo and not re.search(
-        r"\b(person|people|someone|somebody|man|woman|visitor|individual)\b", lower
+    if (
+        intent == "person_search"
+        and not has_photo
+        and not re.search(
+            r"\b(person|people|someone|somebody|man|woman|visitor|individual)\b", lower
+        )
     ):
         if (
             not object_term
@@ -626,13 +801,15 @@ def interpret(
         "camera_scope": {
             "included_camera_ids": camera_ids,
             "excluded_camera_ids": excluded_ids,
-            "basis": (
-                "location_and_topology" if map_enabled else "location"
-            ) if locations_found else "all_site_cameras",
+            "basis": ("location_and_topology" if map_enabled else "location")
+            if locations_found
+            else explicit,
         },
         "sort": sort,
         "limit": quantity,
-        "topology_aware": bool(map_enabled and locations_found),
+        "topology_aware": bool(
+            map_enabled and (locations_found or explicit == "near_camera")
+        ),
         "statistic": (
             "observed_person_tracklet_leader"
             if tracklet_stat and re.search(r"\b(most|fewest)\b", lower)

@@ -349,3 +349,98 @@ def test_inline_window_and_area_resolve_missing_time_and_expand_neighbors():
     )
     assert exact["status"] == "ready"
     assert exact["camera_scope"]["included_camera_ids"] == [lobby]
+
+
+def test_camera_aliases_and_empty_place():
+    _, _, _, locations, _, _ = _context()
+    cameras = [{"name": f"Camera {n}", "id": str(n)} for n in (10, 1, 0, 7)]
+
+    def plan(scope):
+        return interpret(
+            f"red jacket yesterday {scope}",
+            "UTC",
+            locations,
+            cameras,
+            [],
+            datetime(2026, 12, 26, tzinfo=UTC),
+        )
+
+    for scope, ids in [
+        ("at cam_0", ["0"]),
+        ("Camera 1", ["1"]),
+        ("cameras 0, 1 and 7 except cam 1", ["0", "7"]),
+        ("excluding Camera 7", ["0", "1", "10"]),
+    ]:
+        result = plan(scope)
+        assert result["status"] == "ready", result["clarifications"]
+        assert result["camera_scope"]["included_camera_ids"] == ids
+    for scope in ("Camera 99", "at East Entrance", "Camera 1 except Camera 1"):
+        result = plan(scope)
+        assert result["status"] == "clarification"
+        assert result["camera_scope"]["included_camera_ids"] == []
+
+
+def test_place_precedence_exclusions_and_followup_camera_changes():
+    lobby, hall, office, locations, cameras, edges = _context()
+    places = locations + [{"id": "other", "name": "Outside East Entrance"}]
+    cameras[-1]["location_id"] = "other"
+
+    def parse(text):
+        return interpret(text, "UTC", places, cameras, edges)
+
+    for phrase, ids in [
+        ("outside East Entrance", [office]),
+        ("outside East Wing", sorted([lobby, office])),
+        ("near Camera 1 except Camera 2", [lobby]),
+        ("on Camera 2 and Camera 3", sorted([hall, office])),
+        ("not Camera 3", sorted([lobby, hall])),
+        ("in a navy jumper at noon", sorted([lobby, hall, office])),
+    ]:
+        result = parse("person yesterday " + phrase)
+        assert result["status"] == "ready", result["clarifications"]
+        assert result["camera_scope"]["included_camera_ids"] == ids
+    prior = parse("person yesterday on cameras 1 and 2")
+    for text, ids in [
+        ("only cam_2", [hall]),
+        ("please exclude Camera 2", [lobby]),
+        ("all cameras", sorted([lobby, hall, office])),
+    ]:
+        assert (
+            merge_followup(prior, parse(text), text)["camera_scope"][
+                "included_camera_ids"
+            ]
+            == ids
+        )
+    for text in ("near West Annex", "from Camera 1 to Camera 2"):
+        assert parse("person yesterday " + text)["status"] == "clarification"
+    cameras.append({"id": "copy", "name": "cam_2"})
+    assert parse("person yesterday on camera 2")["status"] == "clarification"
+
+
+def test_review_rejects_stale_map_and_other_site_camera(monkeypatch):
+    from unittest.mock import MagicMock
+    import pytest
+    from fastapi import HTTPException
+    from app.api import search_plans
+
+    site, plan, camera = uuid4(), uuid4(), uuid4()
+    db = MagicMock()
+    db.execute.return_value.mappings.return_value.one_or_none.return_value = {
+        "interpretation": {"map_search_version": 1, "topology_revision": 3}
+    }
+    monkeypatch.setattr(search_plans, "photo_revision", lambda *args: None)
+    monkeypatch.setattr(
+        search_plans,
+        "_site_context",
+        lambda *_: ("UTC", [], [{"id": camera}], {"version": 2, "revision": 4}),
+    )
+    for chosen, status in [(camera, 409), (uuid4(), 422)]:
+        edit = search_plans.ScopeEdit(
+            camera_ids=[chosen],
+            starts_at=datetime(2026, 12, 25, tzinfo=UTC),
+            ends_at=datetime(2026, 12, 26, tzinfo=UTC),
+        )
+        with pytest.raises(HTTPException) as error:
+            search_plans.revise_scope(site, plan, edit, db, MagicMock())
+        assert error.value.status_code == status
+    db.commit.assert_not_called()

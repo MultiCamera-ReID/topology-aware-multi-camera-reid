@@ -309,6 +309,7 @@ export function SearchPlan({
   const [until, setUntil] = useState(() => interval ? localInput(interval.end, interval.zone) : "");
   const [coverageCamera, setCoverageCamera] = useState(interval?.camera || "");
   const [useCoverageWindow, setUseCoverageWindow] = useState(Boolean(interval?.start && interval.end));
+  const [cameraFilter, setCameraFilter] = useState<string[]>([]);
   const [area, setArea] = useState<Area>();
   const [panel, openPanel] = useState("");
   const [overrides, resolve] = useState<string[]>([]);
@@ -544,6 +545,7 @@ export function SearchPlan({
   }
   function filters() {
     return {
+      camera_ids: cameraFilter.length ? cameraFilter : undefined,
       coverage_camera_id: coverageCamera || undefined,
       coverage_window: useCoverageWindow && interval
         ? { start: interval.start, end: interval.end } : undefined,
@@ -565,6 +567,7 @@ export function SearchPlan({
     setFrom(localInput(scope?.time_range?.starts_at, zone));
     setUntil(localInput(scope?.time_range?.ends_at, zone));
     setArea(scope?.area ?? undefined);
+    setCameraFilter([]);
     setCoverageCamera("");
     setUseCoverageWindow(false);
     resolve([]);
@@ -647,6 +650,7 @@ export function SearchPlan({
             value={area?.mode ?? ""}
             onChange={(e) => {
               const mode = e.target.value as Area["mode"];
+              if (mode === "all") setCameraFilter([]);
               setArea(
                 mode
                   ? { mode, ids: mode === "all" ? [] : (area?.ids ?? []) }
@@ -680,6 +684,26 @@ export function SearchPlan({
                 {place.name}
               </label>
             ))}
+          <details>
+            <summary>Choose cameras {cameraFilter.length ? `(${cameraFilter.length} selected)` : ""}</summary>
+            <small>Only matching cameras within your search area will be used.</small>
+            <div className="camera-checks">
+              {cameras.map(camera => (
+                <label key={camera.id}>
+                  <input type="checkbox" checked={cameraFilter.includes(camera.id)}
+                    onChange={event => {
+                      const checked = event.currentTarget.checked;
+                      setCameraFilter(current => checked
+                        ? [...current, camera.id]
+                        : current.filter(id => id !== camera.id));
+                      if (area?.mode === "all") setArea(undefined);
+                      changed("location");
+                    }} />
+                  {camera.name}
+                </label>
+              ))}
+            </div>
+          </details>
           {!locations.length && (
             <small>Assign locations in Setup to narrow the camera list.</small>
           )}
@@ -1094,6 +1118,12 @@ export function SearchPlan({
               {formatLocalInputDisplay(from, zone)} to {formatLocalInputDisplay(until, zone)} ({zone}) &times;
             </button>
           )}
+          {!!cameraFilter.length && (
+            <button type="button" className="watch" onClick={() => {
+              setCameraFilter([]);
+              changed("location");
+            }}>Clear camera filter ({cameraFilter.length}) ?</button>
+          )}
           {area && (
             <button
               type="button"
@@ -1390,7 +1420,7 @@ export function SearchPlan({
                         <label key={camera.id}>
                           <input
                             type="checkbox"
-                            disabled={busy || dirty}
+                            disabled={busy || dirty || result.interpretation.camera_scope?.excluded_camera_ids.includes(camera.id)}
                             checked={selected.includes(camera.id)}
                             onChange={(event) =>
                               setSelected((current) =>
