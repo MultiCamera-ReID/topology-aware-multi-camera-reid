@@ -377,22 +377,65 @@ def _limit_to_coverage_camera(parsed, camera_id, cameras):
     scope["basis"] = "user_reviewed"
 
 
+class InitialRequest(PromptRequest):
+    draft_prompt: Prompt | None = None
+
+
 @router.post("")
-def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep, http: Request):
+def plan_prompt(site: UUID, body: InitialRequest, db: SessionDep, http: Request):
     timezone, locations, cameras, topology = _site_context(db, site)
     revision = photo_revision(site, http)
     if not body.prompt and not revision:
         raise HTTPException(422, "Add a photo or describe the person.")
-    parsed = interpret(
-        body.prompt,
-        timezone,
-        locations,
-        cameras,
-        (topology["edges"] or []) if topology else [],
-        map_enabled=bool(topology and topology["revision"]),
-        has_photo=bool(revision),
-        **_filters(body, timezone, locations),
-    )
+
+    def parse_turn(prompt, turn=0, inherited=None):
+        options = _filters(body, timezone, locations)
+        if inherited:
+            options["inherited"] = (inherited["starts_at"], inherited["ends_at"])
+        return interpret(
+            prompt,
+            timezone,
+            locations,
+            cameras,
+            (topology["edges"] or []) if topology else [],
+            map_enabled=bool(topology and topology["revision"]),
+            has_photo=bool(revision),
+            appearance_turn=turn,
+            **options,
+        )
+
+    turns = []
+    if body.draft_prompt:
+        # Reinterpret the operator's words. Never accept client-derived interpretations.
+        previous = parse_turn(body.draft_prompt)
+        turns.append({"role": "user", "prompt": body.draft_prompt})
+        parsed = parse_turn(body.prompt, 1, previous.get("time_range"))
+        parsed = merge_followup(previous, parsed, body.prompt)
+        if previous.get("omitted") and not body.prompt.lower().startswith(
+            ("actually", "instead", "replace")
+        ):
+            parsed["omitted"] = list(
+                dict.fromkeys(previous["omitted"] + parsed.get("omitted", []))
+            )
+        if previous.get("limitations") and not (
+            parsed.get("appearance_phrase")
+            and body.prompt.lower().startswith(("actually", "instead", "replace"))
+        ):
+            parsed["limitations"] = previous["limitations"] + parsed["limitations"]
+            parsed["status"] = "unsupported"
+        if (
+            previous.get("clarifications")
+            and not previous.get("camera_scope", {}).get("included_camera_ids")
+            and parsed["camera_scope"]["included_camera_ids"] == []
+        ):
+            parsed["clarifications"].extend(previous["clarifications"])
+        if not parsed.get("camera_scope", {}).get("included_camera_ids"):
+            parsed["clarifications"].append("Choose at least one camera.")
+            parsed["status"] = (
+                "clarification" if not parsed["limitations"] else "unsupported"
+            )
+    else:
+        parsed = parse_turn(body.prompt)
     _limit_to_selection(parsed, body, cameras)
     describe_input(parsed, revision)
     _record_search_map(parsed, topology)
@@ -403,8 +446,24 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep, http: Request):
             "processing": None,
         }
 
-    start = parsed["time_range"]["starts_at"]
-    end = parsed["time_range"]["ends_at"]
+    if parsed["intent"] in {"tracklet_statistics", "coverage_query"}:
+        return _report(site, db, parsed)
+
+    return _review(
+        site,
+        db,
+        parsed,
+        body.prompt,
+        [
+            *turns,
+            {"role": "user", "prompt": body.prompt, "input_mode": parsed["input_mode"]},
+        ],
+    )
+
+
+def _report(site, db, parsed):
+    start = datetime.fromisoformat(str(parsed["time_range"]["starts_at"]))
+    end = datetime.fromisoformat(str(parsed["time_range"]["ends_at"]))
     scope = {
         "camera_ids": parsed["camera_scope"]["included_camera_ids"],
         "starts_at": start,
@@ -496,10 +555,17 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep, http: Request):
         stat_name = parsed["statistic"]
         leaders = []
         if stat_name == "observed_person_tracklet_leader" and rows:
-            high = max(row["tracklets"] for row in rows)
-            if high:
-                leaders = [dict(row) for row in rows if row["tracklets"] == high]
-            rows = sorted(rows, key=lambda row: (-row["tracklets"], row["camera"]))
+            measured_rows = [row for row in rows if row["completed_tracking_segments"]]
+            values = [row["tracklets"] for row in measured_rows]
+            high = (min if parsed.get("fewest") else max)(values, default=None)
+            if high is not None:
+                leaders = [
+                    dict(row) for row in measured_rows if row["tracklets"] == high
+                ]
+            sign = 1 if parsed.get("fewest") else -1
+            rows = sorted(
+                rows, key=lambda row: (sign * row["tracklets"], row["camera"])
+            )
         return {
             "status": "tracklet_statistics" if measured else "insufficient_index",
             "interpretation": parsed,
@@ -512,7 +578,7 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep, http: Request):
                 "completed_tracking_segments": measured,
                 "coverage": inspection["coverage"],
                 "limitations": [
-                    "A tracklet is a local tracked sequence, not a unique person.",
+                    "Each camera counts distinct track IDs overlapping the whole selected interval. This measures recorded activity, not simultaneous occupancy or unique people.",
                     "Counts may include the same person on multiple cameras.",
                     "Missing coverage and unindexed segments can lower the "
                     "observed count.",
@@ -520,14 +586,6 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep, http: Request):
             },
             "processing": None,
         }
-
-    return _review(
-        site,
-        db,
-        parsed,
-        body.prompt,
-        [{"role": "user", "prompt": body.prompt, "input_mode": parsed["input_mode"]}],
-    )
 
 
 def require_reviewed(parsed):
@@ -727,9 +785,13 @@ def refine_prompt(
         dict(previous_row["interpretation"] or {}), parsed, body.prompt
     )
     previous = previous_row["interpretation"] or {}
-    interpretation["omitted"] = list(
-        dict.fromkeys(previous.get("omitted", []) + parsed.get("omitted", []))
-    )
+    if not (
+        parsed.get("appearance_phrase")
+        and body.prompt.lower().startswith(("instead ", "actually "))
+    ):
+        interpretation["omitted"] = list(
+            dict.fromkeys(previous.get("omitted", []) + parsed.get("omitted", []))
+        )
     describe_input(interpretation, revision)
     preserve_cameras = (
         body.preserve_cameras
@@ -808,6 +870,8 @@ def refine_prompt(
             "context_plan_id": str(plan),
             "processing": None,
         }
+    if interpretation["intent"] in {"tracklet_statistics", "coverage_query"}:
+        return {**_report(site, db, interpretation), "conversation": conversation}
     return _review(
         site, db, interpretation, previous_row["original_prompt"], conversation
     )

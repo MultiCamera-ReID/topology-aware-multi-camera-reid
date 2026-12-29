@@ -25,6 +25,7 @@ MODIFIERS = set(
     ).split()
 )
 ALIASES = {
+    "jackets": "jacket",
     "jeens": "jeans",
     "jacet": "jacket",
     "tshrt": "t-shirt",
@@ -171,7 +172,29 @@ def refine_appearance(previous, current, prompt):
                 re.I,
             )
         )
-    if not old or ambiguous(previous):
+    # A fresh outfit on a named camera replaces the previous description.
+    # Explicit additions and targeted corrections still use the merge below.
+    scoped_outfit = (
+        re.search(r"\b(?:on|at|in)\s+cam(?:era)?[_ -]?\d+\b", prompt, re.I)
+        and all(garment(item) for item in new)
+        and not re.search(
+            r"\b(also|add|include|with|change|replace|make)\b", prompt, re.I
+        )
+    )
+    if (
+        not old
+        or scoped_outfit
+        or ambiguous(previous)
+        or (
+            re.match(r"\s*instead look for\b", prompt, re.I)
+            and all(garment(item) for item in new)
+        )
+        or (
+            re.search(r"\b(instead|actually)\b", prompt, re.I)
+            and all(garment(item) for item in new)
+            and not any(garment(item) == garment(row) for row in old for item in new)
+        )
+    ):
         return current, ambiguous(current)
     items = list(old)
     correction = bool(
@@ -183,6 +206,11 @@ def refine_appearance(previous, current, prompt):
     if (
         correction
         and len(new) == 2
+        and (
+            not garment(new[0])
+            or not garment(new[1])
+            or re.search(r"\b(?:change|replace|switch)\b", prompt, re.I)
+        )
         and re.search(
             r"\b(to|with)\b", prompt[new[0][-1]["end"] : new[1][0]["start"]], re.I
         )

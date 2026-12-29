@@ -610,25 +610,37 @@ def _locations(
     return location_results, candidates, exclusions, clarifications, warnings, explicit
 
 
-def _quantity(prompt):
-    lower = prompt.lower()
+def quantity_fields(prompt):
+    """Parse count and ordering independently, excluding relative time amounts."""
+    lower = re.sub(
+        r"\blast\s+\d+\s+(?:minutes?|hours?|days?|weeks?)\b", "", prompt.lower()
+    )
     match = re.search(
-        r"\b(?P<order>earliest|latest|first|last|top|show|next)\s+(?P<amount>\d+|"
+        r"\b(?:only|earliest|latest|first|last|top|show|next|limit to)\s+(\d+|"
         + "|".join(NUMBERS)
-        + r")\b",
+        + r")\b(?!:|\s*(?:am|pm|minutes?|hours?|days?|weeks?)\b)",
         lower,
     )
-    if not match:
-        return 20, "relevance"
-    value = match.group("amount")
-    amount = int(value) if value.isdigit() else NUMBERS[value]
-    order = {
-        "earliest": "earliest",
-        "first": "earliest",
-        "latest": "latest",
-        "last": "latest",
-    }.get(match.group("order"), "relevance")
-    return min(amount, 100), order
+    amount = None
+    if match:
+        value = match[1]
+        amount = max(1, min(100, int(value) if value.isdigit() else NUMBERS[value]))
+    order = re.search(
+        r"\b(earliest|latest)\b|\b(first|last)\b(?!\s+(?:week|month|night|year))", lower
+    )
+    sort = None
+    if order:
+        sort = "earliest" if order[0] in {"first", "earliest"} else "latest"
+    elif re.search(
+        r"\b(top|relevance|best matches)\b(?!\s*(?:and|with|underneath))", lower
+    ):
+        sort = "relevance"
+    return amount, sort
+
+
+def _quantity(prompt):
+    amount, sort = quantity_fields(prompt)
+    return amount or 20, sort or "relevance"
 
 
 def interpret(
@@ -724,6 +736,24 @@ def interpret(
             lower,
         )
     )
+    crowded = bool(re.search(r"\bmost crowded\b", lower))
+    tracklet_stat |= crowded or bool(re.search(r"\btracklets?\b", lower))
+    if (
+        re.search(
+            r"\b(?:deduplicat\w*|remove duplicates|per camera|for each camera|total visits|unique people)\b",
+            lower,
+        )
+        and not tracklet_stat
+    ):
+        limitations.append(
+            "Results show one observation per local track. Per-camera sightings, distinct visitors and visits cannot be verified."
+        )
+    if re.search(r"\bwhere (?:did|does|will).*go next\b", lower):
+        limitations.append("Lock a sighting in results to review a possible journey.")
+    if tracklet_stat and (appearance["items"] or has_photo):
+        limitations.append(
+            "Tracklet counts cover all appearances. Remove the photo or clothing filter to count tracks."
+        )
     explicit_tracklet_count = tracklet_stat
     generic_count = bool(
         re.search(
@@ -923,6 +953,7 @@ def interpret(
         "topology_aware": bool(
             map_enabled and (locations_found or explicit == "near_camera")
         ),
+        "fewest": bool(tracklet_stat and "fewest" in lower),
         "statistic": (
             "observed_person_tracklet_leader"
             if tracklet_stat and re.search(r"\b(most|fewest)\b", lower)

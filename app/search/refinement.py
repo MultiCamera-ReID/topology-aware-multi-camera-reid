@@ -3,6 +3,7 @@
 import re
 
 from app.search.appearance import QUESTION, phrase, refine_appearance, summarize
+from app.search.prompts import quantity_fields
 
 MISSING_TIME = "What date or time window should I search?"
 PERSON_CLARIFICATION = "Add a photo or describe the person."
@@ -24,7 +25,12 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
 
     scope = updated.get("camera_scope") or {}
     explicit = scope.get("basis") in {"explicit_cameras", "near_camera"}
-    if updated.get("area") or included_locations or explicit:
+    if (
+        re.search(r"\b(?:remove (?:the )?camera restriction|all cameras)\b", lower)
+        and not excluded_ids
+    ):
+        camera_ids = set(scope["included_camera_ids"])
+    elif updated.get("area") or included_locations or explicit:
         camera_ids = set(scope["included_camera_ids"])
         if re.search(r"\b(also|add|include|including)\b", lower):
             camera_ids.update(prior_camera_ids)
@@ -32,7 +38,11 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
         result["area"] = previous.get("area")
         camera_ids = prior_camera_ids
         excluded_ids.update(prior_scope.get("excluded_camera_ids", []))
-        result["location"] = previous.get("location", [])
+        result["location"] = [
+            row
+            for row in previous.get("location", [])
+            if not set(row.get("camera_ids", [])).intersection(excluded_ids)
+        ]
         result["topology_aware"] = previous.get("topology_aware", False)
 
     camera_ids.difference_update(excluded_ids)
@@ -70,17 +80,10 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
         }
         result["subject"] = "person"
 
-    has_order = bool(re.search(r"\b(earliest|latest|first|last|top)\b", lower))
-    has_quantity = bool(
-        re.search(
-            r"\b(show|top|next|first|last|earliest|latest)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty)\b",
-            lower,
-        )
-    )
-    if not has_order:
-        result["sort"] = previous.get("sort", updated.get("sort", "relevance"))
-    if not has_quantity:
-        result["limit"] = previous.get("limit", updated.get("limit", 20))
+    amount, order = quantity_fields(prompt)
+    has_quantity = amount is not None
+    result["sort"] = order or previous.get("sort", "relevance")
+    result["limit"] = amount or previous.get("limit", 20)
 
     clarifications = [
         item
@@ -116,7 +119,9 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
             "range based on 'earlier' or 'later' alone."
         )
     result["clarifications"] = clarifications
-    result["warnings"] = list(updated.get("warnings", []))
+    result["warnings"] = [
+        w for w in updated.get("warnings", []) if "all site cameras" not in w
+    ]
     result["status"] = (
         "unsupported"
         if result.get("limitations")

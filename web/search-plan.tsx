@@ -32,6 +32,9 @@ type Capability = {
 };
 type Area = { mode: "all" | "exact" | "nearby"; ids: string[] };
 type Interpretation = {
+  sort?: string;
+  limit?: number;
+  fewest?: boolean;
   input_mode?: string;
   conflicts?: string[];
   prompt_window?: { starts_at: string; ends_at: string } | null;
@@ -448,7 +451,7 @@ export function SearchPlan({
   const [needsPhoto, requirePhoto] = useState(false);
   const [showOrigin, setShowOrigin] = useState(Boolean(capture));
   const attachment = usePhotoPicker(photo, busy, () => {
-    setResult(undefined); setContext(""); setPending(""); setError(""); setFollowUp("");
+    forgetReviews(); setResult(undefined); setContext(""); setPending(""); setError(""); setFollowUp("");
     markDirty(true); requirePhoto(false);
   }, () => setShowOrigin(false));
   useUnsavedWork(
@@ -545,6 +548,29 @@ export function SearchPlan({
     );
     return () => clearTimeout(timer);
   }, [deadline]);
+  const planning = useRef(false);
+  const generation = useRef(0);
+  useEffect(() => () => { generation.current++; }, [siteId]);
+  const previous = useRef<Array<() => void>>([]);
+  const [backCount, setBackCount] = useState(0);
+  function saveReview() {
+    if (!result || result.decision) return;
+    previous.current = [...previous.current.slice(-9), () => {
+      accept(result);
+      setPrompt(prompt); setFrom(from); setUntil(until); setDay(day);
+      setArea(area); setCameraFilter(cameraFilter); setCoverageCamera(coverageCamera);
+      setUseCoverageWindow(useCoverageWindow); setMeridiem(meridiem); resolve(overrides);
+      setSelected(selected); setContext(context); setPending(pending); setFollowUp("");
+      setRequestId(requestId); setRequestUrl(requestId); setSearchResults(searchResults);
+      setError(""); setJourneyOpen(false);
+    }];
+    setBackCount(previous.current.length);
+  }
+  function forgetReviews() {
+    generation.current++;
+    previous.current = [];
+    setBackCount(0);
+  }
   function changed(field: string) {
     markDirty(true);
     if (field === "time") setUseCoverageWindow(false);
@@ -770,7 +796,7 @@ export function SearchPlan({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!siteId || busy || attachment.blocked) return;
+    if (!siteId || busy || planning.current || attachment.blocked) return;
     if (!attachment.ready && (needsPhoto || !prompt.trim())) {
       setError(needsPhoto ? "Attach the photo again or choose text only." : "Add a photo or describe the person.");
       return;
@@ -784,6 +810,8 @@ export function SearchPlan({
     }
     if (context && pending) return refine(event, pending, context);
     if (!canReplaceReview()) return;
+    planning.current = true;
+    const version = ++generation.current;
     setBusy(true);
     setError("");
     setResult(undefined);
@@ -797,6 +825,7 @@ export function SearchPlan({
         { prompt, ...filters() },
         photo.headers(),
       );
+      if (version !== generation.current) return;
       accept(value);
       if (value.processing?.plan_id) {
         setContext(value.processing.plan_id);
@@ -805,6 +834,7 @@ export function SearchPlan({
     } catch (reason) {
       setError(String(reason));
     } finally {
+      planning.current=false;
       setBusy(false);
     }
   }
@@ -844,36 +874,54 @@ export function SearchPlan({
   }
   async function refine(event: FormEvent, message = followUp, prior = "") {
     event.preventDefault();
-    const plan =
-      prior || result?.processing?.plan_id || result?.context_plan_id;
-    if (!siteId || !plan || !message.trim()) return;
-    if (!canReplaceReview()) return;
+    const plan = prior || result?.processing?.plan_id || result?.context_plan_id;
+    if (!siteId || busy || planning.current || !message.trim() || !canReplaceReview()) return;
+    planning.current = true;
+    const version = ++generation.current;
     setBusy(true);
     setError("");
-    setRequestId("");
-    setRequestUrl("");
-    setSearchResults(undefined);
     try {
+      const range = result?.interpretation.time_range;
+      const report = result?.statistic;
+      const leader = report?.leaders.length === 1 ? report.leaders[0].camera_id : undefined;
+      const there = /\bthere\b/i.test(message);
+      if (report && there && !leader) throw Error("Choose a camera. There is no single leading camera.");
       const value = await api<Result>(
-        `/v2/sites/${siteId}/search-plans/${plan}/follow-up`,
+        '/v2/sites/' + siteId + '/search-plans' + (plan ? '/' + plan + '/follow-up' : ''),
         "POST",
         {
           prompt: message,
-          ...filters(),
-          ...(message !== pending ? { overrides: [], meridiem: undefined } : {}),
-          preserve_cameras:
-            !dirty &&
-            result?.interpretation.camera_scope?.basis === "user_reviewed",
-        },
-        photo.headers(),
+          ...(plan ? (dirty ? filters() : {}) : report && range ? {
+            coverage_window: {start: range.starts_at, end: range.ends_at},
+            camera_ids: there && leader ? [leader] : result?.interpretation.camera_scope?.included_camera_ids,
+          } : { ...filters(), draft_prompt: prompt.trim() || undefined }),
+          ...(plan ? {preserve_cameras: false} : {}),
+        }, photo.headers(),
       );
+      if (version !== generation.current) return;
+      saveReview();
+      setRequestId(""); setRequestUrl(""); setSearchResults(undefined);
+      setJourneyOpen(false); setLock(undefined);
       accept(value);
-      setContext(value.processing?.plan_id || plan);
-      setPending(value.processing?.plan_id ? "Review scope" : message);
+      const next = value.processing?.plan_id || value.context_plan_id || "";
+      setContext(next);
+      setPending(next ? (value.processing ? "Review scope" : message) : "");
+      if (!plan && value.processing && value.interpretation.appearance_phrase && !result?.interpretation.appearance_phrase) setPrompt(message);
+      if (!plan && !value.processing && value.status === "clarification" && value.interpretation.appearance_phrase && !value.interpretation.time_range) {
+        const revised = /^(actually|instead|replace)\b/i.test(message.trim()) ? message : [prompt, message].join(" ");
+        if (revised.length <= 2000) setPrompt(revised);
+      }
+      if (value.statistic) setPrompt(message);
+      if (value.interpretation.time_range && !value.interpretation.conflicts?.includes("time")) {
+        setFrom(localInput(value.interpretation.time_range.starts_at, zone));
+        setUntil(localInput(value.interpretation.time_range.ends_at, zone));
+        setUseCoverageWindow(false); setDay("");
+      }
       setFollowUp("");
     } catch (reason) {
-      setError(String(reason));
+      if (version === generation.current) setError(String(reason));
     } finally {
+      planning.current = false;
       setBusy(false);
     }
   }
@@ -901,6 +949,7 @@ export function SearchPlan({
     }
   }
   function editSearch() {
+    forgetReviews();
     setResult(undefined);
     setContext("");
     setPending("");
@@ -1112,7 +1161,7 @@ export function SearchPlan({
           value={prompt}
           disabled={busy}
           onChange={(event) => {
-            setPrompt(event.target.value);
+            forgetReviews(); setPrompt(event.target.value);
             setContext("");
             setPending("");
             setMeridiem(undefined);
@@ -1219,6 +1268,12 @@ export function SearchPlan({
       )}
       {result && (
         <section className="plan-result" aria-live="polite">
+          {backCount > 0 && <button className="watch" type="button" disabled={busy} onClick={() => {
+            if (!canReplaceReview()) return;
+            generation.current++;
+            previous.current.pop()?.();
+            setBackCount(previous.current.length);
+          }}>Back to previous review</button>}
           <div className="result-title">
             <div>
               <p className="eyebrow">SEARCH REVIEW</p>
@@ -1372,9 +1427,13 @@ export function SearchPlan({
               ))}
             </details>
           )}
+          {result.processing && (result.interpretation.sort === "earliest" || result.interpretation.sort === "latest") &&
+            <p>{result.interpretation.sort === "earliest" ? "Earliest" : "Latest"} among matched candidates. Up to 768 relevant tracks are considered. Other sightings may be missing.</p>}
+          {result.processing && <p>Up to {result.interpretation.limit} matches · One observation per camera-local track. The same person can appear more than once.</p>}
           {result.statistic && (
             <div className="coverage-summary">
               <h3>Observed person tracklets</h3>
+              {result.interpretation.time_range && <p>{stamp(result.interpretation.time_range.starts_at,zone)} to {stamp(result.interpretation.time_range.ends_at,zone)}</p>}
               <p>
                 <strong>{result.statistic.total_tracklets}</strong>
                 <span>
@@ -1387,8 +1446,8 @@ export function SearchPlan({
                 <p>
                   <strong>
                     {result.statistic.leaders.length === 1
-                      ? "Most observed tracklets"
-                      : "Tied for most observed tracklets"}
+                      ? (result.interpretation.fewest ? "Fewest observed tracklets" : "Most observed tracklets")
+                      : (result.interpretation.fewest ? "Tied for fewest observed tracklets" : "Tied for most observed tracklets")}
                   </strong>
                   <span>
                     {result.statistic.leaders
@@ -1400,8 +1459,7 @@ export function SearchPlan({
               {result.status === "insufficient_index" && (
                 <p className="plan-note warning">
                   No completed tracking data covers this scope yet, so this is
-                  not a zero-person result. Run a person search for this period
-                  first.
+                  not a zero-person result. Check background indexing in Setup.
                 </p>
               )}
               {result.statistic.by_camera.map((item) => (
@@ -1431,7 +1489,7 @@ export function SearchPlan({
               ))}
             </div>
           )}
-          {result.interpretation.status === "ready" && (
+          {result.interpretation.status === "ready" && !result.statistic && (
             <>
               {result.processing && !dirty && !scopeChanged && <SearchSummary cameraNames={cameraNames} plan={result} zone={zone} fieldId={fieldId} />}
               <details>
@@ -1634,7 +1692,6 @@ export function SearchPlan({
               )}
             </>
           )}
-          {(result.processing?.plan_id || result.context_plan_id) && (
             <form
               className="follow-up-form"
               onSubmit={(event) => refine(event)}
@@ -1643,13 +1700,14 @@ export function SearchPlan({
               <textarea
                 id={fieldId + "-follow-up"}
                 value={followUp}
+                disabled={busy}
                 onChange={(event) => setFollowUp(event.target.value)}
                 maxLength={2000}
                 placeholder="Also include East Wing, or show the earliest 5"
               />
               <button
                 className="revise-button"
-                disabled={busy || dirty || !followUp.trim()}
+                disabled={busy || !followUp.trim()}
               >
                 Apply follow-up and review new scope
               </button>
@@ -1658,7 +1716,6 @@ export function SearchPlan({
                 leave them unchanged. Each creates a new plan for review.
               </small>
             </form>
-          )}
           {result.status === "coverage_report" && (
             <div className="coverage-summary">
               <h3>Registered archive coverage</h3>
@@ -1705,6 +1762,9 @@ export function SearchPlan({
             {!/expired/i.test(resultIssue) && <button className="watch" onClick={()=>{setResultIssue("");setPhase("");refreshNow(n=>n+1);}}>Retry review</button>}
           </div>}
           <p>{reviewTitle}</p>
+          {(saved?.sort === "earliest" || saved?.sort === "latest") && <p role="status">
+            {saved.sort === "earliest" ? "Earliest" : "Latest"} among matched candidates. Up to 768 relevant tracks were considered. Other sightings may be missing.
+          </p>}
           {saved?.input_mode && saved.input_mode !== "text" && <button type="button" className="watch" disabled={busy}
             onClick={()=>{
               if(!canReplaceReview())return;

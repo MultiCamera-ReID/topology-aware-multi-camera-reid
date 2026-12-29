@@ -403,9 +403,6 @@ def _rank_slice(
                observed_at,similarity,evidence,revision_id,recording_start,recording_end
         FROM ranked
         ORDER BY (similarity IS NULL) DESC,
-                 CASE WHEN :sort='earliest' THEN observed_at END ASC,
-                 CASE WHEN :sort='latest' THEN observed_at END DESC,
-                 CASE WHEN :sort='relevance' THEN similarity END DESC,
                  similarity DESC,observed_at,track_id
         LIMIT :limit"""),
             {
@@ -418,7 +415,6 @@ def _rank_slice(
                 if appearance
                 else "clip-vit-b16-rgb-pad224-v1",
                 "vector": str(vector),
-                "sort": sort,
                 "limit": limit,
                 "segment_ids": segment_ids,
             },
@@ -435,6 +431,14 @@ def _rank_key(row, sort):
     when = row["observed_at"].timestamp()
     primary = when if sort == "earliest" else -when if sort == "latest" else 0
     return primary, -float(row["similarity"]), when, row["track_id"]
+
+
+def _near_best(rows):
+    return [
+        row
+        for row in rows
+        if float(row["similarity"]) >= float(rows[0]["similarity"]) - 0.05
+    ]
 
 
 def retrieve(
@@ -461,7 +465,8 @@ def retrieve(
         {"site": site, "request": request},
     ).all()
     mixed = image_vector is not None and vector is not None
-    depth = DEPTH if mixed else limit
+    chronological = sort in {"earliest", "latest"}
+    depth = DEPTH if mixed or chronological else limit
 
     def candidates(query, appearance=None):
         # Each track belongs to one segment. Merge the per-slice top K globally.
@@ -472,7 +477,7 @@ def retrieve(
                 request,
                 model,
                 query,
-                sort,
+                "relevance",
                 depth,
                 None,
                 appearance=appearance,
@@ -485,12 +490,14 @@ def retrieve(
                 request,
                 model,
                 query,
-                sort,
+                "relevance",
                 depth,
                 segments[offset : offset + slice_size],
                 appearance=appearance,
             )
-            best = sorted([*best, *local], key=lambda row: _rank_key(row, sort))[:depth]
+            best = sorted([*best, *local], key=lambda row: _rank_key(row, "relevance"))[
+                :depth
+            ]
         return best
 
     rows = candidates(vector) if vector is not None else []
@@ -501,11 +508,16 @@ def retrieve(
                 409,
                 "One index has no matches. Check indexing or choose one input.",
             )
-        if mixed and sort in ("earliest", "latest"):
-            # Rank the chronological shortlists by relevance before presentation.
-            visual = sorted(visual, key=lambda row: _rank_key(row, "relevance"))
-            rows = sorted(rows, key=lambda row: _rank_key(row, "relevance"))
-        rows = fusion(visual, rows, sort, limit) if mixed else visual
+        if mixed and chronological:
+            visual = _near_best(visual)
+            rows = _near_best(rows)
+        rows = fusion(visual, rows, "relevance", depth) if mixed else visual
+    if chronological and rows:
+        # Relative shortlist, not an absolute identity or detection threshold.
+        best = float(rows[0]["similarity"])
+        floor = best * 0.8 if mixed else best - 0.05
+        matches = [row for row in rows if float(row["similarity"]) >= floor]
+        rows = sorted(matches, key=lambda row: _rank_key(row, sort))[:limit]
     return hydrate(db, site, rows, appearance_model, image_vector is not None, mixed)
 
 
