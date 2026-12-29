@@ -29,6 +29,11 @@ import { SearchPlan } from "./search-plan";
 import { StoragePanel } from "./storage-panel";
 import { TopologyMap } from "./topology-map";
 import {
+  readStorage,
+  usePersistenceUnavailable,
+  writeStorage,
+} from "./browser-storage";
+import {
   UnsavedWorkContext,
   WorkspaceActive,
   clearTemporarySiteState,
@@ -64,6 +69,14 @@ const millis = (s: string) => Date.parse(s);
 const clock = (s: string, zone: string) =>
   new Date(s).toLocaleTimeString("en-GB", { timeZone: zone });
 const base = (site: string) => "/v2/sites/" + site;
+class RequestError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function read<T>(url: string, method = "GET", body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, {
     method,
@@ -74,10 +87,11 @@ async function read<T>(url: string, method = "GET", body?: object, signal?: Abor
   });
   const value = await response.json().catch(() => null);
   if (!response.ok || value === null)
-    throw Error(
+    throw new RequestError(
       typeof value?.detail === "string"
         ? value.detail
         : "Unable to load archive data. Check the service and try again.",
+      response.status,
     );
   return value;
 }
@@ -88,7 +102,7 @@ function Load<T>({
   url: string;
   children: (value: T) => ReactNode;
 }) {
-  const [data, set] = useState<{ url: string; value?: T; error?: string }>();
+  const [data, set] = useState<{ url: string; value?: T; error?: string; status?: number }>();
   const [retry, refresh] = useState(0);
   const active = useWorkspaceActive();
   useEffect(() => {
@@ -99,8 +113,9 @@ function Load<T>({
       .then((value) => live && set({ url, value }))
       .catch((e) => {
         if (!live || controller.signal.aborted) return;
+        const status = e instanceof RequestError ? e.status : undefined;
         set(previous => previous?.url === url
-          ? { ...previous, error: e.message } : { url, error: e.message });
+          ? { ...previous, error: e.message, status } : { url, error: e.message, status });
       });
     return () => {
       live = false;
@@ -113,6 +128,9 @@ function Load<T>({
       <p role="alert">
         {data.error}{" "}
         <button onClick={() => refresh(retry + 1)}>Try again</button>
+        {(data.status === 403 || data.status === 404) && (
+          <>{" "}<a className="watch" href="/">Choose an authorized site</a></>
+        )}
       </p>
     )}
     {data.value !== undefined && children(data.value)}
@@ -212,7 +230,7 @@ export function Archive() {
     );
   }
   const current = state.sites.find(site => site.id === requested) ??
-    state.sites.find(site => site.id === localStorage.getItem("archive.site")) ?? state.sites[0];
+    state.sites.find(site => site.id === readStorage("local", "archive.site")) ?? state.sites[0];
   return <ArchiveWorkspaces
     key={current?.id}
     sites={state.sites}
@@ -226,19 +244,11 @@ export function Archive() {
 const SIDEBAR_STORAGE_KEY = "archive.sidebar.collapsed";
 
 function readSidebarCollapsed(): boolean {
-  try {
-    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readStorage("local", SIDEBAR_STORAGE_KEY) === "1";
 }
 
 function writeSidebarCollapsed(collapsed: boolean): void {
-  try {
-    localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? "1" : "0");
-  } catch {
-    // Keep the toggle functional when browser storage is blocked.
-  }
+  writeStorage("local", SIDEBAR_STORAGE_KEY, collapsed ? "1" : "0");
 }
 
 function SitePicker({sites, current, onSelect}: {
@@ -349,6 +359,8 @@ function ArchiveWorkspaces({
   const navRef = useRef<HTMLElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
+  const [dismissedStorageNotice, setDismissedStorageNotice] = useState(false);
+  const storageUnavailable = usePersistenceUnavailable();
   const [navTooltip, setNavTooltip] = useState<{ label: string; top: number; left: number } | null>(null);
   const [createSite,setCreateSite] = useState(false);
   const [initial] = useState(() => workspace(new URL(location.href)));
@@ -501,7 +513,7 @@ function ArchiveWorkspaces({
     if (!id || id === site) return;
     if (!unsavedPrompt("Switch sites? Unsaved work in this session will be cleared.")) return;
     clearTemporarySiteState(site);
-    localStorage.setItem("archive.site", id);
+    writeStorage("local", "archive.site", id);
     location.assign(route + "?site=" + id);
   }
 
@@ -666,6 +678,14 @@ function ArchiveWorkspaces({
           <p className="notice arcSiteAlert" role="alert">
             {loadError}{" "}
             {onRetrySites && <button type="button" onClick={onRetrySites}>Try again</button>}
+          </p>
+        )}
+        {storageUnavailable && !dismissedStorageNotice && (
+          <p className="notice arcSiteAlert" role="status">
+            Browser storage is unavailable. Settings and drafts remain active for this session only and will clear if you reload or leave the page.{" "}
+            <button type="button" className="watch" onClick={() => setDismissedStorageNotice(true)}>
+              Dismiss
+            </button>
           </p>
         )}
         {current && <dialog ref={admin} className="siteAdmin" aria-label="Site administration">

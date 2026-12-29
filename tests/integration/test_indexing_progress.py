@@ -23,7 +23,9 @@ def test_progress_counts_unique_intervals_and_requires_all_stages():
         # must fail instead of falling back to the installed site's tables.
         db.exec_driver_sql("SET LOCAL search_path TO pg_temp,pg_catalog")
         db.exec_driver_sql("""
-            CREATE TEMP TABLE archive_sites(id uuid);
+            CREATE TEMP TABLE archive_sites(
+                id uuid, site_kind varchar(16) NOT NULL DEFAULT 'standard'
+            );
             CREATE TEMP TABLE archive_cameras(site_id uuid,id uuid,name text);
             CREATE TEMP TABLE archive_sources(id uuid,site_id uuid,adapter text,settings jsonb);
             CREATE TEMP TABLE archive_channel_bindings(
@@ -44,7 +46,7 @@ def test_progress_counts_unique_intervals_and_requires_all_stages():
             CREATE TEMP TABLE archive_index_camera_pauses(site_id uuid,camera_id uuid);
             CREATE TEMP TABLE archive_index_resets(site_id uuid,camera_id uuid,held boolean);
         """)
-        db.execute(text("INSERT INTO archive_sites VALUES(:site)"), {"site": site})
+        db.execute(text("INSERT INTO archive_sites(id) VALUES(:site)"), {"site": site})
         db.execute(text("INSERT INTO archive_sources VALUES(:source,:site,'local-folder','{}')"),
                    {"source": source, "site": site})
         for name, camera in [("A", first), ("B", second)]:

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect } from "react";
+import { clearStoragePrefix, removeStorage } from "./browser-storage";
 
 export const WorkspaceActive = createContext(true);
 
@@ -28,15 +29,7 @@ export function useUnsavedWork(source: string, label: string | null) {
 
 export function clearTemporarySiteState(siteId: string) {
   if (!siteId) return;
-  try {
-    const prefix = `personreid-locked:${siteId}:`;
-    const remove: string[] = [];
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const key = sessionStorage.key(i);
-      if (key && key.startsWith(prefix)) remove.push(key);
-    }
-    for (const key of remove) sessionStorage.removeItem(key);
-  } catch {
-    // Ignore storage access errors in restricted browser contexts.
-  }
+  clearStoragePrefix("session", `personreid-locked:${siteId}:`);
+  removeStorage("session", `personreid-map-draft:${siteId}`);
+  removeStorage("local", `personreid-map-draft:${siteId}`);
 }

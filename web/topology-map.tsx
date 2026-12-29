@@ -1,3 +1,4 @@
+import { readJsonStorage, removeStorage, writeStorage } from "./browser-storage";
 import { useUnsavedWork, useWorkspaceActive } from "./workspace-active";
 import {
   useEffect,
@@ -535,14 +536,17 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
         setSearchMap(preference);
         setPolicy(reviewPolicy);
         let recovery: RecoveryDraft | null = null;
-        try {
-          recovery = JSON.parse(
-            window.sessionStorage.getItem(storageKey) ??
-              (!saved ? window.localStorage.getItem(storageKey) : null) ??
-              "null",
-          );
-        } catch {
+        const sessionRecovery = readJsonStorage<RecoveryDraft>("session", storageKey);
+        const localRecovery =
+          !saved && !sessionRecovery.value && !sessionRecovery.corrupt
+            ? readJsonStorage<RecoveryDraft>("local", storageKey)
+            : { value: null, corrupt: false };
+        if (sessionRecovery.corrupt || localRecovery.corrupt) {
           setMessage("The local draft could not be loaded.");
+          removeStorage("session", storageKey);
+          removeStorage("local", storageKey);
+        } else {
+          recovery = sessionRecovery.value ?? localRecovery.value;
         }
         setDraftVersion(recovery?.version ?? saved?.version ?? 0);
         setBase(recovery?.base ?? saved?.base_revision ?? revision.revision);
@@ -559,19 +563,16 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
 
   useEffect(() => {
     if (!content || !published) return;
-    try {
-      if (savedDraft?.version === draftVersion && savedDraft.base_revision === base &&
-          contentKey(savedDraft) === contentKey(content)) {
-        window.sessionStorage.removeItem(storageKey);
-        return;
-      }
-      window.sessionStorage.setItem(
-        storageKey,
-        JSON.stringify({ base, content, version: draftVersion }),
-      );
-    } catch {
-      setMessage("This browser cannot save the draft locally.");
+    if (savedDraft?.version === draftVersion && savedDraft.base_revision === base &&
+        contentKey(savedDraft) === contentKey(content)) {
+      removeStorage("session", storageKey);
+      return;
     }
+    writeStorage(
+      "session",
+      storageKey,
+      JSON.stringify({ base, content, version: draftVersion }),
+    );
   }, [base, content, draftVersion, published, savedDraft, storageKey]);
 
   useEffect(() => {

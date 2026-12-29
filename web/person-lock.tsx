@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Lock, Unlock } from "lucide-react";
+import { readStorage, removeStorage, writeStorage } from "./browser-storage";
 import { useData, type Journey, type Visit } from "./evidence";
 import "./story.css";
 
@@ -14,13 +15,13 @@ function subscribe(fn: () => void) {
   };
 }
 export function setLock(person?: Locked) {
-  if (person) sessionStorage.setItem(key, JSON.stringify(person));
-  else sessionStorage.removeItem(key);
+  if (person) writeStorage("session", key, JSON.stringify(person));
+  else removeStorage("session", key);
   window.dispatchEvent(new Event("person-lock"));
 }
 export function useLock(run?: string) {
   const saved = useSyncExternalStore(subscribe, () =>
-    sessionStorage.getItem(key),
+    readStorage("session", key),
   );
   if (!saved || !run) return;
   try {
@@ -38,7 +39,7 @@ export function useLock(run?: string) {
 export function useRecording(run?: string) {
   const person = useLock(run);
   useEffect(() => {
-    if (run && !person && sessionStorage.getItem(key)) setLock();
+    if (run && !person && readStorage("session", key)) setLock();
   }, [run, person?.identity]);
 }
 export function LockAction({

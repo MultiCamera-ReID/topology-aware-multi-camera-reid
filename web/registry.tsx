@@ -1,6 +1,7 @@
 import {useEffect,useState,type FormEvent} from "react";
 import { Camera, Plus } from "lucide-react";
 import { ArchiveSetup } from "./archive-setup";
+import { writeStorage } from "./browser-storage";
 import { IndexingPanel } from "./indexing-panel";
 import "./registry.css";
 
@@ -53,7 +54,7 @@ export function SiteForm({current, beforeSave, allowTestSites = false}:{current?
     setBusy(true);
     try {
       const site=await request<Site>(current?"/"+current.id:"",current?"PUT":"POST",fields);
-      localStorage.setItem("archive.site",site.id);
+      writeStorage("local","archive.site",site.id);
       location.assign("/registry?site="+site.id);
     }catch(reason){setError(String(reason));setBusy(false);}
   }

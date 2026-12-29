@@ -75,3 +75,77 @@ def test_site_name_does_not_affect_access(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         registry.require_test_site_access("demo")
     assert exc.value.status_code == 403
+
+
+def test_operator_blocks_all_v2_site_routes(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.api import main as api_main
+    from app.storage.database import get_db_session
+
+    monkeypatch.setenv("ARCHIVE_ALLOW_TEST_SITES", "0")
+    test_site = "11111111-1111-1111-1111-111111111111"
+    other_id = "22222222-2222-2222-2222-222222222222"
+
+    class _RestrictedSiteSession:
+        def execute(self, statement, params=None):
+            sql = str(statement)
+
+            class _Res:
+                def mappings(self):
+                    return self
+
+                def one_or_none(self):
+                    if "FROM archive_sites" in sql:
+                        return {"id": test_site, "site_kind": "demo"}
+                    raise AssertionError(f"Handler SQL executed before site check: {sql}")
+
+            return _Res()
+
+        def scalar(self, statement, params=None):
+            raise AssertionError(f"Handler scalar executed before site check: {statement}")
+
+        def commit(self):
+            return None
+
+        def rollback(self):
+            return None
+
+        def close(self):
+            return None
+
+    def _override_db():
+        yield _RestrictedSiteSession()
+
+    api_main.app.dependency_overrides[get_db_session] = _override_db
+    try:
+        client = TestClient(api_main.app)
+        paths = []
+        for path, ops in api_main.app.openapi()["paths"].items():
+            if path.startswith("/v2/sites/{site}"):
+                for method in sorted(ops):
+                    if method.upper() == "OPTIONS":
+                        continue
+                    resolved = (
+                        path.replace("{site}", test_site)
+                        .replace("{revision}", "1" if "revisions" in path else other_id)
+                        .replace("{source}", other_id)
+                        .replace("{camera}", other_id)
+                        .replace("{schedule}", other_id)
+                        .replace("{plan}", other_id)
+                        .replace("{request}", other_id)
+                        .replace("{journey}", other_id)
+                        .replace("{media}", other_id)
+                        .replace("{run}", other_id)
+                        .replace("{action}", "pause")
+                        .replace("{channel}", "0")
+                        .replace("{location}", other_id)
+                        .replace("{binding}", other_id)
+                    )
+                    paths.append((method.upper(), resolved))
+        assert len(paths) >= 85, f"Expected all /v2/sites/{{site}} routes, got {len(paths)}"
+        for method, url in paths:
+            response = client.request(method, url)
+            assert response.status_code == 403, f"{method} {url} returned {response.status_code}: {response.text}"
+    finally:
+        api_main.app.dependency_overrides.clear()

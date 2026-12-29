@@ -89,3 +89,54 @@ def test_site_classification_filters_list_and_blocks_direct_api(monkeypatch):
                 ).status_code == 403
         finally:
             app.dependency_overrides.clear()
+
+
+def test_operator_mode_blocks_mutating_routes_and_preserves_default_standard(monkeypatch):
+    with get_engine().connect() as conn:
+        db_name = conn.scalar(text("SELECT current_database()"))
+        assert db_name.startswith(("m1_", "r10", "test_", "reid_test")), db_name
+
+        # Legacy-style insert without site_kind defaults to 'standard'
+        default_row = (
+            conn.execute(
+                text(
+                    "INSERT INTO archive_sites (name, timezone) "
+                    "VALUES ('Demo QA Legacy Row', 'UTC') RETURNING id, site_kind"
+                )
+            )
+            .mappings()
+            .one()
+        )
+        assert default_row["site_kind"] == "standard"
+        conn.commit()
+
+        def session():
+            with Session(conn, join_transaction_mode="create_savepoint") as db:
+                yield db
+
+        app.dependency_overrides[get_db_session] = session
+        try:
+            with TestClient(app) as client:
+                monkeypatch.setenv("ARCHIVE_ALLOW_TEST_SITES", "1")
+                hidden = client.post(
+                    "/v2/sites",
+                    json={"name": "Production North Wing", "timezone": "UTC", "site_kind": "demo"},
+                )
+                assert hidden.status_code == 201, hidden.text
+                hidden_id = hidden.json()["id"]
+
+                monkeypatch.setenv("ARCHIVE_ALLOW_TEST_SITES", "0")
+                assert client.get(f"/v2/sites/{default_row['id']}").status_code == 200
+                for method, path, body in (
+                    ("POST", f"/v2/sites/{hidden_id}/search-plans", {"prompt": "person in blue"}),
+                    ("POST", f"/v2/sites/{hidden_id}/cache/cleanup", {"review_key": "invalid"}),
+                    ("PUT", f"/v2/sites/{hidden_id}/topology/draft", {"expected_version": 0, "base_revision": 0, "edges": [], "layout": {}}),
+                    ("POST", f"/v2/sites/{hidden_id}/indexing-schedules/preview", {"timezone": "UTC", "camera_ids": [], "start": "2026-12-25T12:00:00", "end": None}),
+                ):
+                    resp = client.request(method, path, json=body)
+                    assert resp.status_code == 403, f"{method} {path} -> {resp.status_code}: {resp.text}"
+        finally:
+            app.dependency_overrides.clear()
+            conn.rollback()
+            conn.execute(text("DELETE FROM archive_sites WHERE name IN ('Demo QA Legacy Row', 'Production North Wing')"))
+            conn.commit()

@@ -1,16 +1,13 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Layers, Pencil } from "lucide-react";
+import { readStorage, removeStorage, writeStorage } from "./browser-storage";
 import { defaultName } from "./recordings";
 import type { Run } from "./src";
 
 const key = (r: Run) => "scout.recordingName." + r.id;
 function title(r: Run) {
-  try {
-    return localStorage.getItem(key(r)) || defaultName(r);
-  } catch {
-    return defaultName(r);
-  }
+  return readStorage("local", key(r)) || defaultName(r);
 }
 function label(r: Run) {
   const count = r.payload.sources.length;
@@ -41,14 +38,10 @@ export function RecordingPicker({
       )
     )
       return fail("Choose a distinct name for this recording.");
-    try {
-      if (reset) localStorage.removeItem(key(run));
-      else localStorage.setItem(key(run), value);
-      dialog.current?.close();
-      edit("");
-    } catch {
-      fail("Browser storage is unavailable. Allow site storage to save names.");
-    }
+    if (reset) removeStorage("local", key(run));
+    else writeStorage("local", key(run), value);
+    dialog.current?.close();
+    edit("");
   }
   return (
     <div className="record-pick">

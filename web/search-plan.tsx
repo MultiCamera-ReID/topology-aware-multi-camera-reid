@@ -2,6 +2,7 @@ import { formatLocalInputDisplay, formatSiteDateTime } from "./ui-format";
 import type { FrameDraft } from "./paused-frame";
 import { reviewStatus } from "./review-status";
 import { useId, useRef } from "react";
+import { readJsonStorage, removeStorage, writeStorage } from "./browser-storage";
 import { useUnsavedWork, useWorkspaceActive } from "./workspace-active";
 import { usePhotoPicker, inputLabel } from "./photo-picker";
 import { SearchPhoto } from "./search-photo";
@@ -369,19 +370,18 @@ export function SearchPlan({
     if (!siteId || !requestId) return;
     setJourneyOpen(false);
     setReviewDirty(false);
-    try {
-      const stored = sessionStorage.getItem(lockKey);
-      if (stored) {
-        const data = JSON.parse(stored);
-        setLock({
-          key: lockKey,
-          reference: data.reference ?? data,
-          journeyId: data.journeyId,
-        });
-        setJourneyOpen(true);
-      }
-    } catch {
-      // The visible lock still works when browser storage is unavailable.
+    const { value: data, corrupt } = readJsonStorage<{ reference?: JourneyEvidence; journeyId?: string }>(
+      "session",
+      lockKey,
+    );
+    if (corrupt) removeStorage("session", lockKey);
+    if (data) {
+      setLock({
+        key: lockKey,
+        reference: (data.reference ?? data) as JourneyEvidence,
+        journeyId: data.journeyId,
+      });
+      setJourneyOpen(true);
     }
   }, [lockKey, siteId, requestId]);
 
@@ -394,16 +394,9 @@ export function SearchPlan({
       setReviewDirty(false);
       setJourneyInstance((value) => value + 1);
     }
-    try {
-      if (match)
-        sessionStorage.setItem(
-          lockKey,
-          JSON.stringify({ reference: match, journeyId }),
-        );
-      else sessionStorage.removeItem(lockKey);
-    } catch {
-      // Keep the in-page reference usable if storage is blocked.
-    }
+    if (match)
+      writeStorage("session", lockKey, JSON.stringify({ reference: match, journeyId }));
+    else removeStorage("session", lockKey);
     if (match && focus)
       requestAnimationFrame(() => {
         const panel = document.getElementById(fieldId + "-locked-person");

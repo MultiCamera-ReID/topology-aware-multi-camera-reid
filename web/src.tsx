@@ -1,3 +1,4 @@
+import { readStorage, writeStorage } from "./browser-storage";
 import { RecordingPicker } from "./recording-picker";
 import { get, runs } from "./recordings";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -443,7 +444,7 @@ function App() {
   const [error, setError] = useState(false);
   const [attempt, retry] = useState(0);
   const [id, select] = useState(
-    params.get("run") || localStorage.getItem("scout.run") || "",
+    params.get("run") || readStorage("local", "scout.run") || "",
   );
   const run =
     list?.find((r) => r.id === id) ??
@@ -472,7 +473,7 @@ function App() {
   }, [list, busy, error]);
   useEffect(() => {
     if (run) {
-      localStorage.setItem("scout.run", run.id);
+      writeStorage("local", "scout.run", run.id);
       if (new URLSearchParams(location.search).get("run") !== run.id)
         history.replaceState(null, "", "?run=" + run.id);
     }
