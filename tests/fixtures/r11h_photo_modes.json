@@ -1,0 +1,235 @@
+{
+  "conversations": [
+    {
+      "id": "PHOTO-1",
+      "title": "Remove the photo",
+      "turns": [
+        {
+          "action": "initial_photo",
+          "fixture": "obs11_cam7_125504.jpg",
+          "prompt": "red sweater",
+          "picker_from": "2026-12-25T12:54:00",
+          "picker_until": "2026-12-25T12:56:00",
+          "expected_status": "ready",
+          "expected_mode": "combined"
+        },
+        {
+          "action": "followup",
+          "prompt": "Actually only Camera 7",
+          "expected_status": "ready",
+          "expected_cameras": [
+            "Camera 7"
+          ],
+          "expected_mode": "combined"
+        },
+        {
+          "action": "followup",
+          "prompt": "Do not remove the photo",
+          "expected_mode": "combined",
+          "expected_cameras": [
+            "Camera 7"
+          ],
+          "expected_photo_cleared": false
+        },
+        {
+          "action": "followup",
+          "prompt": "Don't remove the image",
+          "expected_mode": "combined",
+          "expected_cameras": [
+            "Camera 7"
+          ],
+          "expected_photo_cleared": false
+        },
+        {
+          "action": "followup",
+          "prompt": "Do not switch to text only",
+          "expected_mode": "combined",
+          "expected_cameras": [
+            "Camera 7"
+          ],
+          "expected_photo_cleared": false
+        },
+        {
+          "action": "followup",
+          "prompt": "Remove the photo",
+          "expected_mode": "text",
+          "expected_cameras": [
+            "Camera 7"
+          ],
+          "expected_photo_cleared": true
+        }
+      ],
+      "expected_mode_final": "text",
+      "expected_camera_final": [
+        "Camera 7"
+      ],
+      "require_retrieval": true,
+      "expected_time_final": [
+        "2026-12-25T12:54:00+05:30",
+        "2026-12-25T12:56:00+05:30"
+      ]
+    },
+    {
+      "id": "PHOTO-2",
+      "title": "Remove this image",
+      "turns": [
+        {
+          "action": "initial_photo",
+          "fixture": "obs11_cam7_125504.jpg",
+          "prompt": "red sweater",
+          "picker_from": "2026-12-25T12:54:00",
+          "picker_until": "2026-12-25T12:56:00",
+          "expected_status": "ready",
+          "expected_mode": "combined"
+        },
+        {
+          "action": "followup",
+          "prompt": "Actually only Camera 7",
+          "expected_status": "ready",
+          "expected_cameras": [
+            "Camera 7"
+          ],
+          "expected_mode": "combined"
+        },
+        {
+          "action": "followup",
+          "prompt": "Keep the photo",
+          "expected_mode": "combined",
+          "expected_cameras": [
+            "Camera 7"
+          ],
+          "expected_photo_cleared": false
+        },
+        {
+          "action": "followup",
+          "prompt": "Use the same image but only Camera 7",
+          "expected_mode": "combined",
+          "expected_cameras": [
+            "Camera 7"
+          ],
+          "expected_photo_cleared": false
+        },
+        {
+          "action": "followup",
+          "prompt": "Without changing the photo, search Camera 3",
+          "expected_mode": "combined",
+          "expected_cameras": [
+            "Camera 3"
+          ],
+          "expected_photo_cleared": false
+        },
+        {
+          "action": "followup",
+          "prompt": "Remove this image",
+          "expected_mode": "text",
+          "expected_cameras": [
+            "Camera 3"
+          ],
+          "expected_photo_cleared": true
+        }
+      ],
+      "expected_mode_final": "text",
+      "expected_camera_final": [
+        "Camera 3"
+      ],
+      "require_retrieval": true,
+      "expected_time_final": [
+        "2026-12-25T12:54:00+05:30",
+        "2026-12-25T12:56:00+05:30"
+      ]
+    },
+    {
+      "id": "PHOTO-3",
+      "title": "Remove the description and use the photo only",
+      "turns": [
+        {
+          "action": "initial_photo",
+          "fixture": "obs11_cam7_125504.jpg",
+          "prompt": "red sweater",
+          "picker_from": "2026-12-25T12:54:00",
+          "picker_until": "2026-12-25T12:56:00",
+          "expected_status": "ready",
+          "expected_mode": "combined"
+        },
+        {
+          "action": "followup",
+          "prompt": "Actually only Camera 7",
+          "expected_status": "ready",
+          "expected_cameras": [
+            "Camera 7"
+          ],
+          "expected_mode": "combined"
+        },
+        {
+          "action": "followup",
+          "prompt": "Keep this photo and change the description to blue jeans",
+          "expected_mode": "combined",
+          "expected_cameras": [
+            "Camera 7"
+          ],
+          "expected_photo_cleared": false
+        },
+        {
+          "action": "followup",
+          "prompt": "Remove the description and use the photo only",
+          "expected_mode": "image",
+          "expected_cameras": [
+            "Camera 7"
+          ],
+          "expected_photo_cleared": false
+        }
+      ],
+      "expected_mode_final": "image",
+      "expected_camera_final": [
+        "Camera 7"
+      ],
+      "require_retrieval": true,
+      "expected_time_final": [
+        "2026-12-25T12:54:00+05:30",
+        "2026-12-25T12:56:00+05:30"
+      ]
+    },
+    {
+      "id": "PHOTO-4",
+      "title": "Search by text only",
+      "turns": [
+        {
+          "action": "initial_photo",
+          "fixture": "obs11_cam7_125504.jpg",
+          "prompt": "red sweater",
+          "picker_from": "2026-12-25T12:54:00",
+          "picker_until": "2026-12-25T12:56:00",
+          "expected_status": "ready",
+          "expected_mode": "combined"
+        },
+        {
+          "action": "followup",
+          "prompt": "Actually only Camera 7",
+          "expected_status": "ready",
+          "expected_cameras": [
+            "Camera 7"
+          ],
+          "expected_mode": "combined"
+        },
+        {
+          "action": "followup",
+          "prompt": "Search by text only",
+          "expected_mode": "text",
+          "expected_cameras": [
+            "Camera 7"
+          ],
+          "expected_photo_cleared": true
+        }
+      ],
+      "expected_mode_final": "text",
+      "expected_camera_final": [
+        "Camera 7"
+      ],
+      "require_retrieval": true,
+      "expected_time_final": [
+        "2026-12-25T12:54:00+05:30",
+        "2026-12-25T12:56:00+05:30"
+      ]
+    }
+  ]
+}

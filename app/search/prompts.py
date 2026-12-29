@@ -58,6 +58,25 @@ LOCATION_WORDS_TO_IGNORE = (
         "jacet",
         "tshrt",
         "all",
+        "that",
+        "this",
+        "same",
+        "previous",
+        "prior",
+        "earlier",
+        "area",
+        "place",
+        "location",
+        "spot",
+        "zone",
+        "camera",
+        "cameras",
+        "time",
+        "text",
+        "photo",
+        "image",
+        "picture",
+        "appearance",
     }
 )
 OBJECT_TERMS = {
@@ -328,6 +347,21 @@ _EXCLUSION = re.compile(
 )
 
 
+_WORD_NUMBERS = {
+    "zero": "0",
+    "one": "1",
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+    "ten": "10",
+}
+
+
 def _camera_scope(prompt, cameras):
     numbers = {}
     names = {}
@@ -341,8 +375,9 @@ def _camera_scope(prompt, cameras):
 
     included, excluded, nearby, questions = set(), set(), set(), []
     marker = r"cam(?:era)?s?[ _-]*"
-    # A list ends before a clock, even in "Camera 1, 12:45".
-    number = r"\d+\b(?!:)"
+    # A list ends before a clock, even in "Camera 1, 12:45". Accept both digits and spelled-out numbers zero..ten.
+    word_num = "|".join(_WORD_NUMBERS)
+    number = rf"(?:\d+|{word_num})\b(?!:)"
     group = rf"{marker}{number}(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|or)\s+)(?:{marker})?{number})*"
     alternatives = [re.escape(name) for name in sorted(names, key=len, reverse=True)]
     alternatives.append(group)
@@ -355,9 +390,10 @@ def _camera_scope(prompt, cameras):
         if label in names:
             references = [(label, names[label])]
         else:
+            tokens = re.findall(rf"\d+|\b(?:{word_num})\b", label)
             references = [
-                (f"Camera {n}", numbers.get(n, set()))
-                for n in re.findall(r"\d+", label)
+                (f"Camera {_WORD_NUMBERS.get(n, n)}", numbers.get(_WORD_NUMBERS.get(n, n), set()))
+                for n in tokens
             ]
         for name, ids in references:
             if len(ids) != 1:
@@ -418,24 +454,53 @@ def _locations(
     if area:
         clarifications.clear()
         found = [row for row in locations if str(row["id"]) in area["ids"]]
-    route = re.search(r"\bfrom\s+(?:@+|[a-z][\w -]*?)\s+to\s+(?:@+|[a-z])", lower)
-    if route and not re.search(r"\b(noon|midnight)\b", route[0]):
-        endpoints = selected | {
-            str(camera["id"])
-            for camera in cameras
-            if camera.get("location_id") in spans
-        }
-        active = map_enabled and any(
-            _edge_overlaps(edge, time_range)
-            and str(edge.get("source_camera_id")) in endpoints
-            and str(edge.get("target_camera_id")) in endpoints
-            for edge in topology_edges
+    endpoints = selected | {
+        str(camera["id"])
+        for camera in cameras
+        if camera.get("location_id") in spans
+    }
+    route_from_to = re.search(
+        r"\bfrom\s+(?:@+|[a-z][\w -]*?)\s+to\s+(?:@+|[a-z])", lower
+    )
+    route_between = len(endpoints) >= 2 and (
+        re.search(r"\bbetween\s+(?:the\s+)?@+", lower)
+        or (
+            re.search(
+                r"\bbetween\s+(?:the\s+)?[a-z][\w -]*?\s+and\s+(?:the\s+)?(?:@+|[a-z])",
+                lower,
+            )
+            and not re.search(r"\bbetween\s+\d", lower)
         )
-        clarifications.append(
-            "A camera search cannot verify travel order. Replace the route with the cameras to review."
-            if active
-            else "This route needs an active camera map with connections. Choose exact cameras instead."
-        )
+    )
+    if (route_from_to and not re.search(r"\b(noon|midnight)\b", route_from_to[0])) or route_between:
+        active = False
+        if map_enabled and len(endpoints) >= 2:
+            # Check if overlapping edges connect the distinct referenced endpoints
+            adj: dict[str, set[str]] = {}
+            for edge in topology_edges:
+                if not _edge_overlaps(edge, time_range):
+                    continue
+                s = str(edge.get("source_camera_id"))
+                t = str(edge.get("target_camera_id"))
+                if s in endpoints and t in endpoints:
+                    adj.setdefault(s, set()).add(t)
+                    adj.setdefault(t, set()).add(s)
+            active = bool(adj and endpoints <= adj.keys())
+        if not map_enabled:
+            clarifications.append(
+                "This route needs an active camera map with connections. "
+                "Enable a published map in Camera map or choose exact cameras instead."
+            )
+        elif active:
+            clarifications.append(
+                "A camera search cannot verify travel order. Replace the route "
+                "with exact cameras, then click Lock person in results to review the journey."
+            )
+        else:
+            clarifications.append(
+                "No active camera map connection links these cameras. Connect them "
+                "in Camera map or select exact cameras directly instead."
+            )
 
     candidates = []
     exclusions = []
@@ -700,10 +765,27 @@ def interpret(
         None,
     )
     limitations.extend(blocked)
-    may_reduce = bool(omitted and (has_photo or appearance["items"] or appearance_turn))
+    route_or_follow_guidance = bool(
+        re.search(
+            r"\bwhere\s+(?:did|does|will|were|was)\b.*\b(?:go next|before this|next|earlier|come from|spotted earlier)\b"
+            r"|\bwhich\s+camera\s+(?:did|does)\s+(?:this|that|the)\s+(?:person|individual)\s+(?:come from|go to|head to)\b"
+            r"|\b(?:follow|trace|track)\s+(?:this\s+|the\s+|that\s+)?(?:person|individual)\b",
+            lower,
+        )
+    )
+    if route_or_follow_guidance:
+        limitations = [
+            item
+            for item in limitations
+            if not item.startswith("Entry, exit, group posture")
+        ]
+    limitations.extend([])
+    may_reduce = bool(
+        omitted and (has_photo or appearance["items"] or appearance_turn)
+    )
     if may_reduce and object_term in {"bag", "backpack"}:
         object_term = None
-    if object_term:
+    if object_term and not may_reduce:
         limitations.append(
             f"Object search for '{object_term}' is unavailable: this installation "
             "has no validated object detector or object tracking stage."
@@ -723,9 +805,20 @@ def interpret(
     )
     if may_reduce and activity_term in {"walking", "running"}:
         activity_term = None
-    if omitted and not may_reduce and not activity_term and not object_term:
+    is_camera_route = bool(
+        re.search(r"\b(?:between|from)\s+cam(?:era)?s?[ _-]?\d+", lower)
+        and re.search(r"\bmoving\b", lower)
+    )
+    if (
+        omitted
+        and not may_reduce
+        and not activity_term
+        and not object_term
+        and not is_camera_route
+        and not route_or_follow_guidance
+    ):
         limitations.append(
-            "Describe the person's clothing or add a photo. Bags and motion cannot be verified."
+            "Describe the person's clothing or add a photo. Accessories, multi-person counts, bags and motion cannot be verified."
         )
     if activity_term and not event_term:
         limitations.append(
@@ -753,8 +846,10 @@ def interpret(
         limitations.append(
             "Results show one observation per local track. Per-camera sightings, distinct visitors and visits cannot be verified."
         )
-    if re.search(r"\bwhere (?:did|does|will).*go next\b", lower):
-        limitations.append("Lock a sighting in results to review a possible journey.")
+    if route_or_follow_guidance and not (appearance["items"] or has_photo):
+        clarifications.append(
+            "Run a person search with a photo or clothing description (or open a saved search in History), then select Lock person on a sighting to review a possible journey."
+        )
     if tracklet_stat and (appearance["items"] or has_photo):
         limitations.append(
             "Tracklet counts cover all appearances. Remove the photo or clothing filter to count tracks."
@@ -770,9 +865,9 @@ def interpret(
             "Unique person counts are unavailable: camera-local tracks cannot be "
             "deduplicated into people without a validated cross-camera counting model."
         )
-    if re.search(r"\b(suspicious|something|anything|whatever)\b", lower) and not (
-        object_term or event_term
-    ):
+    if re.search(
+        r"\b(suspicious|something|anything|whatever)\b", supported.lower()
+    ) and not (object_term or event_term):
         clarifications.append(
             "Describe an observable person or feature, and provide a date/time "
             "and area."
@@ -894,7 +989,14 @@ def interpret(
             and not any(attributes.values())
         ):
             clarifications.append("Add a photo or describe the person.")
-    if not has_photo and re.search(r"\b(image|photo|picture)\b", lower):
+    if (
+        not has_photo
+        and re.search(r"\b(image|photo|picture)\b", lower)
+        and not re.search(
+            r"\b(?:remove|drop|clear|without|no)\s+(?:(?:this|the)\s+)?(?:image|photo|picture)\b",
+            lower,
+        )
+    ):
         clarifications.append("Choose Share image and select the person in the photo.")
     if omitted and intent != "person_search":
         limitations.append("Bags and movement cannot be verified.")

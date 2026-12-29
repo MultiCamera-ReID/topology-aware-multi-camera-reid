@@ -7,6 +7,41 @@ from app.search.prompts import quantity_fields
 
 MISSING_TIME = "What date or time window should I search?"
 PERSON_CLARIFICATION = "Add a photo or describe the person."
+_ANAPHORIC_PLACE = re.compile(
+    r"\b(?:there|same\s+(?:place|location|area|camera)|"
+    r"(?:that|this|previous|prior)\s+(?:camera|place|location|area|spot))\b",
+    re.I,
+)
+
+
+_PHOTO = r"(?:(?:this|the|my|same)\s+)*(?:photo|image|picture)"
+_MODE_COMMAND = re.compile(
+    rf"\b(?P<text>(?:remove|drop|clear|without)\s+{_PHOTO}|text[- ]only)\b"
+    rf"|\b(?P<image>(?:remove|drop|clear)\s+(?:(?:the|this)\s+)?(?:description|text)"
+    rf"|{_PHOTO}[- ]only|only\s+(?:use\s+)?{_PHOTO})\b"
+    rf"|\b(?P<keep>(?:keep|retain|without changing)\s+{_PHOTO})\b",
+    re.I,
+)
+_NEGATED = re.compile(
+    r"\b(?:not|no|never|don['\u2019]?t|without)\b[^,.;!?]*$", re.I
+)
+
+
+def followup_mode(prompt: str) -> str | None:
+    """Only explicit, unopposed requests may discard part of a search."""
+    choices = set()
+    for match in _MODE_COMMAND.finditer(prompt):
+        prefix = prompt[:match.start()]
+        if _NEGATED.search(prefix):
+            choices.add("keep")
+        elif match.lastgroup:
+            choices.add(match.lastgroup)
+    # Keeping a photo is compatible with asking for image-only retrieval.
+    if "text" in choices and len(choices) > 1:
+        return "conflict"
+    if "image" in choices:
+        return "image"
+    return "text" if "text" in choices else None
 
 
 def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
@@ -25,6 +60,7 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
 
     scope = updated.get("camera_scope") or {}
     explicit = scope.get("basis") in {"explicit_cameras", "near_camera"}
+    ambiguous_place_ref = False
     if (
         re.search(r"\b(?:remove (?:the )?camera restriction|all cameras)\b", lower)
         and not excluded_ids
@@ -35,6 +71,8 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
         if re.search(r"\b(also|add|include|including)\b", lower):
             camera_ids.update(prior_camera_ids)
     else:
+        if _ANAPHORIC_PLACE.search(lower) and prior_scope.get("basis") == "all_site_cameras" and len(prior_camera_ids) > 1:
+            ambiguous_place_ref = True
         result["area"] = previous.get("area")
         camera_ids = prior_camera_ids
         excluded_ids.update(prior_scope.get("excluded_camera_ids", []))
@@ -91,6 +129,19 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
         if item != MISSING_TIME
         and not (item == PERSON_CLARIFICATION and previous.get("subject") == "person")
     ]
+    if ambiguous_place_ref:
+        clarifications.append(
+            "Choose which camera or location you mean instead of using all cameras."
+        )
+    if (
+        re.search(r"\bthat\s+person\b", lower)
+        and not updated.get("appearance_phrase")
+        and not previous.get("appearance_phrase")
+        and not previous.get("photo_revision")
+    ):
+        clarifications.append(
+            "Add a photo, lock a person from results, or describe what they are wearing."
+        )
     if updated.get("appearance") and previous.get("appearance"):
         merged, unclear = refine_appearance(
             previous["appearance"], updated["appearance"], prompt

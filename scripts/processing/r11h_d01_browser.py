@@ -241,13 +241,13 @@ def main():
     parser.add_argument("--site", default="1c239d67-8175-4d63-a8c0-9b4db5de2f4a")
     parser.add_argument("--fixtures", default="artifacts/qa/r11h/fixtures")
     parser.add_argument("--worker-python", default=r".venv-worker\Scripts\python.exe")
+    parser.add_argument("--warm-only", action="store_true", help="Run 4x3 warm trials against an already-running worker on --api without spawning/restarting workers")
     parser.add_argument("--out", default="artifacts/qa/r11h/d01_24_results.json")
     args = parser.parse_args()
 
     fixtures_dir = Path(args.fixtures)
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    worker_log = out_path.parent / "d01_worker.log"
 
     modes = ["upload_image_only", "upload_combined", "paused_image_only", "paused_combined"]
     trials = []
@@ -288,19 +288,20 @@ def main():
 
     with sync_playwright() as pw:
         for mode in modes:
-            # 3 genuine cold attempts (fresh worker process + fresh browser context per trial)
-            for idx in range(3):
-                proc, logf, boot_ms = start_worker()
-                try:
-                    res = _run_one_trial(pw, args.url, args.site, mode, fixtures_dir, boot_ms, is_cold=True)
-                    res["trial"] = idx + 1
-                    trials.append(res)
-                    print(f"[COLD] {mode} #{idx+1} ok={res['ok']} plan={res.get('plan_ms')} detect={res.get('detect_ms')} ret={res.get('retrieval_ms')} total={res.get('total_ms')}", flush=True)
-                finally:
-                    stop_worker(proc, logf)
+            if not args.warm_only:
+                # 3 genuine cold attempts (fresh worker process + fresh browser context per trial)
+                for idx in range(3):
+                    proc, logf, boot_ms = start_worker()
+                    try:
+                        res = _run_one_trial(pw, args.url, args.site, mode, fixtures_dir, boot_ms, is_cold=True)
+                        res["trial"] = idx + 1
+                        trials.append(res)
+                        print(f"[COLD] {mode} #{idx+1} ok={res['ok']} plan={res.get('plan_ms')} detect={res.get('detect_ms')} ret={res.get('retrieval_ms')} total={res.get('total_ms')}", flush=True)
+                    finally:
+                        stop_worker(proc, logf)
 
             # 3 warm attempts (single warm worker kept alive across the 3 runs)
-            proc, logf, boot_ms = start_worker()
+            proc, logf, boot_ms = (None, None, None) if args.warm_only else start_worker()
             try:
                 # Perform 1 unrecorded warmup so models are resident in memory for all 3 warm attempts.
                 warmup = _run_one_trial(pw, args.url, args.site, mode, fixtures_dir, boot_ms, is_cold=False)
@@ -312,7 +313,8 @@ def main():
                     trials.append(res)
                     print(f"[WARM] {mode} #{idx+1} ok={res['ok']} plan={res.get('plan_ms')} detect={res.get('detect_ms')} ret={res.get('retrieval_ms')} total={res.get('total_ms')}", flush=True)
             finally:
-                stop_worker(proc, logf)
+                if proc is not None:
+                    stop_worker(proc, logf)
 
     report = {"summary": _summarize(trials), "trials": trials}
     out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")

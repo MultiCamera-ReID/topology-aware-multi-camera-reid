@@ -415,7 +415,7 @@ Follow the [R10 implementation plan](V2_R10_IMPLEMENTATION_PLAN.md) for EDIT-028
 
 ## R11 — Operator reliability and Search correctness
 
-Follow the [R11 implementation plan](V2_R11_IMPLEMENTATION_PLAN.md) for EDIT-041 through EDIT-058. R11a (`d571d4f`) through R11g (`c077c9b`) are committed; R11h is implemented & regression-checked on isolated `0030` (`5178`/`test_r11a_qa`, owner verified 200% browser zoom, H2 corrective pass pending — see [R11H_REGRESSION_REPORT.md](../guides/R11H_REGRESSION_REPORT.md)). Track the primary `0029` upgrade separately. See the [release tracker](FINAL_RELEASE_IMPLEMENTATION_PLAN.md) for the current checkpoint.
+Follow the [R11 implementation plan](V2_R11_IMPLEMENTATION_PLAN.md) for EDIT-041 through EDIT-058. R11a (`d571d4f`) through initial R11h (`fcd2388`, H1/H3 complete with owner-verified 200% zoom) are committed; the R11h H2 corrective closure is implemented & regression-checked on isolated `0030` (`5178`/`test_r11a_qa`, uncommitted for owner review — see [R11H_REGRESSION_REPORT.md](../guides/R11H_REGRESSION_REPORT.md)). The final H2 review confirmed 67 distinct standalone retrievals including 15 approved reductions. Include paused-frame latency under load in H4/H5. Track the primary `0029` upgrade separately. See the [release tracker](FINAL_RELEASE_IMPLEMENTATION_PLAN.md) for the current checkpoint.
 
 ## M16 — Installation, access and recovery
 

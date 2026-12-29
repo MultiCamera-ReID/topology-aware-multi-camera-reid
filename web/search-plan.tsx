@@ -267,8 +267,8 @@ function ProcessingEstimate({
               : "Ready to search cached footage"}
       </strong>
       <p>
-        {plan.segment_count} segments · {counts.cached} cached jobs ·{" "}
-        {counts.shared} shared · {counts.to_queue} new
+        {plan.segment_count} segments Â· {counts.cached} cached jobs Â·{" "}
+        {counts.shared} shared Â· {counts.to_queue} new
       </p>
       {counts.to_queue > 0 && (
         <small>
@@ -780,15 +780,25 @@ export function SearchPlan({
       api<{ edges: unknown[]; revision: number }>(
         `/v2/sites/${siteId}/topology`,
       ),
+      api<{ revision: number | null; version: number; available: boolean }>(
+        `/v2/sites/${siteId}/topology/search`,
+      ),
       api<{ capabilities: Capability[] }>(
         `/v2/sites/${siteId}/search-plans/capabilities`,
       ),
     ])
-      .then(([registry, , capabilityResponse]) => {
+      .then(([registry, , mapPref, capabilityResponse]) => {
         if (!live) return;
         setCameras(registry.cameras);
         setLocations(registry.locations);
         setCapabilities(capabilityResponse.capabilities);
+        setResult((current) => {
+          const prevVer = (current?.interpretation as (Interpretation & { map_search_version?: number }) | undefined)?.map_search_version;
+          if (prevVer !== undefined && (mapPref.version !== prevVer || !mapPref.available)) {
+            setMapChanged(true);
+          }
+          return current;
+        });
       })
       .catch((reason) => { if (live) setError(String(reason)); });
     return () => { live = false; };
@@ -808,7 +818,7 @@ export function SearchPlan({
         return;
       }
     }
-    if (context && pending) return refine(event, pending, context);
+    if (context && pending && pending !== "Review scope") return refine(event, pending, context);
     if (!canReplaceReview()) return;
     planning.current = true;
     const version = ++generation.current;
@@ -884,8 +894,8 @@ export function SearchPlan({
       const range = result?.interpretation.time_range;
       const report = result?.statistic;
       const leader = report?.leaders.length === 1 ? report.leaders[0].camera_id : undefined;
-      const there = /\bthere\b/i.test(message);
-      if (report && there && !leader) throw Error("Choose a camera. There is no single leading camera.");
+      const anaphoricPlace = /\b(?:there|that camera|previous camera|prior camera|same camera|same place|same location|that area|same area)\b/i.test(message);
+      if (report && anaphoricPlace && !leader) throw Error("Choose a camera. There is no single leading camera.");
       const value = await api<Result>(
         '/v2/sites/' + siteId + '/search-plans' + (plan ? '/' + plan + '/follow-up' : ''),
         "POST",
@@ -893,13 +903,18 @@ export function SearchPlan({
           prompt: message,
           ...(plan ? (dirty ? filters() : {}) : report && range ? {
             coverage_window: {start: range.starts_at, end: range.ends_at},
-            camera_ids: there && leader ? [leader] : result?.interpretation.camera_scope?.included_camera_ids,
+            camera_ids: anaphoricPlace && leader ? [leader] : result?.interpretation.camera_scope?.included_camera_ids,
           } : { ...filters(), draft_prompt: prompt.trim() || undefined }),
           ...(plan ? {preserve_cameras: false} : {}),
         }, photo.headers(),
       );
       if (version !== generation.current) return;
       saveReview();
+      // Only commit a mode switch after the server accepts a new review.
+      if (attachment.ready && (value.processing || value.decision)) {
+        if (value.interpretation.input_mode === "text") attachment.detach();
+        if (value.interpretation.input_mode === "image") setPrompt("");
+      }
       setRequestId(""); setRequestUrl(""); setSearchResults(undefined);
       setJourneyOpen(false); setLock(undefined);
       accept(value);
@@ -916,6 +931,18 @@ export function SearchPlan({
         setFrom(localInput(value.interpretation.time_range.starts_at, zone));
         setUntil(localInput(value.interpretation.time_range.ends_at, zone));
         setUseCoverageWindow(false); setDay("");
+      }
+      const nextCams = value.interpretation.camera_scope?.included_camera_ids ?? [];
+      const nextExcl = value.interpretation.camera_scope?.excluded_camera_ids ?? [];
+      if (
+        !value.interpretation.conflicts?.includes("location") &&
+        (nextCams.length > 0 && (nextCams.length < cameras.length || nextExcl.length > 0))
+      ) {
+        setArea(undefined);
+        setCameraFilter(nextCams);
+      } else if (value.interpretation.camera_scope?.basis === "conversation_refinement" && nextCams.length === cameras.length && !nextExcl.length) {
+        setArea(undefined);
+        setCameraFilter([]);
       }
       setFollowUp("");
     } catch (reason) {
@@ -1188,7 +1215,7 @@ export function SearchPlan({
             }
           >
             <Search size={17} />
-            {busy ? "Preparing review…" : "Review search"}
+            {busy ? "Preparing reviewâ€¦" : "Review search"}
           </button>
           {coverageCamera && <button type="button" disabled={busy}
             aria-label={`Remove camera filter: ${cameraNames.get(coverageCamera) ?? "Camera selected in Coverage"}`}
@@ -1429,7 +1456,7 @@ export function SearchPlan({
           )}
           {result.processing && (result.interpretation.sort === "earliest" || result.interpretation.sort === "latest") &&
             <p>{result.interpretation.sort === "earliest" ? "Earliest" : "Latest"} among matched candidates. Up to 768 relevant tracks are considered. Other sightings may be missing.</p>}
-          {result.processing && <p>Up to {result.interpretation.limit} matches · One observation per camera-local track. The same person can appear more than once.</p>}
+          {result.processing && <p>Up to {result.interpretation.limit} matches Â· One observation per camera-local track. The same person can appear more than once.</p>}
           {result.statistic && (
             <div className="coverage-summary">
               <h3>Observed person tracklets</h3>
@@ -1452,7 +1479,7 @@ export function SearchPlan({
                   <span>
                     {result.statistic.leaders
                       .map((item) => `${item.camera} (${item.tracklets})`)
-                      .join(" · ")}
+                      .join(" Â· ")}
                   </span>
                 </p>
               )}
@@ -1466,7 +1493,7 @@ export function SearchPlan({
                 <p key={item.camera_id}>
                   <strong>{item.camera}</strong>
                   <span>
-                    {item.tracklets} tracklets ·{" "}
+                    {item.tracklets} tracklets Â·{" "}
                     {item.completed_tracking_segments} processed segment(s)
                   </span>
                 </p>
@@ -1477,7 +1504,7 @@ export function SearchPlan({
                     {cameraNames.get(item.camera_id) ?? item.camera_id} coverage
                   </strong>
                   <span>
-                    {item.covered_seconds} sec covered · {item.missing_seconds}{" "}
+                    {item.covered_seconds} sec covered Â· {item.missing_seconds}{" "}
                     sec missing
                   </span>
                 </p>
@@ -1509,7 +1536,7 @@ export function SearchPlan({
                   <strong>
                     {result.interpretation.location
                       ?.map((item) => `${item.relation} ${item.name}`)
-                      .join(" · ") || "All registered camera locations"}
+                      .join(" Â· ") || "All registered camera locations"}
                   </strong>
                 </article>
                 <article>
@@ -1521,13 +1548,13 @@ export function SearchPlan({
                   </strong>
                 </article>
                 <article>
-                  <span>Time · {zone}</span>
+                  <span>Time Â· {zone}</span>
                   <strong>
                     {localInput(
                       result.interpretation.time_range?.starts_at,
                       zone,
                     )}{" "}
-                    –{" "}
+                    â€“{" "}
                     {localInput(
                       result.interpretation.time_range?.ends_at,
                       zone,
@@ -1730,7 +1757,7 @@ export function SearchPlan({
                       {cameraNames.get(item.camera_id) ?? item.camera_id}
                     </strong>
                     <span>
-                      {item.covered_seconds} sec covered ·{" "}
+                      {item.covered_seconds} sec covered Â·{" "}
                       {item.missing_seconds} sec missing
                     </span>
                   </p>
@@ -1762,6 +1789,11 @@ export function SearchPlan({
             {!/expired/i.test(resultIssue) && <button className="watch" onClick={()=>{setResultIssue("");setPhase("");refreshNow(n=>n+1);}}>Retry review</button>}
           </div>}
           <p>{reviewTitle}</p>
+          {!!saved?.omitted?.length && (
+            <p className="plan-note warning" role="status">
+              Excluded from this search: {saved.omitted.join(", ")}.
+            </p>
+          )}
           {(saved?.sort === "earliest" || saved?.sort === "latest") && <p role="status">
             {saved.sort === "earliest" ? "Earliest" : "Latest"} among matched candidates. Up to 768 relevant tracks were considered. Other sightings may be missing.
           </p>}
@@ -1913,8 +1945,8 @@ export function SearchPlan({
                 </div>
                 <p>
                   {searchResults.association.appearance_links} appearance links
-                  · {searchResults.association.topology_links} topology-aware
-                  links · {searchResults.association.changed_pairs} changed
+                  Â· {searchResults.association.topology_links} topology-aware
+                  links Â· {searchResults.association.changed_pairs} changed
                   pair(s)
                 </p>
                 {!searchResults.association.topology_configured && (
@@ -1933,7 +1965,7 @@ export function SearchPlan({
                       key={`${pair.camera_a}-${pair.camera_b}-${index}`}
                     >
                       <span>
-                        {pair.camera_a} → {pair.camera_b}
+                        {pair.camera_a} â†’ {pair.camera_b}
                       </span>
                       <span>
                         Appearance {pair.appearance_similarity.toFixed(3)}
@@ -1945,8 +1977,8 @@ export function SearchPlan({
                       <small>
                         {pair.reason}
                         {pair.timing_used
-                          ? " · timing prior used"
-                          : " · timing neutral"}
+                          ? " Â· timing prior used"
+                          : " Â· timing neutral"}
                       </small>
                     </article>
                   ))}
@@ -2046,7 +2078,7 @@ export function SearchPlan({
                 <span>
                   Appearance group{" "}
                   {match.appearance_group?.slice(-6) ?? "unavailable"}
-                  {match.topology_group && ` · Topology group ${match.topology_group.slice(-6)}`}
+                  {match.topology_group && ` Â· Topology group ${match.topology_group.slice(-6)}`}
                 </span>
                 </details>
               </div>

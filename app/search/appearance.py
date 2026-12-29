@@ -6,15 +6,16 @@ COLORS = set(
     (
         "black blue brown gray grey green orange pink purple red white "
         "yellow navy khaki magenta silver beige maroon turquoise violet "
-        "gold teal "
+        "gold teal crimson charcoal cream olive tan burgundy "
     ).split()
 )
 CLOTHING = set(
     (
         "coat dress hoodie jacket jeans pants shirt shorts skirt sweater "
-        "top trousers uniform t-shirt hat glasses jumper trainers boots "
-        "cloak kurta tunic shoes cap vest sweatshirt scarf sunglasses "
-        "blazer "
+        "top trousers uniform t-shirt hat hardhat jumper trainers boots "
+        "cloak kurta tunic shoes cap vest sweatshirt scarf blazer "
+        "polo cardigan pullover fleece overcoat windbreaker anorak "
+        "chinos slacks leggings sweatpants blouse suit raincoat "
     ).split()
 )
 MODIFIERS = set(
@@ -25,12 +26,38 @@ MODIFIERS = set(
     ).split()
 )
 ALIASES = {
+    "blak": "black",
     "jackets": "jacket",
+    "shirts": "shirt",
+    "hoodies": "hoodie",
+    "coats": "coat",
+    "sweaters": "sweater",
+    "vests": "vest",
+    "caps": "cap",
+    "hats": "hat",
+    "hardhats": "hardhat",
+    "tops": "top",
+    "dresses": "dress",
+    "skirts": "skirt",
+    "uniforms": "uniform",
+    "jumpers": "jumper",
+    "scarves": "scarf",
+    "blazers": "blazer",
+    "polos": "polo",
+    "cardigans": "cardigan",
+    "pullovers": "pullover",
+    "overcoats": "overcoat",
+    "raincoats": "raincoat",
     "jeens": "jeans",
     "jacet": "jacket",
     "tshrt": "t-shirt",
     "tshirt": "t-shirt",
+    "tshirts": "t-shirt",
+    "t-shirts": "t-shirt",
     "t shirt": "t-shirt",
+    "t shirts": "t-shirt",
+    "hard hat": "hardhat",
+    "hard hats": "hardhat",
     "parka": "jacket",
     "greay": "grey",
     "hoodiee": "hoodie",
@@ -40,7 +67,7 @@ ALIASES = {
 }
 DESCRIPTORS = COLORS | CLOTHING | MODIFIERS | ALIASES.keys()
 PLURAL = set(
-    "jeans pants shorts trousers trainers boots shoes glasses sunglasses".split()
+    "jeans pants shorts trousers trainers boots shoes ".split()
 )
 QUESTION = (
     "Which colour goes with each item? Describe one outfit, "
@@ -52,13 +79,51 @@ def parse_appearance(prompt, turn=0):
     items, pending, unknown = [], [], []
     negative = False
     last = 0
-    for match in re.finditer(r"\bt\s+shirt\b|\b[a-z]+(?:-[a-z]+)*\b", prompt, re.I):
+    matches = list(
+        re.finditer(
+            r"\bt\s+shirt\b|\bhard\s+hat\b|\b[a-z]+(?:-[a-z]+)*\b", prompt, re.I
+        )
+    )
+    for idx, match in enumerate(matches):
         raw = " ".join(match.group().lower().split())
         word = ALIASES.get(raw, raw)
+        if word == "denim":
+            nxt = (
+                ALIASES.get(
+                    " ".join(matches[idx + 1].group().lower().split()),
+                    matches[idx + 1].group().lower(),
+                )
+                if idx + 1 < len(matches)
+                else ""
+            )
+            if nxt not in CLOTHING and nxt not in MODIFIERS:
+                word = "jeans"
         before = prompt[last : match.start()].lower()
         last = match.end()
         # Keep an unrecognized noun after a colour visible in the review.
         follows_modifier = bool(pending and not before.strip())
+        if (
+            word in COLORS
+            and not pending
+            and items
+            and not garment(items[-1])
+            and all(t["word"] in COLORS for t in items[-1])
+            and re.search(r"\band\s+$", prompt[: match.start()].lower())
+            and re.match(
+                r"^\s*(?:striped|checked|patterned)\b", prompt[match.end() :], re.I
+            )
+        ):
+            pending = [
+                *items.pop(),
+                {
+                    "turn": turn,
+                    "word": "and",
+                    "start": match.start(),
+                    "end": match.start(),
+                },
+            ]
+            before = ""
+            follows_modifier = True
         if before.strip() or word not in DESCRIPTORS:
             if pending:
                 items.append(pending)
@@ -116,6 +181,40 @@ def parse_appearance(prompt, turn=0):
             if word in CLOTHING:
                 negative = False
             continue
+        # Handle "<garment> in <color>" or "<g1> or <g2> in <color>"
+        if (
+            word in COLORS
+            and not pending
+            and re.search(r"\bin\s+$", prompt[: match.start()].lower())
+            and items
+            and garment(items[-1])
+            and not any(t["word"] in COLORS for t in items[-1])
+        ):
+            # Apply single trailing "in <color>" backwards across uncoloured linked items
+            target_idx = len(items) - 1
+            while target_idx > 0:
+                gap = prompt[
+                    items[target_idx - 1][-1]["end"] : items[target_idx][0]["start"]
+                ]
+                if re.search(r"^\s*or\s*$", gap, re.I) and not any(
+                    t["word"] in COLORS for t in items[target_idx - 1]
+                ):
+                    target_idx -= 1
+                else:
+                    break
+            for j in range(target_idx, len(items)):
+                items[j] = [token, *items[j]]
+            continue
+        # Allow compound shade "navy blue" on one garment without splitting or ambiguity
+        if word == "blue" and pending and pending[-1]["word"] == "navy" and not before.strip():
+            pending[-1] = {
+                "turn": turn,
+                "word": "navy",
+                "start": pending[-1]["start"],
+                "end": match.end(),
+            }
+            pending.append(token)
+            continue
         pending.append(token)
         if word in CLOTHING:
             items.append(pending)
@@ -137,7 +236,12 @@ def garment(item):
 
 
 def summarize(appearance):
-    words = {token["word"] for item in appearance["items"] for token in item}
+    words = {
+        token["word"]
+        for item in appearance["items"]
+        for token in item
+        if token["word"] in (COLORS | CLOTHING | MODIFIERS)
+    }
     return dict(colors=sorted(words & COLORS), clothing=sorted(words & CLOTHING))
 
 
@@ -157,11 +261,32 @@ def phrase(appearance):
 
 def ambiguous(appearance):
     items = appearance["items"]
-    return bool(
-        appearance["alternatives"]
-        or (len(items) > 1 and any(not garment(i) for i in items))
-        or any(sum(t["word"] in COLORS for t in i) > 1 for i in items)
-    )
+    if len(items) > 1 and any(not garment(i) for i in items):
+        return True
+    for item in items:
+        cols = [t["word"] for t in item if t["word"] in COLORS]
+        if len(cols) > 1:
+            is_compound_navy = cols == ["navy", "blue"]
+            is_patterned = any(t["word"] in {"striped", "checked", "patterned"} for t in item)
+            if not (is_compound_navy or is_patterned):
+                return True
+    if appearance["alternatives"]:
+        # Only clarify alternatives if conflicting colours or ambiguous un-paired modifiers remain
+        for left, right in appearance["alternatives"]:
+            lc = tuple(t["word"] for t in items[left] if t["word"] in COLORS)
+            rc = tuple(t["word"] for t in items[right] if t["word"] in COLORS)
+            if lc != rc or not lc:
+                return True
+    # Detect mutually contradictory colours on the same garment noun in one outfit (e.g. bright red jacket and bright blue jacket)
+    garment_colors: dict[str, tuple[str, ...]] = {}
+    for item in items:
+        g = garment(item)
+        cols = tuple(t["word"] for t in item if t["word"] in COLORS)
+        if g and cols:
+            if g in garment_colors and garment_colors[g] != cols:
+                return True
+            garment_colors[g] = cols
+    return False
 
 
 def refine_appearance(previous, current, prompt):

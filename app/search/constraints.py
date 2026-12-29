@@ -10,6 +10,27 @@ _BAG = re.compile(
     r"(?:duffel\s+|shoulder\s+)?(?:bag|handbag|backpack|backpak|rucksack|back pack|suitcase)s?\b",
     re.I,
 )
+_NEGATIVE_CARRY = re.compile(
+    rf"\b(?:with\s+no|without|not\s+carrying|no)\s+(?:an?\s+|the\s+|any\s+)?"
+    rf"(?:(?:{_SHADE})\s+)*(?:(?:duffel\s+|shoulder\s+)?"
+    r"(?:bag|handbag|backpack|backpak|rucksack|back pack|suitcase)s?|anything|items?)\b",
+    re.I,
+)
+_ACCESSORY = re.compile(
+    rf"\b(?:(?:without|no|with\s+no)\s+|(?:wearing|with)\s+)?(?:an?\s+|the\s+|any\s+)?"
+    rf"(?:(?:{_SHADE})\s+)*(?:eyeglasses|sunglasses|spectacles|glasses|"
+    r"wristwatch(?:es)?|watch(?:es)?(?!\s+(?:the\s+)?(?:camera|cam|video|footage|recording)\b)|gloves?|earrings?|necklaces?|bracelets?|belts?)\b",
+    re.I,
+)
+_GROUP_COUNT = re.compile(
+    r"\b(?:(?:two|three|four|five|six|seven|eight|nine|ten|\d+)\s+"
+    r"(?:people|persons|men|women|individuals)|a\s+(?:couple|pair)\s+of\s+(?:people|persons))\b",
+    re.I,
+)
+_QUANTITY_PREFIX = re.compile(
+    r"\b(?:only|earliest|latest|first|last|top|show|next|limit\s+to)\s+$",
+    re.I,
+)
 _MOTION = re.compile(
     r"\b(?:walking|running|heading|moving|jogging)"
     r"(?:\s+(?:to the |towards the )?"
@@ -85,6 +106,21 @@ def constraints(prompt):
         for w in name.groups()
     ):
         blocked.append("Search by appearance or photo. Names cannot be verified.")
+    omitted = []
+
+    def mask(match):
+        omitted.append(match.group().strip())
+        return " " * len(match.group())
+
+    def mask_group(match):
+        if _QUANTITY_PREFIX.search(prompt[: match.start()]):
+            return match.group()
+        return mask(match)
+
+    for pattern in (_NEGATIVE_CARRY, _ACCESSORY, _BAG):
+        prompt = pattern.sub(mask, prompt)
+    prompt = _GROUP_COUNT.sub(mask_group, prompt)
+    prompt = _MOTION.sub(mask, prompt)
     if _NEGATIVE.search(prompt) and not re.fullmatch(
         rf"not (?:{_SHADE}) but (?:{_SHADE})", prompt.strip(), re.I
     ):
@@ -92,12 +128,4 @@ def constraints(prompt):
             "Negative appearance filters cannot be verified. "
             "Describe what is visible instead."
         )
-    omitted = []
-
-    def mask(match):
-        omitted.append(match.group())
-        return " " * len(match.group())
-
-    for pattern in (_BAG, _MOTION):
-        prompt = pattern.sub(mask, prompt)
     return prompt, omitted, blocked

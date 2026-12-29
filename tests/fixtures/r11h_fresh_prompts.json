@@ -1,0 +1,415 @@
+{
+  "meta": {
+    "version": "r11h-fresh-v1-frozen",
+    "created_before_execution": true,
+    "site_id": "1c239d67-8175-4d63-a8c0-9b4db5de2f4a",
+    "timezone": "Asia/Kolkata",
+    "archive_date": "2026-12-25"
+  },
+  "standalone": [
+    {
+      "id": "FRESH-001",
+      "category": "informal_and_typos",
+      "mode": "text",
+      "prompt": "blak hoodiee and dark denim on cam 2",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "person_search",
+      "expected_camera_scope": ["Camera 2"],
+      "expected_clothing": ["black hoodie", "dark denim"],
+      "expected_date": "2026-12-25",
+      "expected_time_start_ist": "2026-12-25T12:45:00+05:30",
+      "expected_time_end_ist": "2026-12-25T12:48:00+05:30",
+      "expected_ordering": "relevance",
+      "expected_limit": 20,
+      "expected_submission_eligible": true
+    },
+    {
+      "id": "FRESH-002",
+      "category": "compound_colors_and_typos",
+      "mode": "text",
+      "prompt": "someone in a navy blue jacket with greay trousers",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "person_search",
+      "expected_camera_scope": ["Camera 0", "Camera 1", "Camera 2", "Camera 3", "Camera 4", "Camera 5", "Camera 6", "Camera 7"],
+      "expected_clothing": ["navy blue jacket", "grey trousers"],
+      "expected_ordering": "relevance",
+      "expected_limit": 20,
+      "expected_submission_eligible": true
+    },
+    {
+      "id": "FRESH-003",
+      "category": "patterned_clothing",
+      "mode": "text",
+      "prompt": "person wearing a black and white striped shirt on Camera 0",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "person_search",
+      "expected_camera_scope": ["Camera 0"],
+      "expected_clothing": ["black white striped shirt"],
+      "expected_ordering": "relevance",
+      "expected_limit": 20,
+      "expected_submission_eligible": true
+    },
+    {
+      "id": "FRESH-004",
+      "category": "workwear_vocabulary",
+      "mode": "text",
+      "prompt": "orange vest and yellow hard hat near Staircase",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "person_search",
+      "expected_camera_scope": ["Camera 0"],
+      "expected_location": "Staircase",
+      "expected_clothing": ["orange vest", "yellow hardhat"],
+      "expected_ordering": "relevance",
+      "expected_limit": 20,
+      "expected_submission_eligible": true
+    },
+    {
+      "id": "FRESH-005",
+      "category": "trailing_color_choice",
+      "mode": "text",
+      "prompt": "sweater or tunic in olive on Camera 5",
+      "picker_from": "2026-12-25T12:54:45",
+      "picker_until": "2026-12-25T12:55:25",
+      "expected_intent": "person_search",
+      "expected_camera_scope": ["Camera 5"],
+      "expected_clothing": ["olive sweater", "olive tunic"],
+      "expected_ordering": "relevance",
+      "expected_limit": 20,
+      "expected_submission_eligible": true
+    },
+    {
+      "id": "FRESH-006",
+      "category": "unsupported_accessory_with_clothing",
+      "mode": "text",
+      "prompt": "woman wearing sunglasses and a maroon coat on Camera 2",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "partial_supported",
+      "expected_camera_scope": ["Camera 2"],
+      "expected_clothing": ["maroon coat"],
+      "expected_unsupported": "accessory:sunglasses",
+      "expected_partial_reduce": true,
+      "expected_ordering": "relevance",
+      "expected_limit": 20,
+      "expected_submission_eligible": false
+    },
+    {
+      "id": "FRESH-007",
+      "category": "unsupported_accessories_only",
+      "mode": "text",
+      "prompt": "anyone wearing gloves and a wristwatch",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "unsupported",
+      "expected_camera_scope": null,
+      "expected_unsupported": "accessory_only",
+      "expected_submission_eligible": false
+    },
+    {
+      "id": "FRESH-008",
+      "category": "negative_bag_with_clothing",
+      "mode": "text",
+      "prompt": "someone in a green jacket without a shoulder bag on Camera 4",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "partial_supported",
+      "expected_camera_scope": ["Camera 4"],
+      "expected_clothing": ["green jacket"],
+      "expected_unsupported": "object:bag_negation",
+      "expected_partial_reduce": true,
+      "expected_ordering": "relevance",
+      "expected_limit": 20,
+      "expected_submission_eligible": false
+    },
+    {
+      "id": "FRESH-009",
+      "category": "not_carrying_anything_with_clothing",
+      "mode": "text",
+      "prompt": "person wearing blue jeans and not carrying anything",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "partial_supported",
+      "expected_camera_scope": ["Camera 0", "Camera 1", "Camera 2", "Camera 3", "Camera 4", "Camera 5", "Camera 6", "Camera 7"],
+      "expected_clothing": ["blue jeans"],
+      "expected_unsupported": "object:not_carrying_anything",
+      "expected_partial_reduce": true,
+      "expected_ordering": "relevance",
+      "expected_limit": 20,
+      "expected_submission_eligible": false
+    },
+    {
+      "id": "FRESH-010",
+      "category": "group_count_with_clothing",
+      "mode": "text",
+      "prompt": "three people wearing white shirts on Camera 4",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "partial_supported",
+      "expected_camera_scope": ["Camera 4"],
+      "expected_clothing": ["white shirt"],
+      "expected_unsupported": "group_count",
+      "expected_partial_reduce": true,
+      "expected_ordering": "relevance",
+      "expected_limit": 20,
+      "expected_submission_eligible": false
+    },
+    {
+      "id": "FRESH-011",
+      "category": "negative_clothing_blocked",
+      "mode": "text",
+      "prompt": "anyone not wearing a black coat",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "unsupported",
+      "expected_camera_scope": null,
+      "expected_unsupported": "negation:clothing",
+      "expected_submission_eligible": false
+    },
+    {
+      "id": "FRESH-012",
+      "category": "location_exclusion",
+      "mode": "text",
+      "prompt": "red hoodie outside Staircase",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "person_search",
+      "expected_camera_scope": ["Camera 1", "Camera 2", "Camera 3", "Camera 4", "Camera 5", "Camera 6", "Camera 7"],
+      "expected_exclusions": ["Camera 0"],
+      "expected_clothing": ["red hoodie"],
+      "expected_ordering": "relevance",
+      "expected_limit": 20,
+      "expected_submission_eligible": true
+    },
+    {
+      "id": "FRESH-013",
+      "category": "camera_list_with_exclusion",
+      "mode": "text",
+      "prompt": "person in beige trousers on Camera 1 and Camera 6 except Camera 1",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "person_search",
+      "expected_camera_scope": ["Camera 6"],
+      "expected_exclusions": ["Camera 1"],
+      "expected_clothing": ["beige trousers"],
+      "expected_ordering": "relevance",
+      "expected_limit": 20,
+      "expected_submission_eligible": true
+    },
+    {
+      "id": "FRESH-014",
+      "category": "route_clarification",
+      "mode": "text",
+      "prompt": "track person moving between Camera 0 and Camera 5",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:52:00",
+      "expected_intent": "clarification",
+      "expected_clarification": "missing_person_and_map_edge",
+      "expected_submission_eligible": false
+    },
+    {
+      "id": "FRESH-015",
+      "category": "journey_prior_lock_guidance",
+      "mode": "text",
+      "prompt": "which camera did this person come from?",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:52:00",
+      "expected_intent": "clarification",
+      "expected_clarification": "missing_person_and_lock_guidance",
+      "expected_submission_eligible": false
+    },
+    {
+      "id": "FRESH-016",
+      "category": "follow_person_guidance",
+      "mode": "text",
+      "prompt": "trace person leaving Staircase",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:52:00",
+      "expected_intent": "clarification",
+      "expected_clarification": "missing_person_and_lock_guidance",
+      "expected_submission_eligible": false
+    },
+    {
+      "id": "FRESH-017",
+      "category": "all_cameras_vs_prompt_conflict",
+      "mode": "text",
+      "prompt": "navy jacket on Camera 3",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "picker_location": "ALL_CAMERAS",
+      "expected_intent": "clarification",
+      "expected_clarification": "conflict_camera_vs_all_cameras",
+      "expected_submission_eligible": false
+    },
+    {
+      "id": "FRESH-018",
+      "category": "date_conflict",
+      "mode": "text",
+      "prompt": "yellow hoodie on 2026-12-24 between 12:45 PM and 12:48 PM",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "clarification",
+      "expected_clarification": "conflict_date",
+      "expected_submission_eligible": false
+    },
+    {
+      "id": "FRESH-019",
+      "category": "exact_seconds_ordering",
+      "mode": "text",
+      "prompt": "earliest 3 people in dark coat on 2026-12-25 between 12:41:50 PM and 12:42:20 PM",
+      "expected_intent": "person_search",
+      "expected_camera_scope": ["Camera 0", "Camera 1", "Camera 2", "Camera 3", "Camera 4", "Camera 5", "Camera 6", "Camera 7"],
+      "expected_clothing": ["dark coat"],
+      "expected_date": "2026-12-25",
+      "expected_time_start_ist": "2026-12-25T12:41:50+05:30",
+      "expected_time_end_ist": "2026-12-25T12:42:20+05:30",
+      "expected_ordering": "earliest",
+      "expected_limit": 3,
+      "expected_submission_eligible": true
+    },
+    {
+      "id": "FRESH-020",
+      "category": "unknown_location",
+      "mode": "text",
+      "prompt": "red jacket near west concourse",
+      "picker_from": "2026-12-25T12:45:00",
+      "picker_until": "2026-12-25T12:48:00",
+      "expected_intent": "clarification",
+      "expected_clarification": "unknown_location",
+      "expected_submission_eligible": false
+    }
+  ],
+  "conversations": [
+    {
+      "id": "FRESH-CONV-001",
+      "title": "Combined -> Actually only Camera 7 -> Follow-up remove photo text-only",
+      "turns": [
+        {
+          "action": "initial_photo",
+          "fixture": "obs11_cam7_125504.jpg",
+          "prompt": "red sweater",
+          "picker_from": "2026-12-25T12:54:00",
+          "picker_until": "2026-12-25T12:56:00",
+          "expected_status": "ready",
+          "expected_mode": "combined"
+        },
+        {
+          "action": "followup",
+          "prompt": "Actually only Camera 7",
+          "expected_status": "ready",
+          "expected_cameras": ["Camera 7"],
+          "expected_mode": "combined"
+        },
+        {
+          "action": "followup",
+          "prompt": "Remove photo and search by text only",
+          "expected_status": "ready",
+          "expected_cameras": ["Camera 7"],
+          "expected_mode": "text",
+          "expected_photo_cleared": true,
+          "expected_appearance": ["red sweater"]
+        }
+      ],
+      "expected_camera_final": ["Camera 7"],
+      "expected_mode_final": "text",
+      "expected_photo_cleared_final": true,
+      "expected_appearance_final": ["red sweater"]
+    },
+    {
+      "id": "FRESH-CONV-002",
+      "title": "Location + time inheritance with 'same time' and 'that area'",
+      "turns": [
+        {
+          "action": "initial",
+          "prompt": "Person in black jacket near Staircase between 12:44 PM and 12:48 PM on 2026-12-25",
+          "expected_status": "ready",
+          "expected_cameras": ["Camera 0"]
+        },
+        {
+          "action": "followup",
+          "prompt": "Find a white shirt at the same time in that area",
+          "expected_status": "ready",
+          "expected_cameras": ["Camera 0"],
+          "expected_appearance": ["white shirt"]
+        }
+      ],
+      "expected_camera_final": ["Camera 0"],
+      "expected_appearance_final": ["white shirt"]
+    },
+    {
+      "id": "FRESH-CONV-003",
+      "title": "'previous camera' inheritance from Camera 2",
+      "turns": [
+        {
+          "action": "initial",
+          "prompt": "Red jacket on Camera 2 between 12:45 PM and 12:50 PM on 2026-12-25",
+          "expected_status": "ready",
+          "expected_cameras": ["Camera 2"]
+        },
+        {
+          "action": "followup",
+          "prompt": "Blue trousers on the previous camera",
+          "expected_status": "ready",
+          "expected_cameras": ["Camera 2"],
+          "expected_appearance": ["blue trousers"]
+        }
+      ],
+      "expected_camera_final": ["Camera 2"],
+      "expected_appearance_final": ["blue trousers"]
+    },
+    {
+      "id": "FRESH-CONV-004",
+      "title": "Ambiguous 'that camera' after broad all-8-camera scope must clarify",
+      "turns": [
+        {
+          "action": "initial",
+          "prompt": "Red jacket between 12:45 PM and 12:50 PM on 2026-12-25",
+          "expected_status": "ready"
+        },
+        {
+          "action": "followup",
+          "prompt": "Check that camera for blue jeans",
+          "expected_status": "clarification",
+          "expected_clarification": "ambiguous_place"
+        }
+      ]
+    },
+    {
+      "id": "FRESH-CONV-005",
+      "title": "Statistic leader -> 'same place' inheritance",
+      "turns": [
+        {
+          "action": "initial",
+          "prompt": "Most crowded camera between 12:45 PM and 12:50 PM on 2026-12-25"
+        },
+        {
+          "action": "followup",
+          "prompt": "Find people wearing blue jeans in the same place",
+          "expected_status": "ready",
+          "expected_cameras": ["Camera 0"],
+          "expected_appearance": ["blue jeans"]
+        }
+      ],
+      "expected_camera_final": ["Camera 0"],
+      "expected_appearance_final": ["blue jeans"]
+    },
+    {
+      "id": "FRESH-CONV-006",
+      "title": "Accessory gate + time narrowing preserves omitted constraint",
+      "turns": [
+        {
+          "action": "initial",
+          "prompt": "Blue hat and glasses on Camera 4 between 12:41:50 PM and 12:45:00 PM on 2026-12-25",
+          "expected_status": "needs_approval",
+          "expected_cameras": ["Camera 4"],
+          "expected_appearance": ["blue hat"]
+        }
+      ],
+      "expected_camera_final": ["Camera 4"],
+      "expected_appearance_final": ["blue hat"]
+    }
+  ]
+}

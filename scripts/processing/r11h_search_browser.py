@@ -12,12 +12,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import time
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from playwright.sync_api import expect, sync_playwright
+try:
+    from playwright.sync_api import expect, sync_playwright
+except ImportError:  # pragma: no cover - optional for unit-level harness tests
+    expect = None
+    sync_playwright = None
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -42,7 +48,12 @@ def _in_interval(obs_iso: str, start_iso: str | None, end_iso: str | None) -> bo
     return s <= obs < e
 
 
-def _verify_result_scope(plan_data: dict, results_data: dict) -> dict:
+def _verify_result_scope(
+    plan_data: dict,
+    results_data: dict,
+    expected_case: dict | None = None,
+    id_to_name: dict[str, str] | None = None,
+) -> dict:
     interp = plan_data.get("interpretation") or {}
     allowed_ids = set((interp.get("camera_scope") or {}).get("included_camera_ids") or [])
     tr = interp.get("time_range") or {}
@@ -50,37 +61,78 @@ def _verify_result_scope(plan_data: dict, results_data: dict) -> dict:
     e_iso = tr.get("ends_at")
     sort_mode = interp.get("sort") or "relevance"
     limit = interp.get("limit") or 20
-    rows = results_data.get("results") or []
+    rows = results_data.get("results") if isinstance(results_data, dict) else None
+    payload_valid = isinstance(rows, list)
+    rows = rows if payload_valid else []
+
+    exp_cams = (
+        set(expected_case["expected_camera_scope"])
+        if expected_case and expected_case.get("expected_camera_scope") is not None
+        else None
+    )
+    exp_t1 = expected_case.get("expected_time_start_ist") if expected_case else None
+    exp_t2 = expected_case.get("expected_time_end_ist") if expected_case else None
+    exp_sort = (expected_case.get("expected_ordering") or "relevance") if expected_case else sort_mode
+    exp_limit = expected_case.get("expected_limit") or limit if expected_case else limit
 
     bad_cam = []
     bad_time = []
+    frozen_bad_cam = []
+    frozen_bad_time = []
+    missing_cam_ids = 0
+    missing_ts = 0
+    times = []
     for idx, row in enumerate(rows):
+        if not isinstance(row, dict):
+            payload_valid = False
+            continue
         cid = row.get("camera_id")
-        if allowed_ids and cid not in allowed_ids:
+        cname = (id_to_name or {}).get(str(cid), row.get("camera"))
+        if not cid:
+            missing_cam_ids += 1
+        elif allowed_ids and str(cid) not in allowed_ids:
             bad_cam.append((idx, row.get("camera"), cid))
+        if exp_cams is not None and cname not in exp_cams:
+            frozen_bad_cam.append((idx, cname, cid))
         obs = row.get("observed_at")
-        if obs and not _in_interval(obs, s_iso, e_iso):
-            bad_time.append((idx, obs, s_iso, e_iso))
+        if not obs:
+            missing_ts += 1
+        else:
+            try:
+                times.append(datetime.fromisoformat(obs.replace("Z", "+00:00")))
+                if not _in_interval(obs, s_iso, e_iso):
+                    bad_time.append((idx, obs, s_iso, e_iso))
+                if exp_t1 and exp_t2 and not _in_interval(obs, exp_t1, exp_t2):
+                    frozen_bad_time.append((idx, obs, exp_t1, exp_t2))
+            except ValueError:
+                missing_ts += 1
 
-    times = [
-        datetime.fromisoformat(r["observed_at"].replace("Z", "+00:00"))
-        for r in rows
-        if r.get("observed_at")
-    ]
     order_ok = True
     if sort_mode == "earliest" and len(times) > 1:
         order_ok = times == sorted(times)
     elif sort_mode == "latest" and len(times) > 1:
         order_ok = times == sorted(times, reverse=True)
+    frozen_order_ok = True
+    if exp_sort == "earliest" and len(times) > 1:
+        frozen_order_ok = times == sorted(times)
+    elif exp_sort == "latest" and len(times) > 1:
+        frozen_order_ok = times == sorted(times, reverse=True)
 
     return {
+        "payload_valid": payload_valid,
         "result_count": len(rows),
-        "limit_ok": len(rows) <= limit,
-        "camera_scope_ok": len(bad_cam) == 0,
-        "time_scope_ok": len(bad_time) == 0,
-        "order_ok": order_ok,
+        "limit_ok": len(rows) <= limit and len(rows) <= exp_limit,
+        "camera_scope_ok": len(bad_cam) == 0 and missing_cam_ids == 0,
+        "time_scope_ok": len(bad_time) == 0 and missing_ts == 0,
+        "frozen_camera_scope_ok": len(frozen_bad_cam) == 0 and missing_cam_ids == 0,
+        "frozen_time_scope_ok": len(frozen_bad_time) == 0 and missing_ts == 0,
+        "missing_cam_ids": missing_cam_ids,
+        "missing_ts": missing_ts,
+        "order_ok": order_ok and frozen_order_ok,
         "bad_cam": bad_cam[:5],
         "bad_time": bad_time[:5],
+        "frozen_bad_cam": frozen_bad_cam[:5],
+        "frozen_bad_time": frozen_bad_time[:5],
         "top_samples": [
             {
                 "rank": i + 1,
@@ -90,6 +142,7 @@ def _verify_result_scope(plan_data: dict, results_data: dict) -> dict:
                 "track_id": r.get("track_id"),
             }
             for i, r in enumerate(rows[:10])
+            if isinstance(r, dict)
         ],
     }
 
@@ -218,57 +271,188 @@ def _read_plan_dom(page) -> dict:
     }
 
 
-def _submit_and_collect(page, plan_data: dict) -> dict:
+def _submit_and_collect(page, plan_data: dict, expected_case: dict | None = None, id_to_name: dict[str, str] | None = None) -> dict:
     submit_urls = []
 
     def on_req(req):
         if req.method == "POST" and req.url.endswith("/submit"):
             submit_urls.append(req.url)
 
+    # History can fetch a different request while tabs are being restored.
+    # Buffer responses during the double click, then match the POST receipt.
+    responses = []
+
+    def collect(response):
+        if response.request.method == "GET" and response.url.endswith("/results"):
+            responses.append(response)
+
     page.on("request", on_req)
+    page.on("response", collect)
     t0 = time.perf_counter()
     try:
-        with (
-            page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/submit"), timeout=25000) as sub_resp,
-            page.expect_response(
-                lambda r: r.request.method == "GET" and "/search-requests/" in r.url and r.url.endswith("/results"),
-                timeout=90000,
-            ) as res_resp,
-        ):
-            # Test double-click protection on every submission
+        with page.expect_response(
+            lambda r: r.request.method == "POST" and r.url.endswith("/submit"), timeout=25000
+        ) as sub_resp:
             page.locator(".start-search").first.dblclick()
-            # Keep waiting if response was still "processing"
         t_sub = round((time.perf_counter() - t0) * 1000, 1)
         sub_json = sub_resp.value.json()
-        res_json = res_resp.value.json()
-        while res_json.get("status") == "processing":
-            with page.expect_response(
-                lambda r: r.request.method == "GET" and "/search-requests/" in r.url and r.url.endswith("/results"),
-                timeout=60000,
-            ) as next_res:
-                res_json = next_res.value.json()
+        if not sub_json.get("id"):
+            raise AssertionError(f"No request ID from submit (HTTP {sub_resp.value.status})")
+        suffix = f"/search-requests/{sub_json['id']}/results"
+        poll_count = 0
+        deadline = time.perf_counter() + 90
+        while True:
+            matching = [r for r in responses if r.url.endswith(suffix)]
+            if len(matching) <= poll_count:
+                remaining = deadline - time.perf_counter()
+                if remaining <= 0:
+                    raise TimeoutError("No final result for submitted request")
+                with page.expect_response(
+                    lambda r: r.request.method == "GET" and r.url.endswith(suffix),
+                    timeout=max(1, int(remaining * 1000)),
+                ) as awaited:
+                    pass
+                response = awaited.value
+            else:
+                response = matching[poll_count]
+            poll_count += 1
+            try:
+                res_json = response.json()
+            except Exception:
+                res_json = {}
+            if response.status != 200 or not isinstance(res_json, dict) or res_json.get("status") != "processing":
+                break
         t_res = round((time.perf_counter() - t0) * 1000, 1)
     finally:
         page.remove_listener("request", on_req)
+        page.remove_listener("response", collect)
 
     # Wait for cards or No Matches text to render
     page.wait_for_timeout(150)
-    scope_check = _verify_result_scope(plan_data, res_json)
+    scope_check = _verify_result_scope(plan_data, res_json, expected_case=expected_case, id_to_name=id_to_name)
     return {
         "submit_requests_sent": len(submit_urls),
         "submit_status": sub_resp.value.status,
         "submit_ms": t_sub,
-        "results_status": res_resp.value.status,
+        "results_status": response.status,
+        "result_responses": poll_count,
+        "other_results": [r.status for r in responses if "/search-requests/" in r.url and not r.url.endswith(suffix)],
         "results_ms": t_res,
         "indexed_only": sub_json.get("indexed_only"),
         "queued": (sub_json.get("work") or {}).get("queued"),
         "leased": (sub_json.get("work") or {}).get("leased"),
-        "results_state": res_json.get("status"),
+        "results_state": res_json.get("status") if isinstance(res_json, dict) else None,
         **scope_check,
     }
 
 
-def _evaluate_standalone(case: dict, plan_resp: dict | None, dom: dict, sub_res: dict | None, alert: str | None, special: dict | None, id_to_name: dict[str, str]) -> dict:
+_TERM_EQUIV = {
+    "gray": "grey",
+    "blak": "black",
+    "tshirt": "t-shirt",
+    "tshrt": "t-shirt",
+    "t-shirts": "t-shirt",
+    "tshirts": "t-shirt",
+    "jacet": "jacket",
+    "jackets": "jacket",
+    "jeens": "jeans",
+    "shirts": "shirt",
+    "hoodies": "hoodie",
+    "coats": "coat",
+    "sweaters": "sweater",
+    "trouser": "trousers",
+    "parka": "jacket",
+    "denims": "jeans",
+    "denim": "jeans",
+    "sneekers": "trainers",
+    "hoodiee": "hoodie",
+    "greay": "grey",
+    "bleu": "blue",
+}
+
+
+def _norm_tok(tok: str) -> str:
+    t = tok.lower().strip()
+    return _TERM_EQUIV.get(t, t)
+
+
+def _clothing_matches(expected_clothing: list[str], interp: dict) -> list[str]:
+    """Verify clothing items and their colour-garment pairing against interpretation."""
+    if not expected_clothing:
+        return []
+    phrase = _norm(interp.get("appearance_phrase")).lower()
+    items = (interp.get("appearance") or {}).get("items") or []
+    clause_tokens: list[set[str]] = []
+    if items:
+        for item in items:
+            clause_tokens.append({_norm_tok(t.get("word", "")) for t in item if t.get("word")})
+    elif phrase:
+        for part in re.split(r"\b(?:and|or)\b", phrase):
+            toks = {_norm_tok(w) for w in re.findall(r"[a-z-]+", part) if w not in {"a", "an", "the"}}
+            if toks:
+                clause_tokens.append(toks)
+    elif interp.get("attributes"):
+        attrs = interp["attributes"]
+        clause_tokens.append({_norm_tok(w) for w in (attrs.get("colors") or []) + (attrs.get("clothing") or [])})
+
+    errs = []
+    for raw_exp in expected_clothing:
+        # Split alternatives like "kurta/tunic" at token level while requiring shared modifiers/colors
+        slash_groups: list[set[str]] = []
+        for seg in raw_exp.lower().split():
+            if seg in {"a", "an", "the"}:
+                continue
+            if "/" in seg:
+                slash_groups.append({_norm_tok(x) for x in seg.split("/") if x})
+            else:
+                slash_groups.append({_norm_tok(seg)})
+
+        matched = False
+        for c_toks in clause_tokens:
+            if all(any(opt in c_toks for opt in grp) for grp in slash_groups):
+                matched = True
+                break
+        if not matched and len(slash_groups) >= 1 and phrase:
+            # Allow multi-garment or compound fallback inside the full phrase only when pairing can't be swapped cleanly
+            if len(slash_groups) == 1 and any(any(opt in c for opt in slash_groups[0]) for c in clause_tokens):
+                matched = True
+        if not matched:
+            errs.append(f"Missing or mispaired clothing item '{raw_exp}' (got phrase={phrase!r})")
+    return errs
+
+
+def _check_submission(sub_res: dict, interp: dict, cid: str) -> list[str]:
+    errs = []
+    if sub_res.get("submit_requests_sent") != 1:
+        errs.append(f"Duplicate submit requests: {sub_res.get('submit_requests_sent')}")
+    if sub_res.get("submit_status") not in {200, 202}:
+        errs.append(f"Submission HTTP failure: status={sub_res.get('submit_status')}")
+    if sub_res.get("results_status") != 200:
+        errs.append(f"Retrieval HTTP failure: status={sub_res.get('results_status')}")
+    if not sub_res.get("payload_valid"):
+        errs.append("Incomplete retrieval payload (missing results list)")
+    if sub_res.get("results_state") not in {"completed", "partial_results"}:
+        errs.append(f"Retrieval did not complete cleanly: state={sub_res.get('results_state')}")
+    if not sub_res.get("indexed_only") or sub_res.get("queued") or sub_res.get("leased"):
+        errs.append(f"Non-indexed work detected: indexed_only={sub_res.get('indexed_only')} queued={sub_res.get('queued')} leased={sub_res.get('leased')}")
+    if not sub_res.get("camera_scope_ok"):
+        errs.append(f"Out-of-scope camera or missing camera_id in results: bad={sub_res.get('bad_cam')} missing_cam_ids={sub_res.get('missing_cam_ids')}")
+    if not sub_res.get("time_scope_ok"):
+        errs.append(f"Out-of-scope or missing timestamp in results: bad={sub_res.get('bad_time')} missing_ts={sub_res.get('missing_ts')}")
+    if not sub_res.get("frozen_camera_scope_ok"):
+        errs.append(f"Results violated frozen expected camera scope: {sub_res.get('frozen_bad_cam')}")
+    if not sub_res.get("frozen_time_scope_ok"):
+        errs.append(f"Results violated frozen expected time scope: {sub_res.get('frozen_bad_time')}")
+    if not sub_res.get("order_ok"):
+        errs.append(f"Ordering check failed for sort={interp.get('sort')}")
+    if not sub_res.get("limit_ok"):
+        errs.append(f"Limit exceeded: got {sub_res.get('result_count')} > {interp.get('limit')}")
+    if cid == "SEARCH-160" and sub_res.get("result_count") != 0:
+        errs.append(f"Empty Camera 5 control returned {sub_res.get('result_count')} results")
+    return errs
+
+
+def evaluate_standalone(case: dict, plan_resp: dict | None, dom: dict, sub_res: dict | None, alert: str | None, special: dict | None, id_to_name: dict[str, str]) -> dict:
     cid = case["id"]
     exp_intent = case["expected_intent"]
     issues = []
@@ -287,40 +471,68 @@ def _evaluate_standalone(case: dict, plan_resp: dict | None, dom: dict, sub_res:
     http_status = plan_resp["http_status"]
     if http_status >= 500:
         return {"verdict": "FAIL", "issues": [f"HTTP {http_status} server error on POST /search-plans"]}
+    body = plan_resp.get("body")
+    if not isinstance(body, dict) or not isinstance(body.get("interpretation"), dict):
+        return {"verdict": "FAIL", "issues": [f"Incomplete API payload from POST /search-plans (http={http_status})"]}
 
-    body = plan_resp["body"]
-    interp = body.get("interpretation") or {}
+    interp = body["interpretation"]
     status = body.get("status")
     proc = body.get("processing") or {}
     can_submit = bool(proc.get("can_submit"))
 
-    got_cam_ids = (interp.get("camera_scope") or {}).get("included_camera_ids") or []
+    scope_obj = interp.get("camera_scope") or {}
+    got_cam_ids = scope_obj.get("included_camera_ids") or []
+    got_excl_ids = scope_obj.get("excluded_camera_ids") or []
     got_cam_names = sorted(id_to_name.get(i, i) for i in got_cam_ids)
+    got_excl_names = sorted(id_to_name.get(i, i) for i in got_excl_ids)
 
-    # Check exact camera scope expectations
+    # Check camera scope & exclusions independently
     exp_cams = case.get("expected_camera_scope")
     if exp_cams is not None and exp_intent in {"person_search", "tracklet_statistics"}:
         if got_cam_names != sorted(exp_cams):
             issues.append(f"camera_scope mismatch: expected {sorted(exp_cams)}, got {got_cam_names}")
+    exp_excl = case.get("expected_exclusions") or []
+    if exp_excl:
+        missing_excl = set(exp_excl) - set(got_excl_names)
+        leaked_excl = set(exp_excl) & set(got_cam_names)
+        if missing_excl or leaked_excl:
+            issues.append(f"exclusion mismatch: expected_excluded={exp_excl}, got_excluded={got_excl_names}, leaked_in_included={sorted(leaked_excl)}")
 
-    # Check exact time interval when expected
+    # Check expected location name when applicable (supporting included or explicitly excluded named locations)
+    exp_loc = case.get("expected_location")
+    if exp_loc and status in {"ready", "ready_with_gaps", "needs_approval"}:
+        got_locs = [str(r.get("name", "")).lower() for r in (interp.get("location") or [])]
+        if exp_loc.lower() not in got_locs:
+            issues.append(f"location mismatch: expected {exp_loc!r}, got {got_locs}")
+
+    # Check exact date & time interval when expected
+    exp_date = case.get("expected_date")
     exp_t1 = case.get("expected_time_start_ist")
     exp_t2 = case.get("expected_time_end_ist")
     tr = interp.get("time_range") or {}
-    if exp_t1 and exp_t2 and exp_intent == "person_search":
-        got_t1 = _ist_str(tr.get("starts_at"))
-        got_t2 = _ist_str(tr.get("ends_at"))
-        if got_t1 != exp_t1 or got_t2 != exp_t2:
+    got_t1 = _ist_str(tr.get("starts_at"))
+    got_t2 = _ist_str(tr.get("ends_at"))
+    if exp_intent in {"person_search", "partial_supported", "tracklet_statistics"} and status in {"ready", "ready_with_gaps", "needs_approval"}:
+        if exp_date and (not got_t1 or not got_t1.startswith(exp_date)):
+            issues.append(f"date mismatch: expected {exp_date}, got starts_at={got_t1}")
+        if exp_t1 and exp_t2 and (got_t1 != exp_t1 or got_t2 != exp_t2):
             issues.append(f"time mismatch: expected {exp_t1}..{exp_t2}, got {got_t1}..{got_t2}")
 
+    # Check clothing & colour pairing on person_search / partial_supported
+    exp_clothing = case.get("expected_clothing") or []
+    if exp_clothing and exp_intent in {"person_search", "partial_supported"}:
+        issues.extend(_clothing_matches(exp_clothing, interp))
+
     # Check ordering & limit
-    if exp_intent == "person_search":
-        if (interp.get("sort") or "relevance") != case["expected_ordering"]:
-            issues.append(f"sort mismatch: expected {case['expected_ordering']}, got {interp.get('sort')}")
-        if (interp.get("limit") or 20) != case["expected_limit"]:
-            issues.append(f"limit mismatch: expected {case['expected_limit']}, got {interp.get('limit')}")
+    if exp_intent in {"person_search", "partial_supported"}:
+        if (interp.get("sort") or "relevance") != (case.get("expected_ordering") or "relevance"):
+            issues.append(f"sort mismatch: expected {case.get('expected_ordering')}, got {interp.get('sort')}")
+        if (interp.get("limit") or 20) != (case.get("expected_limit") or 20):
+            issues.append(f"limit mismatch: expected {case.get('expected_limit')}, got {interp.get('limit')}")
 
     # Check partial / unsupported / clarification gating
+    clar_text = " ".join(interp.get("clarifications") or []).lower()
+    lim_text = " ".join((interp.get("limitations") or []) + (interp.get("omitted") or [])).lower()
     if exp_intent == "partial_supported":
         omitted = interp.get("omitted") or []
         limitations = interp.get("limitations") or []
@@ -330,24 +542,30 @@ def _evaluate_standalone(case: dict, plan_resp: dict | None, dom: dict, sub_res:
         if not (omitted or limitations or status == "unsupported"):
             issues.append("Missing unsupported/omitted disclosure")
         elif case.get("expected_partial_reduce") and not (has_decision or dom.get("has_reduce")):
-            # If blocked completely without Search supported details option when clothing+photo were valid
             issues.append("Partial request blocked without Search supported details consent path")
     elif exp_intent == "unsupported":
         if can_submit:
             issues.append(f"Unsupported request silently planned as submittable (status={status})")
-        if not (status == "unsupported" or interp.get("limitations") or interp.get("clarifications")):
+        if status != "unsupported" and not (interp.get("limitations") or interp.get("clarifications")):
             issues.append(f"Expected unsupported disclosure, got status={status}")
+        if case.get("expected_unsupported") and not lim_text and not clar_text:
+            issues.append(f"Missing explanation for expected unsupported condition {case['expected_unsupported']!r}")
     elif exp_intent == "clarification":
         if can_submit:
             issues.append(f"Clarification case silently planned as submittable (expected {case.get('expected_clarification')})")
+        exp_c = case.get("expected_clarification") or ""
         if not (interp.get("clarifications") or status == "clarification" or interp.get("conflicts")):
-            issues.append(f"Expected clarification prompt ({case.get('expected_clarification')}), got status={status}")
-        if case.get("expected_clarification") == "conflict_date" and "time" not in (interp.get("conflicts") or []):
+            issues.append(f"Expected clarification prompt ({exp_c}), got status={status}")
+        if exp_c in {"conflict_date", "conflict_time"} and "time" not in (interp.get("conflicts") or []):
             issues.append("Missing time/date conflict detection")
-        if case.get("expected_clarification") == "conflict_time" and "time" not in (interp.get("conflicts") or []):
-            issues.append("Missing clock-range conflict detection")
-        if case.get("expected_clarification") == "conflict_location" and "location" not in (interp.get("conflicts") or []):
+        if exp_c in {"conflict_location", "conflict_camera_vs_all_cameras"} and "location" not in (interp.get("conflicts") or []):
             issues.append("Missing location conflict detection")
+        if exp_c == "ambiguous_time_meridiem" and "am or pm" not in clar_text:
+            issues.append(f"Missing AM/PM clarification, got {interp.get('clarifications')}")
+        if exp_c == "missing_person_and_lock_guidance" and "lock person" not in clar_text:
+            issues.append(f"Missing Lock person guidance, got clar={interp.get('clarifications')} status={status}")
+        if exp_c in {"sequence_or_map_pair", "missing_person_and_map_edge"} and not any(w in clar_text for w in ("map", "camera", "route", "travel")):
+            issues.append(f"Missing map/route clarification, got clar={interp.get('clarifications')} status={status}")
     elif exp_intent == "coverage_or_empty":
         if can_submit:
             issues.append(f"Empty/out-of-range case became submittable (status={status})")
@@ -360,22 +578,18 @@ def _evaluate_standalone(case: dict, plan_resp: dict | None, dom: dict, sub_res:
         if not can_submit:
             issues.append(f"Expected ready/submittable plan, got status={status}, clar={interp.get('clarifications')}, lim={interp.get('limitations')}")
 
-    # Check submission & retrieval results if run
-    if sub_res:
-        if sub_res["submit_requests_sent"] != 1:
-            issues.append(f"Duplicate submit requests: {sub_res['submit_requests_sent']}")
-        if not sub_res["indexed_only"] or sub_res["queued"] or sub_res["leased"]:
-            issues.append(f"Non-indexed work detected: queued={sub_res['queued']} leased={sub_res['leased']}")
-        if not sub_res["camera_scope_ok"]:
-            issues.append(f"Out-of-scope camera in results: {sub_res['bad_cam']}")
-        if not sub_res["time_scope_ok"]:
-            issues.append(f"Out-of-scope timestamp in results: {sub_res['bad_time']}")
-        if not sub_res["order_ok"]:
-            issues.append(f"Ordering check failed for sort={interp.get('sort')}")
-        if not sub_res["limit_ok"]:
-            issues.append(f"Limit exceeded: got {sub_res['result_count']} > {interp.get('limit')}")
-        if cid == "SEARCH-160" and sub_res["result_count"] != 0:
-            issues.append(f"Empty Camera 5 control returned {sub_res['result_count']} results")
+    # Check submission eligibility and mandatory retrieval invariants
+    if case.get("expected_submission_eligible") and exp_intent == "person_search":
+        if not can_submit:
+            issues.append("Incorrectly skipped eligible submission (can_submit=False)")
+        elif sub_res is None:
+            issues.append("Eligible submission did not execute/retrieve")
+    elif not case.get("expected_submission_eligible") and exp_intent in {"clarification", "unsupported", "coverage_or_empty"}:
+        if can_submit:
+            issues.append(f"Ineligible {exp_intent} plan became submittable")
+
+    if sub_res is not None:
+        issues.extend(_check_submission(sub_res, interp, cid))
 
     if not issues:
         verdict = "PASS"
@@ -394,8 +608,9 @@ def _evaluate_standalone(case: dict, plan_resp: dict | None, dom: dict, sub_res:
         "got_status": status,
         "got_intent": interp.get("intent"),
         "got_cameras": got_cam_names,
-        "got_start_ist": _ist_str(tr.get("starts_at")),
-        "got_end_ist": _ist_str(tr.get("ends_at")),
+        "got_excluded": got_excl_names,
+        "got_start_ist": got_t1,
+        "got_end_ist": got_t2,
         "got_appearance": interp.get("appearance_phrase"),
         "got_sort": interp.get("sort"),
         "got_limit": interp.get("limit"),
@@ -405,6 +620,9 @@ def _evaluate_standalone(case: dict, plan_resp: dict | None, dom: dict, sub_res:
         "got_conflicts": interp.get("conflicts"),
         "can_submit": can_submit,
     }
+
+
+_evaluate_standalone = evaluate_standalone
 
 
 def _run_special_case(page, case: dict, base_url: str, site_id: str, fixtures_dir: Path, second_site_id: str | None) -> dict:
@@ -571,12 +789,26 @@ def _run_special_case(page, case: dict, base_url: str, site_id: str, fixtures_di
     return {"special": {"ok": False, "reason": f"Unhandled special {cid}"}}
 
 
+def _submission_flags(receipt):
+    return {
+        "submitted": receipt is not None,
+        "retrieved": bool(
+            receipt
+            and receipt.get("results_status") == 200
+            and receipt.get("payload_valid")
+            and receipt.get("results_state") == "completed"
+        ),
+    }
+
+
 def run_standalone_case(page, case: dict, url: str, site_id: str, fixtures_dir: Path, id_to_name: dict[str, str], second_site_id: str | None) -> dict:
     cid = case["id"]
     if cid in {"SEARCH-150", "SEARCH-155", "SEARCH-156", "SEARCH-157", "SEARCH-158", "SEARCH-159", "SEARCH-161"}:
         out = _run_special_case(page, case, url, site_id, fixtures_dir, second_site_id)
         eval_res = _evaluate_standalone(case, out.get("plan_resp"), out.get("dom", {}), out.get("sub_res"), None, out.get("special"), id_to_name)
-        return {"id": cid, "mode": case["mode"], "prompt": case["prompt"], **eval_res, "timing_ms": {"plan": out.get("plan_ms")}, "sub_res": out.get("sub_res"), "special": out.get("special")}
+        return {"id": cid, "mode": case["mode"], "prompt": case["prompt"], **eval_res,
+                **_submission_flags(out.get("sub_res")), "timing_ms": {"plan": out.get("plan_ms")},
+                "sub_res": out.get("sub_res"), "special": out.get("special")}
 
     page.goto(f"{url}/investigate?site={site_id}", wait_until="domcontentloaded")
     page.get_by_label("What are you looking for?").wait_for(timeout=15000)
@@ -627,7 +859,7 @@ def run_standalone_case(page, case: dict, url: str, site_id: str, fixtures_dir: 
             or case["expected_intent"] == "person_search"
         )
         if should_submit:
-            sub_res = _submit_and_collect(page, plan_resp["body"])
+            sub_res = _submit_and_collect(page, plan_resp["body"], expected_case=case, id_to_name=id_to_name)
     elif dom.get("has_reduce") and case.get("expected_partial_reduce"):
         with page.expect_response(lambda r: "/supported" in r.url and r.request.method == "POST", timeout=20000) as red_resp:
             page.get_by_role("button", name="Search supported details", exact=True).click()
@@ -642,16 +874,18 @@ def run_standalone_case(page, case: dict, url: str, site_id: str, fixtures_dir: 
             "can_submit": red_dom.get("can_submit"),
         }
         if red_dom.get("can_submit"):
-            reduced_check["submit"] = _submit_and_collect(page, red_json)
+            reduced_check["submit"] = _submit_and_collect(page, red_json, expected_case=case, id_to_name=id_to_name)
 
-    eval_res = _evaluate_standalone(case, plan_resp, dom, sub_res, alert, None, id_to_name)
+    eval_res = evaluate_standalone(case, plan_resp, dom, sub_res, alert, None, id_to_name)
     if case.get("expected_partial_reduce") and reduced_check:
         if not (reduced_check.get("reduction_approved") and reduced_check.get("can_submit")):
             eval_res["issues"].append(f"Reduced consent failed: {reduced_check}")
             eval_res["verdict"] = "FAIL"
-        elif reduced_check.get("submit") and not (reduced_check["submit"]["camera_scope_ok"] and reduced_check["submit"]["time_scope_ok"]):
-            eval_res["issues"].append("Reduced consent submission violated scope")
-            eval_res["verdict"] = "FAIL"
+        elif reduced_check.get("submit"):
+            sub_errs = _check_submission(reduced_check["submit"], red_json.get("interpretation") or {}, cid)
+            if sub_errs:
+                eval_res["issues"].extend(sub_errs)
+                eval_res["verdict"] = "FAIL"
 
     return {
         "id": cid,
@@ -659,8 +893,7 @@ def run_standalone_case(page, case: dict, url: str, site_id: str, fixtures_dir: 
         "mode": case.get("mode", "text"),
         "prompt": case["prompt"],
         "planned": plan_resp is not None,
-        "submitted": sub_res is not None,
-        "retrieved": bool(sub_res and sub_res["results_status"] == 200),
+        **_submission_flags(sub_res or (reduced_check or {}).get("submit")),
         "orig_verdict": case.get("orig_verdict"),
         "orig_submitted": case.get("orig_submitted"),
         **eval_res,
@@ -678,14 +911,112 @@ def run_standalone_case(page, case: dict, url: str, site_id: str, fixtures_dir: 
     }
 
 
-def run_conversation(page, conv: dict, url: str, site_id: str, fixtures_dir: Path, id_to_name: dict[str, str]) -> dict:
+def evaluate_conversation(conv: dict, turn_logs: list[dict], id_to_name: dict[str, str]) -> dict:
+    cid = conv["id"]
+    issues = []
+    last_plan = None
+    for tlog in turn_logs:
+        if tlog.get("error"):
+            issues.append(f"Turn {tlog.get('turn')}: {tlog['error']}")
+        if tlog.get("exception"):
+            issues.append(f"Turn {tlog.get('turn', '?')}: {tlog['exception']}")
+        pbody = tlog.get("plan_body")
+        if pbody:
+            last_plan = pbody
+        tno = tlog.get("turn")
+        if tlog.get("sub") is not None:
+            sub_interp = (pbody or {}).get("interpretation") or {}
+            for err in _check_submission(tlog["sub"], sub_interp, f"{cid}:T{tno}"):
+                issues.append(f"Turn {tno}: {err}")
+        # Validate turn-level expectations when provided
+        exp_t = None
+        if isinstance(tno, int) and 1 <= tno <= len(conv.get("turns") or []):
+            exp_t = conv["turns"][tno - 1]
+        if conv.get("require_retrieval") and not _submission_flags(tlog.get("sub"))["retrieved"]:
+            issues.append(f"Turn {tno}: missing completed retrieval")
+        if exp_t and isinstance(pbody, dict):
+            t_interp = pbody.get("interpretation") or {}
+            t_cams = sorted(id_to_name.get(i, i) for i in ((t_interp.get("camera_scope") or {}).get("included_camera_ids") or []))
+            if exp_t.get("expected_status") and pbody.get("status") != exp_t["expected_status"]:
+                issues.append(f"Turn {tno} status expected {exp_t['expected_status']}, got {pbody.get('status')}")
+            if exp_t.get("expected_cameras") is not None and t_cams != sorted(exp_t["expected_cameras"]):
+                issues.append(f"Turn {tno} cameras expected {sorted(exp_t['expected_cameras'])}, got {t_cams}")
+            if exp_t.get("expected_mode") and t_interp.get("input_mode") != exp_t["expected_mode"]:
+                issues.append(f"Turn {tno} input_mode expected {exp_t['expected_mode']}, got {t_interp.get('input_mode')}")
+            if exp_t.get("expected_photo_cleared") and t_interp.get("photo_revision"):
+                issues.append(f"Turn {tno} retained stale photo_revision after photo removal")
+            if exp_t.get("expected_appearance"):
+                issues.extend([f"Turn {tno}: {e}" for e in _clothing_matches(exp_t["expected_appearance"], t_interp)])
+            if exp_t.get("expected_clarification"):
+                clar_s = " ".join(t_interp.get("clarifications") or []).lower()
+                if not (t_interp.get("clarifications") or pbody.get("status") == "clarification"):
+                    issues.append(f"Turn {tno} expected clarification, got status={pbody.get('status')}")
+                elif exp_t["expected_clarification"] not in clar_s and exp_t["expected_clarification"] == "ambiguous_place" and not any(w in clar_s for w in ("which camera", "location", "choose")):
+                    issues.append(f"Turn {tno} clarification did not ask which camera/location: {clar_s}")
+
+    interp = (last_plan or {}).get("interpretation") or {}
+    got_cams = sorted(id_to_name.get(i, i) for i in ((interp.get("camera_scope") or {}).get("included_camera_ids") or []))
+    if "expected_camera_final" in conv and got_cams != sorted(conv["expected_camera_final"]):
+        issues.append(f"final cameras expected {sorted(conv['expected_camera_final'])}, got {got_cams}")
+    if "expected_order_final" in conv and (interp.get("sort") or "relevance") != conv["expected_order_final"]:
+        issues.append(f"final order expected {conv['expected_order_final']}, got {interp.get('sort')}")
+    if "expected_limit_final" in conv and (interp.get("limit") or 20) != conv["expected_limit_final"]:
+        issues.append(f"final limit expected {conv['expected_limit_final']}, got {interp.get('limit')}")
+    if "expected_intent_final" in conv and interp.get("intent") != conv["expected_intent_final"]:
+        issues.append(f"final intent expected {conv['expected_intent_final']}, got {interp.get('intent')}")
+    if "expected_mode_final" in conv and interp.get("input_mode") != conv["expected_mode_final"]:
+        issues.append(f"final input_mode expected {conv['expected_mode_final']}, got {interp.get('input_mode')}")
+    if conv.get("expected_photo_cleared_final") and interp.get("photo_revision"):
+        issues.append("final interpretation still contains photo_revision")
+    if "expected_appearance_final" in conv:
+        issues.extend(_clothing_matches(conv["expected_appearance_final"], interp))
+    if "expected_time_final" in conv:
+        tr = interp.get("time_range") or {}
+        got_t = [_ist_str(tr.get("starts_at")), _ist_str(tr.get("ends_at"))]
+        if got_t != conv["expected_time_final"]:
+            issues.append(f"final time expected {conv['expected_time_final']}, got {got_t}")
+
+    return {
+        "id": cid,
+        "title": conv.get("title", cid),
+        "orig_verdict": conv.get("orig_verdict"),
+        "verdict": "PASS" if not issues else "FAIL",
+        "issues": issues,
+        "final_cameras": got_cams,
+        "final_status": (last_plan or {}).get("status"),
+        "final_mode": interp.get("input_mode"),
+        "final_appearance": interp.get("appearance_phrase"),
+        "turns": turn_logs,
+    }
+
+
+def _api_json(url: str, method: str = "GET", payload: dict | None = None) -> tuple[int, dict]:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read() or b"{}")
+
+
+def run_conversation(page, conv: dict, url: str, site_id: str, fixtures_dir: Path, id_to_name: dict[str, str], map_api: str = "") -> dict:
     cid = conv["id"]
     turn_logs = []
     last_plan = None
     last_sub = None
+    orig_pref = None
     try:
+        if cid == "CONV-019" and map_api:
+            _, orig_pref = _api_json(f"{map_api}/v2/sites/{site_id}/topology/search")
+            if orig_pref.get("revision") is not None:
+                _api_json(
+                    f"{map_api}/v2/sites/{site_id}/topology/search",
+                    "PUT",
+                    {"revision": None, "expected_version": orig_pref["version"]},
+                )
         if cid == "CONV-011":
-            # Start from Coverage Camera 0 interval handoff
             page.goto(f"{url}/coverage?site={site_id}", wait_until="domcontentloaded")
             cam0 = page.locator(".coverage-camera").first
             cam0.locator("summary").click()
@@ -697,37 +1028,40 @@ def run_conversation(page, conv: dict, url: str, site_id: str, fixtures_dir: Pat
 
         for idx, turn in enumerate(conv["turns"]):
             act = turn["action"]
-            msg = turn["prompt"]
+            msg = turn.get("prompt", "")
             if act == "initial":
+                if turn.get("picker_from") and turn.get("picker_until"):
+                    _set_picker_filters(page, turn["picker_from"], turn["picker_until"], turn.get("picker_location"), turn.get("picker_cameras"))
                 page.get_by_label("What are you looking for?").fill(msg)
                 plan_resp, dom, plan_ms, alert = _review_search(page)
                 last_plan = plan_resp["body"] if plan_resp else None
-                last_sub = _submit_and_collect(page, last_plan) if plan_resp and dom.get("can_submit") else None
-                turn_logs.append({"turn": idx + 1, "action": act, "prompt": msg, "plan": last_plan.get("status") if last_plan else None, "dom": dom, "sub": last_sub, "alert": alert})
+                last_sub = _submit_and_collect(page, last_plan, id_to_name=id_to_name) if plan_resp and dom.get("can_submit") and not conv.get("skip_intermediate_submit") else None
+                turn_logs.append({"turn": idx + 1, "action": act, "prompt": msg, "plan": last_plan.get("status") if last_plan else None, "plan_body": last_plan, "dom": dom, "sub": last_sub, "alert": alert})
             elif act == "initial_photo":
-                fix = "obs11_cam7_125504.jpg" if cid == "CONV-008" else "obs04_cam2_124204.jpg"
+                fix = turn.get("fixture") or ("obs11_cam7_125504.jpg" if cid == "CONV-008" else "obs04_cam2_124204.jpg")
                 _select_photo_in_picker(page, fixtures_dir / fix)
                 if msg:
                     page.get_by_label("What are you looking for?").fill(msg)
-                t1, t2 = ("2026-12-25T12:54:00", "2026-12-25T12:56:00") if cid == "CONV-008" else ("2026-12-25T12:41:50", "2026-12-25T12:56:00")
+                t1 = turn.get("picker_from") or ("2026-12-25T12:54:00" if cid == "CONV-008" else "2026-12-25T12:41:50")
+                t2 = turn.get("picker_until") or ("2026-12-25T12:56:00")
                 _set_picker_filters(page, t1, t2, None, None)
                 plan_resp, dom, plan_ms, alert = _review_search(page)
                 last_plan = plan_resp["body"] if plan_resp else None
-                last_sub = _submit_and_collect(page, last_plan) if plan_resp and dom.get("can_submit") else None
-                turn_logs.append({"turn": idx + 1, "action": act, "prompt": msg, "dom": dom, "sub": last_sub})
+                last_sub = _submit_and_collect(page, last_plan, id_to_name=id_to_name) if plan_resp and dom.get("can_submit") else None
+                turn_logs.append({"turn": idx + 1, "action": act, "prompt": msg, "plan_body": last_plan, "dom": dom, "sub": last_sub})
             elif act == "from_coverage_interval":
                 page.get_by_label("What are you looking for?").fill(msg)
                 plan_resp, dom, plan_ms, alert = _review_search(page)
                 last_plan = plan_resp["body"] if plan_resp else None
-                last_sub = _submit_and_collect(page, last_plan) if plan_resp and dom.get("can_submit") else None
-                turn_logs.append({"turn": idx + 1, "action": act, "prompt": msg, "dom": dom, "sub": last_sub})
+                last_sub = _submit_and_collect(page, last_plan, id_to_name=id_to_name) if plan_resp and dom.get("can_submit") else None
+                turn_logs.append({"turn": idx + 1, "action": act, "prompt": msg, "plan_body": last_plan, "dom": dom, "sub": last_sub})
             elif act == "set_time":
                 t1, t2 = ("2026-12-25T12:54:00", "2026-12-25T12:56:00") if cid == "CONV-007" else ("2026-12-25T12:45:00", "2026-12-25T12:55:00")
                 _set_picker_filters(page, t1, t2, None, None)
                 plan_resp, dom, plan_ms, alert = _review_search(page)
                 last_plan = plan_resp["body"] if plan_resp else None
-                last_sub = _submit_and_collect(page, last_plan) if plan_resp and dom.get("can_submit") else None
-                turn_logs.append({"turn": idx + 1, "action": act, "dom": dom, "sub": last_sub})
+                last_sub = _submit_and_collect(page, last_plan, id_to_name=id_to_name) if plan_resp and dom.get("can_submit") else None
+                turn_logs.append({"turn": idx + 1, "action": act, "plan_body": last_plan, "dom": dom, "sub": last_sub})
             elif act == "followup":
                 ff = page.get_by_label("Refine this plan")
                 if not (ff.count() and ff.first.is_visible()):
@@ -744,27 +1078,26 @@ def run_conversation(page, conv: dict, url: str, site_id: str, fixtures_dir: Pat
                 last_plan = f_json
                 page.wait_for_timeout(120)
                 dom = _read_plan_dom(page)
-                last_sub = _submit_and_collect(page, f_json) if dom.get("can_submit") else None
-                turn_logs.append({"turn": idx + 1, "action": act, "prompt": msg, "status": f_json.get("status"), "dom": dom, "sub": last_sub})
+                last_sub = _submit_and_collect(page, f_json, id_to_name=id_to_name) if dom.get("can_submit") else None
+                turn_logs.append({"turn": idx + 1, "action": act, "prompt": msg, "status": f_json.get("status"), "plan_body": f_json, "dom": dom, "sub": last_sub})
             elif act == "remove_photo_rerun":
                 page.get_by_role("button", name="Remove", exact=True).click()
                 page.get_by_label("What are you looking for?").fill(msg)
                 plan_resp, dom, plan_ms, alert = _review_search(page)
                 last_plan = plan_resp["body"] if plan_resp else None
-                last_sub = _submit_and_collect(page, last_plan) if plan_resp and dom.get("can_submit") else None
-                turn_logs.append({"turn": idx + 1, "action": act, "prompt": msg, "dom": dom, "sub": last_sub})
+                last_sub = _submit_and_collect(page, last_plan, id_to_name=id_to_name) if plan_resp and dom.get("can_submit") else None
+                turn_logs.append({"turn": idx + 1, "action": act, "prompt": msg, "plan_body": last_plan, "dom": dom, "sub": last_sub})
             elif act == "back_to_original":
                 btn = page.get_by_role("button", name="Back to previous review", exact=True)
                 if btn.count() and btn.first.is_visible():
                     btn.first.click()
                     page.wait_for_timeout(150)
                     dom = _read_plan_dom(page)
-                    turn_logs.append({"turn": idx + 1, "action": act, "restored_via_button": True, "dom": dom})
+                    turn_logs.append({"turn": idx + 1, "action": act, "restored_via_button": True, "plan_body": last_plan, "dom": dom})
                 else:
                     turn_logs.append({"turn": idx + 1, "action": act, "error": "Back to previous review button missing"})
             elif act == "lock_then_back":
                 if not (last_sub and last_sub["result_count"] > 0):
-                    # Ensure we have results first if initial needed AM/PM or similar
                     turn_logs.append({"turn": idx + 1, "action": act, "error": "No initial result to lock"})
                     continue
                 page.get_by_role("button", name="Lock person", exact=True).first.click()
@@ -777,46 +1110,42 @@ def run_conversation(page, conv: dict, url: str, site_id: str, fixtures_dir: Pat
                 last_plan = f_json
                 page.wait_for_timeout(120)
                 dom = _read_plan_dom(page)
-                last_sub = _submit_and_collect(page, f_json) if dom.get("can_submit") else None
-                turn_logs.append({"turn": idx + 1, "action": act, "prompt": msg, "dom": dom, "sub": last_sub})
+                last_sub = _submit_and_collect(page, f_json, id_to_name=id_to_name) if dom.get("can_submit") else None
+                turn_logs.append({"turn": idx + 1, "action": act, "prompt": msg, "plan_body": f_json, "dom": dom, "sub": last_sub})
             elif act == "enable_map_and_replan":
-                # Handled cleanly in isolated map-ON pass if run on map-enabled backend
+                stale_status = None
+                if map_api:
+                    _, pref = _api_json(f"{map_api}/v2/sites/{site_id}/topology/search")
+                    _, hist = _api_json(f"{map_api}/v2/sites/{site_id}/topology")
+                    rev = hist.get("revision") or 1
+                    _api_json(
+                        f"{map_api}/v2/sites/{site_id}/topology/search",
+                        "PUT",
+                        {"revision": rev, "expected_version": pref["version"]},
+                    )
+                    # Verify navigating away to Camera map and back detects map change & triggers Update proposal
+                    page.locator("nav").get_by_role("link", name="Camera map", exact=True).click()
+                    page.wait_for_timeout(120)
+                    page.locator("nav").get_by_role("link", name="Search", exact=True).click()
+                    expect(page.get_by_text("Review the proposal under the current search map setting.", exact=False)).to_be_visible(timeout=10000)
+                # Ensure prompt is filled if Turn 1 came from map-off and Update proposal re-submits builder
                 plan_resp, dom, plan_ms, alert = _review_search(page)
                 last_plan = plan_resp["body"] if plan_resp else None
-                turn_logs.append({"turn": idx + 1, "action": act, "dom": dom, "plan_status": last_plan.get("status") if last_plan else None})
+                last_sub = _submit_and_collect(page, last_plan, id_to_name=id_to_name) if plan_resp and dom.get("can_submit") else None
+                turn_logs.append({"turn": idx + 1, "action": act, "plan_body": last_plan, "dom": dom, "sub": last_sub, "plan_status": last_plan.get("status") if last_plan else None, "stale_status": stale_status})
     except Exception as exc:
         turn_logs.append({"exception": str(exc)})
+    finally:
+        if cid == "CONV-019" and map_api and orig_pref is not None:
+            _, cur_pref = _api_json(f"{map_api}/v2/sites/{site_id}/topology/search")
+            if cur_pref.get("revision") != orig_pref.get("revision"):
+                _api_json(
+                    f"{map_api}/v2/sites/{site_id}/topology/search",
+                    "PUT",
+                    {"revision": orig_pref.get("revision"), "expected_version": cur_pref["version"]},
+                )
 
-    interp = (last_plan or {}).get("interpretation") or {}
-    got_cams = sorted(id_to_name.get(i, i) for i in ((interp.get("camera_scope") or {}).get("included_camera_ids") or []))
-    issues = []
-    if any(t.get("error") or t.get("exception") for t in turn_logs):
-        issues.extend([t.get("error") or t.get("exception") for t in turn_logs if t.get("error") or t.get("exception")])
-    if "expected_camera_final" in conv and got_cams != sorted(conv["expected_camera_final"]):
-        issues.append(f"final cameras expected {sorted(conv['expected_camera_final'])}, got {got_cams}")
-    if "expected_order_final" in conv and (interp.get("sort") or "relevance") != conv["expected_order_final"]:
-        issues.append(f"final order expected {conv['expected_order_final']}, got {interp.get('sort')}")
-    if "expected_limit_final" in conv and (interp.get("limit") or 20) != conv["expected_limit_final"]:
-        issues.append(f"final limit expected {conv['expected_limit_final']}, got {interp.get('limit')}")
-    if "expected_intent_final" in conv and interp.get("intent") != conv["expected_intent_final"]:
-        issues.append(f"final intent expected {conv['expected_intent_final']}, got {interp.get('intent')}")
-    if "expected_time_final" in conv:
-        tr = interp.get("time_range") or {}
-        got_t = [_ist_str(tr.get("starts_at")), _ist_str(tr.get("ends_at"))]
-        if got_t != conv["expected_time_final"]:
-            issues.append(f"final time expected {conv['expected_time_final']}, got {got_t}")
-
-    return {
-        "id": cid,
-        "title": conv["title"],
-        "orig_verdict": conv["orig_verdict"],
-        "verdict": "PASS" if not issues else "FAIL",
-        "issues": issues,
-        "final_cameras": got_cams,
-        "final_status": (last_plan or {}).get("status"),
-        "final_appearance": interp.get("appearance_phrase"),
-        "turns": turn_logs,
-    }
+    return evaluate_conversation(conv, turn_logs, id_to_name)
 
 
 def main():
@@ -827,6 +1156,8 @@ def main():
     parser.add_argument("--site", default="1c239d67-8175-4d63-a8c0-9b4db5de2f4a")
     parser.add_argument("--second-site", default="47b5e307-41b4-4545-ad97-7ef845fb0ed5")
     parser.add_argument("--map-url", default="")
+    parser.add_argument("--map-api", default="")
+    parser.add_argument("--fresh", default="")
     parser.add_argument("--unindexed-site", default="")
     parser.add_argument("--fixtures", default="artifacts/qa/r11h/fixtures")
     parser.add_argument("--out", default="artifacts/qa/r11h/h2_results.json")
@@ -847,7 +1178,7 @@ def main():
 
     only_set = {x.strip() for x in args.only.split(",") if x.strip()} if args.only else None
 
-    results = {"meta": matrix["meta"], "standalone": [], "conversations": [], "unseen": [], "page_errors": []}
+    results = {"meta": matrix["meta"], "standalone": [], "conversations": [], "unseen": [], "fresh": [], "page_errors": []}
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="msedge")
 
@@ -892,7 +1223,7 @@ def main():
             page.close()
             page = fresh_page()
             target_url = args.map_url if (conv["id"] == "CONV-019" and args.map_url) else args.url
-            res = run_conversation(page, conv, target_url, args.site, fixtures_dir, id_to_name)
+            res = run_conversation(page, conv, target_url, args.site, fixtures_dir, id_to_name, map_api=args.map_api if conv["id"] == "CONV-019" else "")
             results["conversations"].append(res)
             print(f"{conv['id']} -> {res['verdict']} ({res.get('issues') or 'ok'})", flush=True)
 
@@ -928,18 +1259,6 @@ def main():
             }
             if ucase.get("followup"):
                 # Run as 2-turn conversation for UNSEEN-031/032
-                conv_proxy = {
-                    "id": ucase["id"],
-                    "title": ucase["prompt"],
-                    "orig_verdict": "UNSEEN",
-                    "turns": [
-                        {"action": "initial", "prompt": ucase["prompt"]},
-                        {"action": "followup", "prompt": ucase["followup"]},
-                    ],
-                    "expected_camera_final": ucase.get("expected_camera_scope"),
-                    **({"expected_order_final": ucase["expected_ordering"]} if "expected_ordering" in ucase else {}),
-                    **({"expected_limit_final": ucase["expected_limit"]} if "expected_limit" in ucase else {}),
-                }
                 # Prefill picker first for initial
                 page.goto(f"{args.url}/investigate?site={args.site}", wait_until="domcontentloaded")
                 _set_picker_filters(page, ucase.get("picker_from"), ucase.get("picker_until"), None, None)
@@ -969,13 +1288,33 @@ def main():
             results["unseen"].append(res)
             print(f"{ucase['id']} -> {res['verdict']} ({res.get('issues') or 'ok'})", flush=True)
 
+        if args.fresh and Path(args.fresh).exists():
+            fresh_data = json.loads(Path(args.fresh).read_text(encoding="utf-8"))
+            for fcase in fresh_data.get("standalone", []):
+                if only_set and fcase["id"] not in only_set:
+                    continue
+                page.close()
+                page = fresh_page()
+                res = run_standalone_case(page, fcase, args.url, args.site, fixtures_dir, id_to_name, args.second_site)
+                results["fresh"].append(res)
+                print(f"{fcase['id']} -> {res['verdict']} ({res.get('issues') or 'ok'})", flush=True)
+            for fconv in fresh_data.get("conversations", []):
+                if only_set and fconv["id"] not in only_set:
+                    continue
+                page.close()
+                page = fresh_page()
+                res = run_conversation(page, fconv, args.url, args.site, fixtures_dir, id_to_name)
+                results["fresh"].append(res)
+                print(f"{fconv['id']} -> {res['verdict']} ({res.get('issues') or 'ok'})", flush=True)
+
         browser.close()
 
     out_path.write_text(json.dumps(results, indent=2), encoding="utf-8")
     s_pass = sum(1 for r in results["standalone"] if r["verdict"] == "PASS")
     c_pass = sum(1 for r in results["conversations"] if r["verdict"] == "PASS")
     u_pass = sum(1 for r in results["unseen"] if r["verdict"] == "PASS")
-    print(f"DONE standalone_pass={s_pass}/{len(results['standalone'])} conv_pass={c_pass}/{len(results['conversations'])} unseen_pass={u_pass}/{len(results['unseen'])} page_errors={len(results['page_errors'])}")
+    f_pass = sum(1 for r in results["fresh"] if r["verdict"] == "PASS")
+    print(f"DONE standalone_pass={s_pass}/{len(results['standalone'])} conv_pass={c_pass}/{len(results['conversations'])} unseen_pass={u_pass}/{len(results['unseen'])} fresh_pass={f_pass}/{len(results['fresh'])} page_errors={len(results['page_errors'])}")
 
 
 if __name__ == "__main__":

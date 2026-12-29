@@ -27,7 +27,7 @@ from app.api.runs import SessionDep
 from app.api.search_photos import photo_revision
 from app.search.archive_ranking import ranking_info
 from app.search.prompts import _local_time, interpret
-from app.search.refinement import merge_followup
+from app.search.refinement import followup_mode, merge_followup
 from app.storage.database import get_settings
 from app.storage.map_search import require_available, search_preference
 from app.storage.scheduler import inspect_scope
@@ -275,6 +275,7 @@ def _features():
 def describe_input(parsed, revision):
     if not revision:
         parsed.pop("retrieval", None)
+        parsed.pop("photo_revision", None)
         parsed["input_mode"] = "text"
         return
     if parsed.get("status") == "unsupported":
@@ -377,6 +378,26 @@ def _limit_to_coverage_camera(parsed, camera_id, cameras):
     scope["basis"] = "user_reviewed"
 
 
+def _requested_mode(prompt):
+    mode = followup_mode(prompt)
+    if mode == "conflict":
+        raise HTTPException(422, "Should I keep the photo or use text only?")
+    return mode
+
+
+def _apply_mode(parsed, mode, revision):
+    if mode == "image":
+        if not revision:
+            raise HTTPException(422, "Choose a photo before switching to image only.")
+        parsed.pop("appearance", None)
+        parsed["appearance_phrase"] = ""
+        parsed["attributes"] = {"colors": [], "clothing": []}
+    elif mode == "text" and not (
+        parsed.get("appearance_phrase") or any((parsed.get("attributes") or {}).values())
+    ):
+        raise HTTPException(422, "Describe the person before switching to text only.")
+
+
 class InitialRequest(PromptRequest):
     draft_prompt: Prompt | None = None
 
@@ -384,7 +405,8 @@ class InitialRequest(PromptRequest):
 @router.post("")
 def plan_prompt(site: UUID, body: InitialRequest, db: SessionDep, http: Request):
     timezone, locations, cameras, topology = _site_context(db, site)
-    revision = photo_revision(site, http)
+    mode = _requested_mode(body.prompt) if body.draft_prompt else None
+    revision = None if mode == "text" else photo_revision(site, http)
     if not body.prompt and not revision:
         raise HTTPException(422, "Add a photo or describe the person.")
 
@@ -411,6 +433,7 @@ def plan_prompt(site: UUID, body: InitialRequest, db: SessionDep, http: Request)
         turns.append({"role": "user", "prompt": body.draft_prompt})
         parsed = parse_turn(body.prompt, 1, previous.get("time_range"))
         parsed = merge_followup(previous, parsed, body.prompt)
+        _apply_mode(parsed, mode, revision)
         if previous.get("omitted") and not body.prompt.lower().startswith(
             ("actually", "instead", "replace")
         ):
@@ -764,7 +787,12 @@ def refine_prompt(
     if previous_row is None:
         raise HTTPException(404, "Unknown prompt search plan")
     require_reviewed(previous_row["interpretation"])
-    revision = photo_revision(site, http, previous_row["interpretation"] or {})
+    mode = _requested_mode(body.prompt)
+    revision = (
+        None
+        if mode == "text"
+        else photo_revision(site, http, previous_row["interpretation"] or {})
+    )
     conversation = list(previous_row["prompt_turns"] or [])
     if not conversation and previous_row["original_prompt"]:
         conversation.append({"role": "user", "prompt": previous_row["original_prompt"]})
@@ -792,6 +820,7 @@ def refine_prompt(
         interpretation["omitted"] = list(
             dict.fromkeys(previous.get("omitted", []) + parsed.get("omitted", []))
         )
+    _apply_mode(interpretation, mode, revision)
     describe_input(interpretation, revision)
     preserve_cameras = (
         body.preserve_cameras

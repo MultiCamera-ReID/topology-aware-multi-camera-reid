@@ -83,7 +83,7 @@ export function usePhotoPicker(
     window.addEventListener("paste", paste);
     return () => window.removeEventListener("paste", paste);
   });
-  function remove(keepOrigin = false) {
+  function remove(keepOrigin = false, notify = true) {
     playbackSource.current = keepOrigin;
     if (!keepOrigin) clearOrigin?.();
     generation.current++;
@@ -96,7 +96,7 @@ export function usePhotoPicker(
     crop(undefined);
     report("");
     warn("");
-    invalidate();
+    if (notify) invalidate();
   }
   async function attach(item?: File, playback = false) {
     if (!item || busy) return;
@@ -502,6 +502,7 @@ export function usePhotoPicker(
     panel,
     thumbnail,
     remove,
+    detach: () => remove(false, false),
     ready: !!chosen,
     blocked: !!progress || (!!source && !chosen),
     events: {

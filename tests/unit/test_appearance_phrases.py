@@ -26,7 +26,16 @@ def parse(text, turn=0):
             "navy hoodie and light grey trousers",
             "a navy hoodie and light grey trousers",
         ),
-        ("glasses and blue hat", "glasses and a blue hat"),
+        ("blue hat", "a blue hat"),
+        ("navy blue jacket", "a navy blue jacket"),
+        ("black and white striped shirt", "a black and white striped shirt"),
+        ("dark coloured trousers", "dark coloured trousers"),
+        ("crimson coat and dark denim", "a crimson coat and dark jeans"),
+        ("kurta or long tunic in white", "a white kurta or a white long tunic"),
+        (
+            "bright orange safety vest and neon green hardhat",
+            "a bright orange safety vest and a neon green hardhat",
+        ),
         ("white tshrt and khaki trousers", "a white t-shirt and khaki trousers"),
         (
             "blue denim jacket and black trousers",

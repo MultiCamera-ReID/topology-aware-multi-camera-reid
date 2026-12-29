@@ -6,7 +6,69 @@ from uuid import uuid4
 import pytest
 from app.api import search_plans
 from app.search.prompts import interpret
+from app.search.refinement import followup_mode
 from fastapi import HTTPException
+
+
+@pytest.mark.parametrize(
+    "word",
+    "watch watches wristwatch wristwatches gloves glove necklace necklaces bracelet "
+    "bracelets glasses eyeglasses sunglasses earring earrings belt belts".split(),
+)
+def test_accessory_requires_consent(word):
+    result = parse(f"Blue jacket with {word} on Camera 2 yesterday")
+    assert result["appearance_phrase"] == "a blue jacket"
+    assert result["omitted"] == [f"with {word}"]
+    with pytest.raises(HTTPException):
+        search_plans.require_reviewed(result)
+
+
+def test_watch_camera_is_not_an_accessory():
+    assert not parse("Watch Camera 2 yesterday")["omitted"]
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Do not remove the photo",
+        "Don't remove the image",
+        "Don’t drop this picture",
+        "Do not switch to text only",
+        "Keep the photo",
+        "Keep this photo and change the description",
+        "Use the same image but only Camera 7",
+        "Without changing the photo, search Camera 3",
+    ],
+)
+def test_keep_photo(prompt):
+    assert followup_mode(prompt) is None
+
+
+@pytest.mark.parametrize("prompt", ["Remove the photo", "Remove this image", "Search by text only"])
+def test_text_only_requires_a_description(prompt):
+    mode = followup_mode(prompt)
+    assert mode == "text"
+    with pytest.raises(HTTPException, match="Describe the person"):
+        search_plans._apply_mode({}, mode, None)
+
+
+def test_image_only_clears_text_but_keeps_scope():
+    result = parse("Blue jacket on Camera 2 yesterday", photo=True)
+    mode = followup_mode("Remove the description and use the photo only")
+    assert mode == "image"
+    search_plans._apply_mode(result, mode, 1)
+    search_plans.describe_input(result, 1)
+    assert result["input_mode"] == "image"
+    assert not result.get("appearance_phrase") and not any(result["attributes"].values())
+    assert result["camera_scope"]["included_camera_ids"] == ["b"]
+    assert result["time_range"]
+    with pytest.raises(HTTPException, match="Choose a photo"):
+        search_plans._apply_mode(result, mode, None)
+
+
+def test_conflicting_followup_needs_clarification():
+    with pytest.raises(HTTPException, match="keep the photo"):
+        search_plans._requested_mode("Keep this photo and use text only")
 
 
 def parse(prompt, photo=False):
@@ -41,6 +103,12 @@ def parse(prompt, photo=False):
         ("Blue jacket and red backpack", "a blue jacket", "red backpack"),
         ("Yellow hoodie with a black backpack", "a yellow hoodie", "a black backpack"),
         ("red jacket walking to the left", "a red jacket", "walking to the left"),
+        ("Person wearing glasses and blue hat", "a blue hat", "wearing glasses"),
+        ("Black jacket without a bag", "a black jacket", "without a bag"),
+        ("Guy wearing dark jacket no backpack", "a dark jacket", "no backpack"),
+        ("Someone in white shirt without a backpack", "a white shirt", "without a backpack"),
+        ("Two people wearing blue jackets", "a blue jacket", "Two people"),
+        ("A person wearing jeans and not carrying anything", "jeans", "not carrying anything"),
     ],
 )
 def test_supported_review(text, phrase, omitted, photo):
@@ -61,7 +129,7 @@ def test_supported_review(text, phrase, omitted, photo):
         "Not wearing a red jacket",
         "Everyone except people in black",
         "Red top and no hat",
-        "Black jacket without a bag",
+        "Not wearing white shoes",
         "top 5 people in a red jacket without blue jeans",
         "Person loitering for 5 minutes",
         "Person carrying a cardboard box",
@@ -117,3 +185,17 @@ def test_invalid_confirmation_never_builds_review(monkeypatch):
             search_plans.approve_supported(site, plan, decision, db, MagicMock())
         assert exc.value.status_code == 409
     db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Person wearing glasses",
+        "Two people walking down the stairs",
+    ],
+)
+def test_unsupported_accessory_or_group_without_clothing_or_photo(text):
+    result = parse(text + " yesterday", photo=False)
+    assert result["status"] == "unsupported"
+    assert result["limitations"]
+    assert parse(text + " yesterday", photo=True)["omitted"]
