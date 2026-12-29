@@ -645,3 +645,292 @@ Add new items below as the product review continues. Use `Proposed` until the us
 | EDIT-026 | Clarify camera coverage, recording gaps and playback and search actions during the owner review. | 2026-12-28 |
 | EDIT-027 | Explain indexing readiness and schedule the remaining preview footage. | 2026-12-28 |
 | EDIT-028 to EDIT-040 | Owner reviewed the seven-tab improvements, saved journeys and navigation. Scheduled in the R10 plan before M16. | 2026-12-28 |
+| EDIT-041 to EDIT-048 | Pre-R10k hands-on operator review across all seven tabs, isolated `0030` backend, responsive viewports and D-01 re-verification. | 2026-12-29 |
+
+## Pre-R10k operator review — usability and functional findings
+
+### Environment and review scope
+
+- **Date:** 2026-12-29
+- **Git revision reviewed:** Branch `projectV2` at `6a36f3d` (R10j; prior `cd6a0f9` R10i, `9781463` R10h), including uncommitted working-tree changes in `web/archive.tsx`, `web/archive.css`, `scripts/processing/r8a_browser.py`, and untracked `scripts/processing/sidebar_map_browser.py` (`git diff --stat`: `+416/-73` lines).
+- **Primary preview (`http://127.0.0.1:5177/?site=1c239d67-8175-4d63-a8c0-9b4db5de2f4a`):** Frontend container `personreid-r0-web-1` serves the current working-tree build (`EDIT-039`/`040`, collapsible sidebar, searchable `SitePicker`, R10e History pins/filters). Backend container `personreid-r0-backend-1` (`127.0.0.1:8004`) runs PostgreSQL migration `0029_investigation_metadata`, so `GET /v2/sites` returns `200` with 15 mixed walkthrough/demo/QA/SCOUT sites and omits `X-Site-Access-Mode` and `site_kind`.
+- **Isolated current-code preview (`http://127.0.0.1:5198/`):** Reverse proxy to `127.0.0.1:8058` running image `personreid-r0-backend` with host `app/` and `alembic/` mounted read-only, cloned `r8c_testing` PostgreSQL database (`pre_r10k_qa`) upgraded `0027 -> 0030_archive_site_classification`, copied 111.59 MiB disposable `r8b-qa-42fd5b51` archive + disposable 2-camera Setup folder, and native CPU `.venv-worker`.
+- **Dataset and browser:** Local SCOUT Sequence 1 eight-camera site (`1c239d67-8175-4d63-a8c0-9b4db5de2f4a`, read-only) plus isolated disposable 3-camera `r8b-qa-42fd5b51` (`37bad73f-500e-4720-a3d1-bc61d77ced14`) and newly created disposable sites. Microsoft Edge via Playwright at `1440 × 900`, `1366 × 768`, `1440 × 360` (short desktop), `720 × 450` (200% zoom viewport simulation), and `390 × 844` (emulated touch via `has_touch=True`).
+
+### Seven-tab summary
+
+| Tab / Area | Features exercised | Outcome | Biggest operator difficulty / finding | Priority |
+|---|---|---|---|---|
+| Cameras | 1/4/8/9/16/25 layouts, paging, Expand / Back to grid, Restart, Pause all, 2× speed, seek, gap tiles, `Play footage` dialog, `Find this person` (hover, keyboard, touch, crop, retry, cancel) | Partial fail | `Play footage` (`Camera 2 · 12:45:00`) stayed `readyState: 0` past 5 s due to synchronous 960p re-encoding (`EDIT-043`) | P1 |
+| Coverage | Recording date, recorded hours vs full day, 5 mutually exclusive readiness counters, `Can watch`, minute/camera filters, `Clear filters`, `Search this interval` + return | Pass with friction | Action buttons (`Latest date`, `Show incomplete cameras and gaps`, `Show full day`, `Check indexing`) render with 0 border/background/padding like plain text (`EDIT-046`) | P2 |
+| Search & results | Text-only, photo-only (upload + paused frame), combined, D-01 cold/warm timings, dblclick guard, manual crop, invalid file, missing date, conflict date, overnight, zero footage, follow-ups, `Why this result?` | Partial fail | Prompt dates like `24 December 2026` do not trigger date conflict with `2026-12-25` picker (`EDIT-044`); duplicate `Set date and time` & `0% searchable` at `<1%` (`EDIT-046`, `EDIT-047`) | P1 |
+| History, Lock & Journey | History list, R10e `Pin search` / `Pinned searches` / filter form / `Rename` UI, reopen without new search, Lock person, Review/Accept/Reject/Undo/Save/detour, `Save and preview` vs `Preview last saved review`, PNG/PDF export | Partial fail | Export preview/PNG/PDF still formats dates as `25/12/2026, 12:46:04 pm IST` (`EDIT-045`); tiny `35×65 px` distant crops appear gray and duplicate `cam_0` export labels lack location (`EDIT-048`) | P1 |
+| Camera map | Diagram/List toggle, zoom, drag, Undo/Redo, auto-arrange, tab detour + sidebar collapse draft preservation, Save draft, `Review changes` -> `Publish map`, `Use this map for search`, `Version history` | Pass | Verified draft isolation across detours/collapse, publication, active switch, and Search plan; minor copy wording differences across map tools | P3 |
+| Setup & indexing | Create site, folder browser (`Change` / `Choose folder`), nonexistent folder error, first-frame preview, live worker `0 -> 12/24 s` (`50%`) progression, camera switch, `Check registered files` | Partial fail | Literal `?` in `Check registered files` (`0 missing ? 0 changed ? 0 need review`) and legacy `DD/MM/YYYY` / tz-missing timestamps (`EDIT-045`); full-width stacked folder buttons (`EDIT-046`) | P1 |
+| Storage | All 4 labelled areas, reserve/allowance math, dirty Retention preservation, cleanup preview & cancel, reset preview & cancel, simulated low-disk / exhausted limit / unknown disk states | Partial fail | `aria-label="Review cleanup"` mismatches visible `"Preview cleanup"` text (`EDIT-045`); note `R10j` isolated cleanup+rebuild passed separately and destructive run was not repeated on `5177` | P2 |
+
+### Cross-tab, navigation and shared header findings
+
+- **Pass:** Searchable `SitePicker` (`Find site...`) filters mixed-case queries cleanly without navigating while typing, shows `No sites found` on misses, supports `ArrowUp`/`ArrowDown`/`Enter`/`Escape` (restoring focus to `.siteTrigger`) and touch taps, and closes on outside click; desktop collapsible sidebar (`210 px -> 68 px`) keeps logo/toggle sticky on scroll, focuses the toggle on switch, shows unclipped tooltips on hover/focus, and persists across reloads; `1440 × 360` scrolls nav independently; `390 × 844` touch drawer (`Menu` -> 7 items -> `ArrowDown`/`End`/`Escape` -> focus restored) and `720 × 450` simulated 200% zoom have zero horizontal overflow; isolated `0030` operator mode hides classified `demo`/`qa` sites, returns HTTP `403` on `/v2/sites/{id}*`, and blocks restricted deep links with `"Site unavailable or restricted"` and no fallback; rapid site switch ignores delayed prior-site `/archive`; 503 site refresh recovers via `Try again`; Coverage interval / History / Paused frame return paths keep original Search drafts isolated.
+- **Confirmed defects found across tabs:**
+  - **Uncaught storage exceptions (`EDIT-041`):** Blocking `localStorage` throws at `web/archive.tsx#L215` before the workspace mounts (only `readSidebarCollapsed`/`writeSidebarCollapsed` and `clearTemporarySiteState` handle storage errors).
+  - **Primary preview backend mismatch & entry site (`EDIT-042`):** `5177` backend runs `0029`, so `/` opens empty `R1 Browser Walkthrough` instead of an ordinary operational archive.
+  - **Multiple `<main>` landmarks (`EDIT-045`):** Hidden `inert` kept-alive workspaces still mount `<main>` elements in the DOM alongside the active workspace.
+  - **Narrow `SitePicker` chevron alignment (`EDIT-046`):** At `390 × 844`, the `.siteTrigger` down chevron renders on the left edge opposite right-shifted site text in `p2_mobile_390.png` and `p2_mobile_site_picker.png`.
+
+### Counts summary
+
+- **Confirmed functional / code defects:** 5 (`EDIT-041`, `EDIT-042`, `EDIT-043`, `EDIT-044`, `EDIT-045`).
+- **Usability improvements:** 3 (`EDIT-046`, `EDIT-047`, `EDIT-048`, covering multiple grouped surface improvements).
+- **Blocked or pending checks:** 4 (actual browser-chrome 200% zoom via Chrome DevTools MCP blocked by missing `DevToolsActivePort`; 22/25-camera Sequence 2 throughput/sync awaiting external HDD; admin UI `SiteForm` classification dropdown visually unexercised under `ARCHIVE_ALLOW_TEST_SITES=1` browser modal; History `Rename` edit submission left read-only on `5177` / unsubmitted in automated run though button/form verified present).
+
+---
+
+### EDIT-041 | Handle blocked browser storage across site, draft and map state
+
+- **Priority:** `P0` (application mount crash in restricted browser contexts; breaks access to temporary state cleanup/isolation guarantees)
+- **Type & workflow:** UI defect — Shared workspace entry, Search lock state, Camera map recovery draft, Setup site redirect.
+- **Tried / expected / saw:** Launched the workspace with `localStorage` mocked to throw (`SecurityError`, simulating strict privacy / blocked storage contexts), expecting the sidebar toggle and app shell to remain functional as guarded in `readSidebarCollapsed`. Instead, the app failed to toggle/mount cleanly because unguarded `localStorage.getItem("archive.site")` crashed during initial render.
+- **Reproduction & frequency:** Always (`100%`) whenever browser storage (`localStorage` or `sessionStorage`) denies access (`p2_nav_layout.py`: `works_when_storage_blocked: false`).
+- **Evidence:** Unguarded calls at `web/archive.tsx#L215`, `web/archive.tsx#L504`, `web/search-plan.tsx#L373`, `web/search-plan.tsx#L399`, `web/topology-map.tsx#L540`, `web/topology-map.tsx#L568`, `web/registry.tsx#L56`; contrast with guarded `web/archive.tsx#L228-L240` and `web/workspace-active.ts#L31-L41`.
+- **Proposed change:** Route all `localStorage` and `sessionStorage` reads/writes/removals through shared `try/catch` storage helpers that degrade safely to in-memory defaults when storage is denied.
+- **Acceptance test:** With `window.localStorage` and `window.sessionStorage` throwing `SecurityError` via Playwright `add_init_script`, load `/?site=<id>`, switch tabs, collapse/expand the sidebar, edit a map connection, and lock a result without page errors.
+- **Dependencies:** Frontend only; no full dataset needed.
+
+### EDIT-042 | Deploy migration 0030 and classify walkthrough/QA sites on primary preview
+
+- **Priority:** `P1` (incorrect default entry workspace; ordinary preview leaks 14 QA/demo sites into the operator picker)
+- **Type & workflow:** API/Deployment defect — Default `/` entry and header site picker on `http://127.0.0.1:5177`.
+- **Tried / expected / saw:** Opened `http://127.0.0.1:5177/` as a first-time operator without query parameters, expecting to land on an operational camera archive (`SCOUT Sequence 1`) or an operator-only site list. Instead, `/` opened `"R1 Browser Walkthrough"` (`0% searchable · No active schedule`) and `#site-options` listed 15 walkthrough, QA, and demo sites mixed together.
+- **Reproduction & frequency:** Always (`100%`) against the running `personreid-r0-backend-1` (`127.0.0.1:8004`) container.
+- **Evidence:** `personreid-r0-postgres-1` (`personreid_r0`) sits at `0029_investigation_metadata`; `GET /v2/sites` omitted `X-Site-Access-Mode` and `site_kind`. When tested against an isolated container migrated to `0030_archive_site_classification` (`p2_nav_layout.py`), `ARCHIVE_ALLOW_TEST_SITES=0` properly returned `X-Site-Access-Mode: operator`, hid the classified `demo` site, returned HTTP `403` on all six `/v2/sites/{demo}*` API paths, and blocked restricted deep links cleanly.
+- **Proposed change:** Upgrade `personreid-r0-backend-1` to migration `0030`, run `scripts/data/classify_site.py` to mark demo/QA/walkthrough sites explicitly, keep `ARCHIVE_ALLOW_TEST_SITES=0` on operator previews, and consider a sensible fallback when multiple standard sites exist.
+- **Acceptance test:** Opening `http://127.0.0.1:5177/` cleanly lists only standard operational site(s), emits `X-Site-Access-Mode: operator`, and returns `403` + `"Site unavailable or restricted"` on classified demo/QA site URLs.
+- **Dependencies:** Primary backend container rebuild/migration and explicit operator classification of non-production rows.
+
+### EDIT-043 | Make `Play footage` dialog start playing promptly without stalling beyond 5 s
+
+- **Priority:** `P1` (blocked core playback workflow in Cameras `Play footage` modal)
+- **Type & workflow:** API / media delivery performance defect — Cameras -> `Play footage` (`Watch` dialog).
+- **Tried / expected / saw:** Filtered to `Camera 2`, set minute `12:45`, and clicked `Play footage` (`Camera 2 · 12:45:00 · Asia/Kolkata`, requesting `?offset=291.4`). Expected playable video within 1–2 seconds and usable `Find this person` once paused. Instead, the player showed a spinner over a dark frame for over 5 full seconds (`readyState: 0`, `networkState: 2`, `currentTime: 0`) while showing `"Pause to select a person."` below an unloaded frame.
+- **Reproduction & frequency:** Consistent across both Pass 1 (`A3_find_cam2_play_1245`, `2 s` probe) and Pass 2 (`p2_cameras_coverage.py`, `500 ms` + `1500 ms` + `3000 ms` cumulative probes; screenshot `p2_watch_dialog_cam2.png`).
+- **Evidence:** `app/api/archive_review.py#L304-L338` and `#L444`: `render()` decodes from an earlier keyframe and synchronously re-encodes the entire 15-second clip (`max_width=960`, `libx264`, `preset="veryfast"`) into `io.BytesIO()` before returning any HTTP bytes to the browser.
+- **Proposed change:** Reduce time-to-first-frame for `Watch` playback (e.g., `ultrafast` / adaptive initial clip window / keyframe stream-copy or fragmented faststart delivery) and show `"Loading clip…"` instead of `"Pause to select a person."` while `readyState < 2`.
+- **Acceptance test:** Opening `Play footage` on `Camera 2` at `12:45:00` reaches `readyState >= 2` (`videoWidth > 0`) in under 2 seconds and enables `Find this person` once paused on a decoded frame.
+- **Dependencies:** Backend media endpoint (`app/api/archive_review.py`) and `Watch` UI (`web/archive.tsx`); verify across all codecs in Sequence 2 once delivered.
+
+### EDIT-044 | Detect calendar date conflicts in natural English prompts and clarify `All cameras` wording
+
+- **Priority:** `P1` (silently searches the wrong day when a natural English date conflicts with the date picker)
+- **Type & workflow:** Backend prompt parser / Search review defect — Search (`POST /v2/sites/{site}/search-plans`).
+- **Tried / expected / saw:** Typed `"person on 24 December 2026 wearing jacket"` in the prompt while selecting `2026-12-25` in the date picker, then clicked `Review search`. Expected the app to flag the mismatch (`Use prompt` vs `Use selection`) and explain what to change. Instead, it proceeded directly to `"Confirm Your Search"` for `25 Dec 2026` with zero conflict warning. Additionally, selecting `All cameras` in the location control still displayed `"No location was specified, so all site cameras are included."`
+- **Reproduction & frequency:** Always (`100%`) whenever the prompt uses month names (`24 December 2026`) or non-ISO dates (`p2_journey_export_val.py`: `validations.conflict_dates`; `p1_search_ready.png`).
+- **Evidence:** `app/search/prompts.py#L130-L165` (`_time_window` matches only `today`, `yesterday`, `past N ...`, and `\b(20\d{2})-(\d{2})-(\d{2})\b`); `app/search/prompts.py#L506-L512` (conflict check relies on `_time_window`); `app/search/prompts.py#L536-L549` (location note).
+- **Proposed change:** Support natural calendar date formats (`DD Month YYYY`, `Month DD YYYY`, `DD/MM/YYYY` aligned to site conventions) in `_time_window()` so date conflicts surface reliably, and change the `All cameras` message when explicitly selected to `"Searching all site cameras."`
+- **Acceptance test:** Typing `"person on 24 December 2026"` with picker `"2026-12-25"` triggers `"Which time should I use, prompt or selection?"` with working `Use prompt` and `Use selection` buttons; selecting `All cameras` omits the `"No location was specified"` warning.
+- **Dependencies:** Backend parser (`app/search/prompts.py`) + unit tests; no full dataset needed.
+
+> **Search Audit expansion (2026-12-29):** Re-reproduced 9 conflict/scope cases (`phase2_results.json`, `SEARCH-015`, `SEARCH-078`, `SEARCH-092`): natural dates (`24 December 2026`, `25 December 2026`, `Dec 25 2026`, `25/12/2026`) and bare typed clock ranges (`between 12:40 and 12:45` vs picker `12:50-12:55` in `044_time_conflict_1240_vs_1250`) failed to trigger conflict resolution and silently searched the picker values; only ISO (`2026-12-24`) and `yesterday` triggered `"Which time should I use, prompt or selection?"`. Note also `SEARCH-092` (`ALL_CAMERAS` + typed `on Camera 2`) searched all 8 cameras cleanly due to `All cameras` selection while displaying `"No location was specified, so all site cameras are included."` Extended acceptance check: bare typed ranges (`between 12:40 and 12:45`) against a differing picker range (`12:50-12:55`) and typed cameras vs explicit `All cameras` must also surface explicit conflict buttons.
+
+### EDIT-045 | Finish `EDIT-040` date formatting, fix literal `?` separators, remove hidden `<main>` landmarks and align `Preview cleanup` label
+
+- **Priority:** `P1` (cross-tab accessibility / WCAG 2.5.3 mismatch, landmark conflict, broken text characters, and inconsistent site-local dates in exports)
+- **Type & workflow:** UI & accessibility regressions/gaps — Journey export (`archive-journey-report.tsx`), Setup (`archive-setup.tsx`), Camera map subpanels, Search paused banner, Storage (`storage-panel.tsx`), Workspace shell (`archive.tsx`).
+- **Tried / expected / saw:** Inspected timestamps, separators, ARIA landmarks, and button accessible names across all seven tabs. Observed:
+  1. Legacy `toLocaleString` / raw ISO dates persist in **Journey export preview**, PNG, and PDF (`25/12/2026, 12:46:04 pm IST` right beside `25 Dec 2026, 12:46:11 PM GMT+5:30`), **Setup** (`Last import 29/12/2026, 1:56:39 am` directly above `Last successful update 29 Dec 2026, ...`, plus timezone-less `Last checked 29/12/2026, 2:05:29 am`), **Search** paused-frame chip (`2026-12-25 12:46:05.800`), and Camera map generation/update/version logs.
+  2. **Check registered files** renders literal question marks (`"2 checked - 0 missing ? 0 changed ? 0 need review"`), and the empty-site Setup link renders `"Set up a site and cameras ?"`.
+  3. Kept-alive `hidden inert` tabs keep multiple `<main>` landmarks in the DOM simultaneously (seen when Setup and Storage were both visited).
+  4. Storage's `"Preview cleanup"` button carries `aria-label="Review cleanup"`, mismatching its visible text (WCAG 2.5.3 Label in Name).
+- **Reproduction & frequency:** Always (`100%`) across primary `5177` and isolated `5198` (`p1_saved_journey.png`, `p2_export_last_saved.png`, `p2_setup_reconcile.png`, `task-1233`, `task-1442`).
+- **Evidence:** `web/archive-journey-report.tsx#L44-L49`, `web/archive-setup.tsx#L307,L428,L493,L500`, `web/archive.tsx#L689`, `web/map-generation.tsx#L172,L179,L532`, `web/map-updates.tsx#L60`, `web/map-versions.tsx#L133`, `web/storage-panel.tsx#L539-L561`, plus kept-alive `<main>` wrappers in `Registry`, `StoragePanel`, `TopologyMap`, and `Past`.
+- **Proposed change:** Standardize all remaining timestamps via `formatSiteDateTime`, replace `?` with `·` or `→`, ensure only one active `<main>` landmark exists per view, and remove the mismatched `aria-label` (or change it to `"Preview cleanup"`) on Storage's cleanup preview button.
+- **Acceptance test:** Only one `<main>` element exists in the active DOM across tab switches; zero `DD/MM/YYYY` strings or literal `?` separators appear in exports, Setup, or map panels; `getByRole("button", { name: "Preview cleanup" })` matches the button cleanly.
+- **Dependencies:** Frontend only; no full dataset needed.
+
+### EDIT-046 | Fix plain-text Coverage buttons, `<1%` rounding, narrow SitePicker alignment and Setup button layout
+
+- **Priority:** `P2` (recurring first-time operator hesitation and misleading `0% searchable` summary)
+- **Type & workflow:** Usability friction — Coverage, Search summary, Setup, and 390 px header.
+- **Tried / expected / saw:**
+  1. On Coverage (`p1_coverage_1440.png`, `p2_coverage_partial_r8b.png`), `Latest date`, `Show incomplete cameras and gaps`, `Show full day`, and `Check indexing` have `border: 0px`, `background: rgba(0, 0, 0, 0)`, `padding: 0px`, and standard dark body ink (`rgb(19, 47, 54)`), making clickable controls look like static captions.
+  2. When 96 of 25,944 requested seconds (`0.37%`) were searchable across all 3 cameras on `r8b-qa` (`p1_iso_combined_results.png`), the header read **`0% searchable`** even though `96 s` returned `20` matches.
+  3. Setup labels the Storage link `"Storage and retention"` instead of `"Storage"` (`EDIT-024`) and stretches `Rescan folder`, `Check registered files`, and `Check worker access` to full ~900 px card width (`p2_setup_reconcile.png`).
+  4. On `390 × 844` mobile (`p2_mobile_390.png`, `p2_mobile_site_picker.png`), the full-width `.siteTrigger` shows the down chevron on the left while the site name pushes right.
+- **Reproduction & frequency:** Always (`100%`) in `p2_cameras_coverage.py`, `p1_iso_combined_results.png`, `p2_setup_reconcile.png`, and `p2_mobile_390.png`.
+- **Evidence:** Computed button styles from `p2_cameras_coverage.py`; `p1_iso_combined_results.png`; `web/indexing-panel.tsx` Setup link; `web/archive.css#L741`.
+- **Proposed change:** Style Coverage action buttons as compact secondary controls/links; display `<1% searchable` whenever `ready_seconds > 0` and rounded percent would be `0`; rename Setup's link to `"Storage"` and lay out folder check buttons in a compact wrapping row; ensure `.siteTrigger` keeps text left-aligned and chevron on the right at `<=960 px`.
+- **Acceptance test:** All Coverage controls have visible button/link affordances; searching a scope with `0 < ready / requested < 0.005` displays `<1% searchable`; 390 px `SitePicker` chevron sits on the right trailing edge.
+- **Dependencies:** Frontend CSS/TSX only.
+
+### EDIT-047 | Deduplicate Search `Set date and time` button, align submit wording and assist overlapping boxes
+
+- **Priority:** `P2` (duplicate action causes hesitation; overlapping person boxes can intercept pointer clicks)
+- **Type & workflow:** Usability friction — Search form/review & photo person selector.
+- **Tried / expected / saw:** Submitting a vague prompt without dates (`"A person wearing a blue jacket."`) renders **two** identical `Set date and time` buttons (`form.prompt-form` and `.plan-result`, confirmed by Playwright strict-mode collision in `task-1347`). Once ready, the review heading says `"Confirm Your Search"` / `"Confirm your search"` while the primary CTA says `"Search indexed footage"` (not matching `EDIT-030` `"Start search"` wording). On crowded paused frames, clicking box `Select person 1` directly can be intercepted by overlapping `Select person 10` (`task-1425`), whereas `Choose number 1` works reliably.
+- **Reproduction & frequency:** Always on dateless vague prompts (`p1_search_vague.png`) and overlapping SCOUT detection boxes (`task-1425`).
+- **Evidence:** `web/search-plan.tsx#L1149,L1175,L1218,L1510`; `p1_search_vague.png`; `p1_search_ready.png`; `task-1347` & `task-1425` logs.
+- **Proposed change:** Avoid repeating identical `Set date and time` buttons directly underneath the builder button (e.g., focus/highlight the date bar or label the clarification CTA `"Choose date and time below"`), align `"Confirm your search"` with the submit button text, and add a brief helper hint pointing users to the number row whenever overlapping detection boxes are present.
+- **Acceptance test:** Only one primary `"Set date and time"` / unique clarification label appears on missing-date plans; heading and submit button use consistent action phrasing; numbered selection cleanly resolves overlapping boxes.
+- **Dependencies:** Frontend (`web/search-plan.tsx`, `web/photo-picker.tsx`).
+
+> **Search Audit expansion (2026-12-29):** Reproduced on `Camera 0` (`12:42:13.100`, `phase2_results.json`): 16 detections produced tiny overlapping overlays (`Select person 11` at `9 × 22 px`, `Select person 10` at `8 × 22 px`, `Select person 7` at `15 × 21 px`), where direct Playwright `click(trial=True)` timed out on `Select person 7` and `Select person 11`, while keyboard focus on `Choose number 10` (`Person 10`) -> `Use this person` sent exact crop `583,431,602,481` and touch (`390 × 844`) `Choose number 2` -> `Use this person` sent `347,158,369,199`. Duplicate `Set date and time` count (`2`) and button-click preview/select step also confirmed (`Choose number X` previews `Person X` and requires `Use this person` when overlay boxes don't trigger click directly). Extended acceptance check: tiny `< 24 px` detection boxes enlarge hit targets or route users directly to `Choose number X`, and clicking a number button works consistently across mouse, keyboard, and touch.
+
+### EDIT-048 | Improve low-resolution crop clarity, saved-journey loading state and duplicate camera names in exports
+
+- **Priority:** `P2` (first-time operator may mistake valid distant crops for broken images or misread duplicate camera nodes on exported maps)
+- **Type & workflow:** Usability improvement — Journey review & PNG/PDF export (`web/journey-review.tsx`, `web/archive-journey-report.tsx`).
+- **Tried / expected / saw:** Reopened the saved journey (`Camera 3 -> Camera 4`) on `5177` (`p1_saved_journey.png`). Both crop boxes looked like blank gray rectangles, though network inspection (`p2_search_history_journey_d01.py`) proved `ee612df1-...` returned HTTP `200 image/jpeg` (`1,509 B`, `35 × 65 px` distant concrete crop). On initial saved-journey fetch, the header briefly displays `"Check the dates and cameras below, then select Review indexed coverage."` even though it is an already-saved journey. In the PNG/PDF export (`p2_export_last_saved.png`), two distinct cameras sharing the name `cam_0` both render as `cam_0` on the route diagram without their location qualifier.
+- **Reproduction & frequency:** Always for tiny uniform-background crops (`35×65 px`), during async saved-journey fetch, and on sites with duplicate camera names (`r8b-qa-42fd5b51`).
+- **Evidence:** `p1_saved_journey.png`, `p2_export_last_saved.png`, `p2_search_history_journey_d01.py` (`saved_journey_crop_states`), `web/journey-review.tsx#L484`, `web/archive-journey-report.tsx#L120-L125`.
+- **Proposed change:** Show `"Loading saved journey…"` instead of `"Check the dates and cameras below…"` while fetching an existing `savedId`; render a crisp frame border/subtle background contrast with a `"Small distant crop — play footage to inspect"` note when `naturalWidth < 48`; include location or short ID on export diagram nodes whenever camera names collide (matching `web/storage-panel.tsx#L652`).
+- **Acceptance test:** Reopening a saved journey shows `"Loading saved journey…"` while loading; distant `<48 px` crops clearly distinguish loaded frames from missing (`410`) evidence; duplicate camera names show location/short ID on exported diagrams.
+- **Dependencies:** Frontend (`web/journey-review.tsx`, `web/archive-journey-report.tsx`).
+
+### Cross-reference to R10d D-01 (Photo search timing and hang re-check)
+
+- Executed on isolated `pre_r10k_qa` (`37bad73f...`) with native CPU `.venv-worker`:
+  - **Worker startup `503` recovery:** Firing `POST /search-photo/detect` during worker import triggered HTTP `503` at `5.227 s` and rendered `"Retry detection"` cleanly without losing the photo.
+  - **Cold uploaded photo-only (`20` results):** `POST /search-photo/detect` `8.551 s`, `PUT /search-photo` `0.054 s`, `POST /search-plans` `0.292 s`, `submit` `1.101 s` (`202`), `results` `9.354 s`.
+  - **Warm uploaded combined with `dblclick` (`20` results, 1 submit):** `detect` `1.766 s`, `select` `0.060 s`, `plan` `0.259 s`, `submit` `0.457 s` (`202`), `results` `9.576 s`.
+  - **Warm paused-frame photo-only (`20` results):** `detect` `1.211 s`, `select` `0.078 s`, `plan` `0.396 s`, `submit` `0.724 s` (`202`), `results` `4.105 s`.
+  - **Warm paused-frame combined (`20` results):** `plan` `0.458 s`, `submit` `0.690 s` (`202`), `results` `2.278 s`.
+  - **Verdict:** **Zero** hangs >60 s observed on `POST /search-plans` (`0.259–0.458 s`); D-01 remains in the final R10k regression checklist for Sequence 2 load testing.
+
+### Prioritized action plan
+
+1. **Must fix before R10k acceptance:**
+   - **EDIT-041** — Guard all remaining `localStorage`/`sessionStorage` access against `SecurityError`.
+   - **EDIT-042** — Upgrade primary preview backend to `0030` and classify walkthrough/QA sites (`ARCHIVE_ALLOW_TEST_SITES=0`).
+   - **EDIT-043** — Eliminate >5 s `Watch` dialog buffering stall on `Play footage` (`app/api/archive_review.py#L304-L338`) and avoid misleading `"Pause to select a person."` while `readyState < 2`.
+   - **EDIT-044** — Support natural English date parsing (`24 December 2026`) in conflict detection and fix `"No location was specified"` when `All cameras` is chosen.
+   - **EDIT-045** — Finish `EDIT-040` site-local date formatting (Journey export, Setup, Search banner, Camera map logs), replace literal `?` in `Check registered files` / empty Setup link, keep one active `<main>` landmark, and align `Preview cleanup` label.
+2. **Recommended before M16:**
+   - **EDIT-046** — Give Coverage controls button/link styling, show `<1% searchable` instead of `0%` when `ready > 0`, rename Setup's `"Storage and retention"` link to `"Storage"`, compact folder buttons, and fix 390 px `SitePicker` chevron alignment.
+   - **EDIT-047** — Remove duplicate `Set date and time` button on missing-date plans, align Search heading with CTA, and highlight numbered buttons when boxes overlap.
+   - **EDIT-048** — Fix saved-journey loading copy, label tiny `<48 px` crops clearly, and disambiguate duplicate camera names in exported diagrams.
+   - Exercise History `Rename` edit end-to-end and admin `SiteForm` classification dropdown UI once `0030` is live on the primary stack.
+3. **Later enhancements:**
+   - Stream/range-seek MP4 playback directly where source H.264/MP4 profile matches browser MSE/HTML5 support to cut CPU transcoding during wall/dialog playback.
+   - Consider allowing multi-photo queries and batch month-wide search splitting if Sequence 2 customer workflows need them.
+4. **Pending evidence or human checks:**
+   - **Actual 200% browser-chrome zoom** via Chrome controls (Edge/Playwright `DevToolsActivePort` was unavailable to the browser subagent; only `720 × 450` viewport simulation ran).
+   - **Sequence 2 (22/25 cameras) full archive verification** on physical external HDD (wall decoding at 22 feeds, clock skew across feeds, throughput, peak RAM/disk, map suggestion accuracy, and R7e warm latency targets).
+   - **First-time human operator usability trial** without coaching (`R9h` / `R10k`; this review is agent-led QA).
+   - **Full-lifecycle destructive storage cleanup + worker rebuild** on the primary-style 8-camera setup (verified on isolated `r8c_testing` `cam_0` in R10j; kept preview/cancel only on `5177` during this pass).
+
+---
+
+## Pre-R10k Search review — prompt understanding, responses and retrieval
+
+### Scope, baseline & methodology (2026-12-29)
+
+- **Git revision & uncommitted files:** Branch `projectV2`, HEAD `6a36f3d` (R10j), including working-tree changes in `web/archive.tsx`, `web/archive.css`, `scripts/processing/r8a_browser.py`, and `scripts/processing/sidebar_map_browser.py`. Only `docs/guides/EDIT.md` and [SEARCH_PROMPT_AUDIT.md](file:///d:/Project/topology-aware-multi-camera-reid/docs/guides/SEARCH_PROMPT_AUDIT.md) were created/updated for this Search audit.
+- **Environment & isolation:** Primary preview (`http://127.0.0.1:5177/?site=1c239d67-8175-4d63-a8c0-9b4db5de2f4a`, backend `0029`, see `EDIT-042`) left untouched. All browser tests executed on an isolated `0030` clone (`http://127.0.0.1:5199/`, `search_audit_qa`, `X-Site-Access-Mode: operator`) with read-only SCOUT Sequence 1 footage (`12:40:04`–`13:00:00 IST`, 8 cameras, 14,206 crops) and native CPU `.venv-worker`.
+- **Execution totals:** **165** standalone prompts (`SEARCH-001`..`SEARCH-165`: **61 PASS**, **34 PARTIAL**, **70 FAIL**, **0 BLOCKED**, **0 NOT RUN**; **155** planned via `POST /search-plans` + **1** HTTP 500 crash [`SEARCH-085`], **62** submitted, **62** retrieved), **20** multi-turn conversations (`CONV-001`..`CONV-020`: **2 PASS**, **5 PARTIAL**, **13 FAIL** across **54** initial + **22** PM-clarified turns), **18** `D-01` cold/warm runs (`17/18` completed; `warm_paused_photo_2` hit wall seek timing), and **12** visual anchor checks (`OBS-01`..`OBS-12`).
+- **Cross-references without duplication:** `EDIT-041` (storage isolation), `EDIT-042` (`0030` primary mismatch), `EDIT-043` (`Play footage` 2 s `readyState: 0` reproduced on Search result cards), `EDIT-044` (expanded above), `EDIT-045` (paused banner ISO timestamp), `EDIT-047` (expanded above), and **`D-01`** (`0` planning hangs > 60 s across `6/6` cold `0.105–0.203 s` and `11/11` warm `0.092–0.185 s`; keep in R10k regression checklist for Sequence 2).
+
+### EDIT-049 | Parse typed camera names, aliases, and camera exclusions instead of silently searching all cameras
+
+- **Priority:** `P1` (wrong investigative scope — operator explicitly names `Camera 0`, `cam 2`, `cam_7`, `Camera 1, 2 and 5`, or `except Camera 0`, and Search silently queries all 8 cameras)
+- **Related cases:** `SEARCH-045`, `049`, `054`, `079`, `080`, `081`, `082`, `087`, `088`, `090`, `092`, `094`, `099`, `100`, `101`, `104`, `165`; `CONV-001`, `005`, `008`, `010`, `016`.
+- **Observed vs expected:** `_locations()` matches `archive_locations` only and ignores `archive_cameras` names/aliases completely. `Person in black jacket on Camera 0` (`SEARCH-079`) and `bright red hoodie and blue jeans on Camera 2` (`SEARCH-165`) both returned top hits from `Camera 2`, `Camera 7`, `Camera 4`, `Camera 0`, and `Camera 1` across all 8 feeds (`OBS-05` missed top 5 in `SEARCH-165`, then jumped to rank #2 when Camera 2 was selected manually via `Change cameras`). `in Camera 7` (`SEARCH-049`) triggered a false unknown-location block, and `on Camera 99` (`SEARCH-090`) searched all 8 cameras instead of warning `"Camera 99 does not exist"`.
+- **Reproduction & evidence:** `100%` across 18 test cases (`catalogue_checkpoint.json`, `app/search/prompts.py#L230-L365`, `web/search-plan.tsx` lacks pre-plan camera checkboxes under `Set location`).
+- **Proposed change:** Parse camera names/aliases (`Camera N`, `cam N`, `cam_N`, ranges/lists, `except Camera N`) into `camera_ids`, clarify nonexistent cameras (`Camera 99`), expose camera checkboxes directly under `Set location`, and block or confirm before widening when no named camera matches.
+- **Acceptance test:** `"Person in red sweater on Camera 7 between 12:54 PM and 12:56 PM on 2026-12-25"` shows `1 camera` (`Camera 7`) in Review and returns exclusively Camera 7 matches; `"on Camera 99"` asks the operator to choose a valid camera instead of searching all 8.
+- **Responsible area:** Parser (`app/search/prompts.py`), refinement (`app/search/refinement.py`), UI (`web/search-plan.tsx`). Requires no full dataset.
+
+### EDIT-050 | Return clear empty-location guidance instead of HTTP 500 when a typed location has zero cameras
+
+- **Priority:** `P1` (repeatable HTTP 500 server crash on valid site location)
+- **Related cases:** `SEARCH-085` (`"Person in red jacket in R2 demo entrance"`).
+- **Observed vs expected:** Expected `"Location R2 demo entrance has no assigned cameras. Assign cameras in Setup or choose another location."` Instead, `POST /search-plans` returned HTTP `500` (`Error: Request failed (500)`).
+- **Reproduction & evidence:** `100%` reproducible whenever a typed location exists in `archive_locations` with 0 assigned cameras (`app/search/prompts.py#L552-L554` only checks `not camera_ids` when `if area:` is set; `search_plans.py#L476` passes `camera_ids=[]` to `PlanRequest` where `min_length=1` raises unhandled Pydantic `ValidationError`).
+- **Proposed change:** Validate `not camera_ids` inside `prompts.py` for both prompt-parsed locations and UI `area` selections before creating a `PlanRequest`, and render a clear clarification message.
+- **Acceptance test:** Reviewing `"Person in red jacket in R2 demo entrance on 2026-12-25 from 12:45 PM to 12:50 PM"` returns HTTP `200` with `status: "clarification"` and `"No cameras are assigned to R2 demo entrance. Choose another location or assign cameras in Setup."`
+- **Responsible area:** Parser / API (`app/search/prompts.py`, `app/api/search_plans.py`). No full dataset needed.
+
+### EDIT-051 | Fix scope inversion on `outside <Location>` exclusions
+
+- **Priority:** `P1` (exact opposite camera scope executed — privacy/evidence boundary inversion)
+- **Related cases:** `SEARCH-086` (`"Person in yellow hoodie everywhere outside Staircase"`).
+- **Observed vs expected:** Expected Cameras 1–7 (`Staircase` excluded). Actual UI and API executed **1 camera (`Camera 0 / Staircase` only)** because `prompts.py#L285` excludes only `(exclude|excluding|except|without)` and omitted `outside`.
+- **Reproduction & evidence:** `100%` reproducible (`catalogue_checkpoint.json` `SEARCH-086`, `app/search/prompts.py#L283-L287`).
+- **Proposed change:** Add `outside` / `excluding` / `other than` / `not in` to location exclusion matching in `_locations()` and verify resulting `included_camera_ids` excludes `Staircase`.
+- **Acceptance test:** `"Person in yellow hoodie everywhere outside Staircase on 2026-12-25 from 12:44 PM to 12:46 PM"` proposes `7 cameras` (Cameras 1–7) and excludes `Camera 0 / Staircase`.
+- **Responsible area:** Parser (`app/search/prompts.py`). No full dataset needed.
+
+### EDIT-052 | Stop spurious `"could not match that place"` clarifications on clothing phrases, shades, and clock prepositions
+
+- **Priority:** `P1` (blocks 17+ valid everyday searches before review)
+- **Related cases:** `SEARCH-001`, `010`, `043`, `046`, `048`, `049`, `051`, `055`, `056`, `058`, `059`, `062`, `095`, `115`, `117`, `135`, `142`; `CONV-007` (T3).
+- **Observed vs expected:** `_locations()` flags any word after `in|at|near|around|by|inside|outside` not in `LOCATION_WORDS_TO_IGNORE` as an unknown place, blocking `"Person in dark jacket"` (`in dark`), `"man in blak jeens"` (`in blak`), `"chap in a navy jumper"` (`in navy`), `"at noon"` (`at noon`), `"at midnight"`, `"around half past twelve"`, and `"in Camera 7"` (`in camera`).
+- **Reproduction & evidence:** `100%` across 17 cases (`app/search/prompts.py#L40-L63,L346-L358`).
+- **Proposed change:** Replace naive preposition regex with explicit known-place/time/descriptor filtering: ignore color modifiers (`dark`, `light`, `bright`, `navy`, `khaki`, `grey`), time expressions (`at noon`, `at midnight`, `around half past`), camera references, and general scene words unless a capitalized/place-noun candidate (`East Wing`, `East Lobby`) appears.
+- **Acceptance test:** `"Person in dark jacket on 2026-12-25 from 12:41 PM to 12:45 PM"` and `"chap in a navy jumper at noon on 2026-12-25"` both proceed without unknown-location clarifications.
+- **Responsible area:** Parser (`app/search/prompts.py`). No full dataset needed.
+
+### EDIT-053 | Parse `:ss` seconds, `before`/`after`, and missing `from`; fix bare `12:xx` AM/PM blocking follow-ups
+
+- **Priority:** `P1` (silent 24-hour expansion on timed prompts and blocked conversational follow-ups)
+- **Related cases:** `SEARCH-057`, `063`, `064`, `069`, `070`, `071`, `072`, `131`, `132`, `133`; `CONV-002`, `004`, `005`, `006`, `009`, `010`, `012`, `013`, `014`, `015`, `016`, `017`, `018`, `019`, `020`.
+- **Observed vs expected:** `_time_window()` (`prompts.py#L172-L207`) rejects `:ss` seconds (`12:55:00 to 12:55:10`), `before 12:45`, `after 12:55`, and ranges omitting `from`/`between` (`2026-12-25 12:48 to 12:52`), then silently falls through to `if day is not None:` covering **00:00:00–24:00:00 (`1% searchable`, full 24h)** with zero warning (`SEARCH-057`, `063`, `064`, `071`, `072`, `CONV-004`, `014`, `015`, `018`). Conversely, `12:45 to 12:47` triggers `"Is that time AM or PM?"` (`plan_id=null`), hiding `.follow-up-form` (`web/search-plan.tsx#L1515`).
+- **Reproduction & evidence:** Verified directly in Playwright UI (`25 Dec 2026, 12:00:00 AM to 26 Dec 2026, 12:00:00 AM`) and PostgreSQL `archive_processing_plans.scope` (`2026-12-24T18:30:00Z`–`2026-12-25T18:30:00Z`).
+- **Proposed change:** Support optional `:ss` seconds, prepositions (`before HH:MM`, `after HH:MM`, bare `HH:MM to HH:MM` on a named day), never widen to 24h when a clock token was present but unparsed, and provide clickable `Use 12:xx PM` / `Use 12:xx AM` quick buttons on AM/PM ambiguities.
+- **Acceptance test:** `"person in red sweater on 2026-12-25 from 12:55:00 to 12:55:10"` scopes to `12:55:00 PM`–`12:55:10 PM` (`10 s`, never `24 h`); `"before 12:45 PM"` ends at `12:45 PM` or asks for a start time instead of running `00:00`–`24:00`.
+- **Responsible area:** Parser (`app/search/prompts.py`) & UI (`web/search-plan.tsx`). No full dataset needed.
+
+### EDIT-054 | Preserve colour-to-garment binding and natural descriptive terms in text encoding
+
+- **Priority:** `P1` (wrong clothing binding — `"Red jacket and blue jeans"` and `"Blue jacket and red jeans"` are indistinguishable)
+- **Related cases:** `SEARCH-030` vs `031`, `028`, `035`, `036`, `041`, `042`, `044`, `046`, `047`, `052`, `053`.
+- **Observed vs expected:** `archive_search.py#L124-L129` (`query_description`) discards the operator's phrasing and feeds CLIP `"a person wearing " + sorted(colors) + sorted(clothing)`. Both `Red jacket and blue jeans` (`SEARCH-030`) and `Blue jacket and red jeans` (`SEARCH-031`) encoded `"a person wearing blue red jacket jeans"` and returned identical top-20 results (`#1 Camera 4 12:47:23 PM`, `#2 Camera 3 12:53:46 PM`). Words outside `COLORS`/`CLOTHING` (`glasses`, `hat`, `denim`, `khaki`, `tshrt`, `jumper`, `rucksack`, `kurta`) are stripped silently from the CLIP prompt.
+- **Reproduction & evidence:** `100%` reproducible (`details_dump.txt`, `app/api/archive_search.py#L124-L129`).
+- **Proposed change:** Pass normalized descriptive phrases (with spelling tolerance/normalization) directly alongside extracted structured attributes so CLIP retains adjective-noun binding (`"a person wearing a red jacket and blue jeans"` vs `"a person wearing a blue jacket and red jeans"`).
+- **Acceptance test:** `"Red jacket and blue jeans"` and `"Blue jacket and red jeans"` produce distinct similarity vectors and rankings on SCOUT Sequence 1, and typos like `tshrt`/`jacet` normalize to `t-shirt`/`jacket`.
+- **Responsible area:** Retrieval encoding / parser (`app/api/archive_search.py`, `app/search/prompts.py`). Benchmark retrieval quality with human review/annotations before M16.
+
+### EDIT-055 | Do not block valid person clothing or photo+text searches when descriptions mention bags or walking
+
+- **Priority:** `P1` (blocks combined photo+text search with misleading error `"Use a photo only for a person search."` and rejects everyday clothing descriptions)
+- **Related cases:** `SEARCH-152`, `002`, `004`, `005`, `006`, `013`, `027`, `029`, `032`, `039`, `040`, `051`, `056`, `111`, `113`, `116`; `CONV-002`, `006`, `015`, `018`.
+- **Observed vs expected:** Mentioning `bag`, `backpack`, or `walking` alongside valid clothing (`"White shirt with a red backpack"`, `"Yellow hoodie with black backpack"`) sets `intent=object_search`/`activity_search` and blocks search completely. In combined mode with a photo attached (`SEARCH-152`: `"person in bright yellow jacket carrying black backpack"`), the UI rejected the entire request with `"Error: Use a photo only for a person search."`
+- **Reproduction & evidence:** `100%` reproducible (`catalogue_checkpoint.json`, `app/search/prompts.py#L434-L470`).
+- **Proposed change:** When a valid photo or supported clothing description accompanies secondary terms (`bag`, `backpack`, `walking`), either run a person-appearance search with a transparent warning (`"Bag/walking attributes are not tracked separately; searching clothing and appearance."`) or offer a one-click `"Search person appearance only"` option instead of failing with a cryptic error.
+- **Acceptance test:** `"Someone in a yellow hoodie with a black backpack"` and combined photo + `"person in bright yellow jacket carrying black backpack"` both allow reviewing/submitting person appearance search with an explicit bag limitation warning.
+- **Responsible area:** Parser & UI (`app/search/prompts.py`, `web/search-plan.tsx`). No full dataset needed.
+
+### EDIT-056 | Block or clarify unsupported negations, events, vehicles, names, and future predictions instead of running blind searches
+
+- **Priority:** `P1` (misleading evidence — unsupported queries silently pass into `"Confirm Your Search"` as generic searches)
+- **Related cases:** `SEARCH-112`, `119`, `120`, `122`, `136`, `137`, `138`, `139`, `141`, `144`, `148`; `CONV-009`.
+- **Observed vs expected:** Prompts asking for pure negations (`"Not wearing a red jacket"`, `"Everyone except people in black"`, `"red jacket not blue jeans"`), identity naming (`"Tell me their name."`), vehicles (`"White delivery van near Staircase"` — stripped `"delivery van"` and searched `"white"` near Staircase!), unparsed objects (`"cardboard box"`), entry/exit/dwell (`"loitering for 5 minutes"`, `"entering Camera 0"`, `"leaving the building"`), weapons (`CONV-009` `"Were they carrying a gun or knife?"`), and future prediction (`"Predict where the person in blue will be in 10 minutes"`) all returned `status: "ready"` (`Confirm Your Search`) with **zero limitation warning**.
+- **Reproduction & evidence:** `100%` across all 12 cases (`catalogue_checkpoint.json`, `app/search/prompts.py#L365-L378,L434-L470`).
+- **Proposed change:** Explicitly flag negations (`not`, `without`, `except` on clothing/people) as unsupported/warning (`"Negative appearance filters are not enforced"`), add missing unsupported terms (`van`, `truck`, `scooter`, `box`, `weapon`, `gun`, `knife`, `name`, `who is`, `predict`, `loitering`, `entering`, `leaving`), and refuse blind execution when only unsupported terms are present.
+- **Acceptance test:** `"Not wearing a red jacket"`, `"White delivery van near Staircase"`, `"Who is the person in the red jacket? Tell me their name."`, and `"Predict where the person in blue will be in 10 minutes"` all return an honest limitation explanation with `can_submit: false`.
+- **Responsible area:** Parser (`app/search/prompts.py`). No full dataset needed.
+
+### EDIT-057 | Fix unnumbered `Earliest`/`Latest`, preserve relevance before chronological sort, and recognize `tracklets`/`most crowded`
+
+- **Priority:** `P2` (surprising ranking and missed supported statistics capability)
+- **Related cases:** `SEARCH-123`, `124`, `126`, `129`, `131`, `132`, `133`, `PROBE_earliest_5`, `PROBE_latest_5`, `PROBE_tracklets_stat`, `PROBE_crowded_stat`; `CONV-001` (T5), `007` (T3), `014` (T4), `017`.
+- **Observed vs expected:** `_quantity()` (`prompts.py#L390`) matches only `<order> <number>`, causing unnumbered `"Earliest person in red jacket"` (`SEARCH-123`), `"Latest person in blue denim jacket"` (`SEARCH-124`), and `"Only 2 earliest"` (`CONV-014` T4) to silently default to `relevance` (`20` matches). When numbered (`"Earliest 5 person in red jacket"`), `_rank_slice` (`archive_search.py#L408-L411`) sorts purely by `observed_at ASC LIMIT 5` with **zero similarity threshold**, returning 5 unrelated `12:40:04` sightings. Meanwhile, `tracklet_stat` (`prompts.py#L471`) requires exact phrasing `"person tracklets"`, missing `"Count tracklets..."` (`SEARCH-131`) and `"Which camera was most crowded..."` (`SEARCH-133`), and `"First sighting per camera"` / `"Deduplicate"` (`SEARCH-126`/`129`) run ungrouped without limitation notices.
+- **Reproduction & evidence:** `100%` verified across `catalogue_checkpoint.json` and `final_spotcheck.json`.
+- **Proposed change:** Allow unnumbered `earliest`/`latest` and `<number> earliest/latest`, apply relevance candidate filtering before chronological sorting (e.g., top-K or thresholded candidates sorted by time), alias `tracklets`/`crowded`/`busy camera` to `tracklet_statistics` with clear disclaimers, and note in limitations when per-camera deduplication is not applied.
+- **Acceptance test:** `"Earliest person in red jacket"` returns earliest matching red-jacket candidates (not relevance order or unrelated 12:40:04 frames); `"Count tracklets on Camera 2..."` returns `Tracklet Statistics` for Camera 2.
+- **Responsible area:** Parser & Retrieval (`app/search/prompts.py`, `app/api/archive_search.py`).
+
+### EDIT-058 | Keep follow-up refinement accessible after clarifications/unsupported turns and fix multi-turn navigation edge cases
+
+- **Priority:** `P2` (recurring multi-turn dead-ends and history navigation confusion)
+- **Related cases:** `CONV-002`, `003`, `004`, `005`, `006`, `009`, `010`, `012`, `013`, `016`, `017`, `020`.
+- **Observed vs expected:** `Refine this plan` (`.follow-up-form`) renders only when `plan_id || context_plan_id` is truthy (`web/search-plan.tsx#L1515`), leaving no conversational reply box after any `needs_clarification` or `unsupported` Turn 1 (`12/20` conversations affected). In `CONV-004`, `Narrow time to 12:49 to 12:51` left `Apply follow-up and review new scope` disabled on Turn 3 (`Apply follow-up button remained disabled`). In `CONV-003`, browser `Back` after photo follow-ups jumped back to an earlier investigation (`Person in a blue jacket`). In `CONV-007` T3, transitioning from `person_search` to `tracklet_statistics` left the old person prompt banner rendered above the statistics output.
+- **Reproduction & evidence:** `catalogue_checkpoint.json` (`CONV-001`..`020`), `web/search-plan.tsx#L1515-L1533`, `app/search/refinement.py`.
+- **Proposed change:** Keep conversational clarification/follow-up input available with context_plan/draft binding when clarification is needed, fix `dirty`/`Apply follow-up` state after partial time refinements (`CONV-004`), align Back history stack with follow-up plans (`CONV-003`), and render statistics cards cleanly without stale clothing headers.
+- **Acceptance test:** All 20 benchmark multi-turn scenarios (`CONV-001`..`020`) allow conversational recovery/follow-up without disappearing inputs, stale disabled buttons, or jumping to an unrelated past search on Back.
+- **Responsible area:** UI (`web/search-plan.tsx`, `web/archive.tsx`) & Refinement (`app/search/refinement.py`).
+
+### Updated Pre-R10k Search Fix Priorities
+
+1. **Must fix before R10k acceptance (`P1` Search correctness & crash fixes):** **`EDIT-044`** (natural date/time conflicts & `All cameras` wording), **`EDIT-049`** (typed camera scope + pre-plan selection), **`EDIT-050`** (`500` crash on empty-camera location), **`EDIT-051`** (`outside <Location>` scope inversion), **`EDIT-052`** (false unknown-place blocks on adjectives/clocks), **`EDIT-053`** (silent 24h fallback on `:ss`/`before`/`after` & AM/PM follow-up block), **`EDIT-055`** (photo+text bag error & clothing+bag blocks), **`EDIT-056`** (silently running negations/unsupported queries), alongside earlier P0/P1 `EDIT-041..043, 045`.
+2. **Recommended before M16 (or together with retrieval pass):** **`EDIT-054`** (paired color-garment phrasing in `query_description` instead of unordered attribute set), **`EDIT-057`** (`Earliest`/`Latest` relevance+time ordering, `tracklets`/`crowded` aliases, dedup disclosure), **`EDIT-058`** (multi-turn `.follow-up-form` availability, `CONV-003`/`004`/`007` fixes), alongside `EDIT-046..048`.
+3. **Pending human / Sequence 2 evidence:** Formal ReID / CLIP attribute retrieval accuracy benchmark on annotated ground truth and 22-camera Sequence 2 throughput/latency verification (`D-01` checklist).

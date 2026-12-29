@@ -1,8 +1,8 @@
 # PersonReId revised implementation plan
 
-**Current roadmap for projectV2 · 29 December 2026** — [R8h-local](V2_R8H_LOCAL.md) and [R9a–R9g](V2_R9_IMPLEMENTATION_PLAN.md) passed local checks. The owner reviewed EDIT-028 through EDIT-040. R10a through R10j passed local checks (R10h `9781463`, R10i `cd6a0f9`). The collapsible desktop sidebar awaits manual 200% browser zoom verification before commit. R9h and R10k local acceptance remain pending.
+**Current roadmap for projectV2 · 29 December 2026** — [R8h-local](V2_R8H_LOCAL.md) and [R9a–R9g](V2_R9_IMPLEMENTATION_PLAN.md) passed local checks. The owner reviewed EDIT-028 through EDIT-040. R10a through R10j passed local checks (R10h `9781463`, R10i `cd6a0f9`). The collapsible desktop sidebar awaits manual 200% browser zoom verification before commit. Next is [R11a](V2_R11_IMPLEMENTATION_PLAN.md#r11a--browser-stability-and-site-access). R9h and R10k local acceptance remain pending until R11h.
 
-Keep R0 through R7 as the implementation baseline. R8 through R10 refine the operator workflow before installation and recovery. M17 remains the final fine-tuning and evaluation milestone. The original M0 through M15 records describe the earlier implementation.
+Keep R0 through R7 as the implementation baseline. R8 through R11 refine the operator workflow before installation and recovery. M17 remains the final fine-tuning and evaluation milestone. The original M0 through M15 records describe the earlier implementation.
 
 **Product decision.** All video processing happens on a schedule before search. Use a fixed range for an offline showcase and continuous indexing of finalized recordings for a building. Search, follow-ups, History replay and person journeys use saved features and create zero video-processing jobs. Original footage stays on the recorder or mounted archive. PostgreSQL with pgvector stores the searchable features on the analysis server. [Capacity decision and evidence](../decisions/solution.md)
 
@@ -28,8 +28,9 @@ R5 demonstrates the complete investigation on indexed development footage. R7 pr
 | R7 | Prepare the full showcase and rehearse with the base encoder | 001, 002–011 | R5 and R6a demo checks. Full Sequence 2 footage for final acceptance |
 | R8 | Simplify everyday operation and validate the 22-camera workflow | 012–019 | Local R7e rehearsal to start. Full R7 evidence for final acceptance |
 | [R9](V2_R9_IMPLEMENTATION_PLAN.md) | Search by photo, text or both and simplify all seven tabs | 020–024 | R8h-local. Complete R9a–R9h before M16 |
-| [R10](V2_R10_IMPLEMENTATION_PLAN.md) | Operator experience and investigation workflows | 028–040 | Reviewed R9g with fixes 025–027. Run R10k alongside R9h |
-| M16 | Package, secure and recover the installation | Original M16 plus revised setup and search | R9h and R10k local passes to start. Full R7, R8h-full and R9/R10 full-site regression for sign-off |
+| [R10](V2_R10_IMPLEMENTATION_PLAN.md) | Operator experience and investigation workflows | 028–040 | Reviewed R9g with fixes 025–027. Run R10k alongside R9h after R11h |
+| [R11](V2_R11_IMPLEMENTATION_PLAN.md) | Operator reliability and Search correctness | 041–058 | R10j local baseline. Prepare the shared acceptance build in R11h |
+| M16 | Package, secure and recover the installation | Original M16 plus revised setup and search | R9h and R10k local passes to start. Full R7, R8h-full and R9/R10/R11 full-site regression for sign-off |
 | M17 | Fine-tune and integrate CLIP-ReID, then evaluate the frozen system | EDIT-001 and original M17 plus revised features | R0 protocol, M16 sign-off and verified Sequence 1 partitions |
 
 Use the base encoder through M16. Optional map automation and building qualification can run alongside showcase preparation after the demo checks pass.
@@ -43,7 +44,8 @@ The external drive is expected **4 January 2027**. Continue building the complet
 | Order | Work | Evidence needed to move forward |
 |---|---|---|
 | 1 | R9a–R9g local checks and owner review completed. | See [EDIT](../guides/EDIT.md#operator-review-before-m16) for the reviewed changes. |
-| 2 | Implement [R10a–R10j](V2_R10_IMPLEMENTATION_PLAN.md) on the eight-camera preview and isolated copies. | Test each stage and record the owner's decision on the updated candidate. Use simulated channels for layout only. |
+| 2 | Retain the locally verified [R10a–R10j](V2_R10_IMPLEMENTATION_PLAN.md) baseline. | Keep the pending browser zoom check separate from the completed stage tests. |
+| 2b | Implement [R11a–R11h](V2_R11_IMPLEMENTATION_PLAN.md) on the eight-camera preview and isolated copies. | Reproduce the audit findings, verify each edit and repeat the Search audit before operator acceptance. Use simulated channels for layout only. |
 | 3 | Run R9h and R10k on the same candidate. | Record both decisions, independent operator trial, search timings, regressions and rollback. Resolve blocking failures before M16. Owner review and automated checks cannot replace the unaided trial. |
 | 4 | M16 local implementation and release candidate. Build the installer, access controls, diagnostics, upgrade and recovery workflows described below. Use the base model. | Exercise a clean install and upgrade, role denials, offline operation, backup and restore on isolated copies. Record second-operator results and any unavailable environments. Keep the candidate versioned and full-site sign-off pending. |
 | 5 | If time remains, prepare the evaluation software and test data paths locally. | Dry-run manifest checks, version switching, isolated re-indexing, rollback and report generation with fixtures or development data. Prepare scripts for the primary crop package and base-versus-tuned comparison. Keep the test split sealed. Training and checkpoint selection stay in M17. |
@@ -53,7 +55,7 @@ Use the existing indexed window for repeatable searches. Prepare additional inte
 ### When the drive is available
 
 1. **Inventory before importing.** If local work remains, verify the drive in parallel and continue the same review order. Check free space, readable files, camera IDs, frame continuity and timestamps against the [data plan](../guides/V2_SCOUT_DATA_PLAN.md). Preserve originals. Accept verified MP4s with timing evidence or use R7a one camera at a time. Investigate missing or extra cameras before changing the expected roster.
-2. **Rehearse on a separate site.** Keep the base release candidate and backup. Start with a short fixed window, measure derived bytes and processing time per camera-minute, then project disk and runtime including temporary files, database and rollback space. Resolve capacity shortfalls before expanding. Reuse the same verified archive and index across full R7, R8h-full and R9/R10 release checks.
+2. **Rehearse on a separate site.** Keep the base release candidate and backup. Start with a short fixed window, measure derived bytes and processing time per camera-minute, then project disk and runtime including temporary files, database and rollback space. Resolve capacity shortfalls before expanding. Reuse the same verified archive and index across full R7, R8h-full and R9/R10/R11 release checks.
 3. **Test and revise.** Measure all real channels during indexing and after completion. Verify coverage, sync, peak storage, queue recovery, search latency, zero search-created video jobs, map and journey usability, exports, disconnect and restore. Record build, hardware, data manifest and observed limits. Log issues in EDIT, fix them and rerun affected local and full-site checks. Repeat owner review for changed workflows and rebuild the candidate if needed. Keep accuracy cases separate from operational debugging.
 4. **Sign off M16 only after both local and full-site evidence pass.** Then run M17a and M17b below. If the drive is late or incomplete, keep the local candidate available and list the missing evidence. Do not substitute duplicated clips for real coverage or report final accuracy.
 
@@ -404,11 +406,15 @@ Follow the [R9 implementation plan](V2_R9_IMPLEMENTATION_PLAN.md). R9a–R9c add
 
 ## R10 — Operator experience and investigation workflows
 
-Follow the [R10 implementation plan](V2_R10_IMPLEMENTATION_PLAN.md) for EDIT-028 through EDIT-040. Implement the reviewed changes before the pending independent R9h trial. Record R10k and R9h separately on the same local build.
+Follow the [R10 implementation plan](V2_R10_IMPLEMENTATION_PLAN.md) for EDIT-028 through EDIT-040. Record R10k and R9h separately on the same local build after R11h.
+
+## R11 — Operator reliability and Search correctness
+
+Follow the [R11 implementation plan](V2_R11_IMPLEMENTATION_PLAN.md) for EDIT-041 through EDIT-058. Begin with browser storage failures and site classification on an isolated upgrade. Verify playback, evidence and Search from prompt interpretation through retrieval. Repeat the audit on the local candidate before the independent trial. Keep full-site validation pending until the verified dataset is available.
 
 ## M16 — Installation, access and recovery
 
-Start after R9h and R10k pass locally. Include the local photo encoder, temporary reference expiry, sign-out, site isolation and History replay after restore in release checks. Complete the [R9 release checks](V2_R9_IMPLEMENTATION_PLAN.md#release-checks) and [R10 full-site checks](V2_R10_IMPLEMENTATION_PLAN.md) alongside full R7 and R8h-full before sign-off.
+Start after R9h and R10k pass locally. Include the local photo encoder, temporary reference expiry, sign-out, site isolation and History replay after restore in release checks. Complete the [R9 release checks](V2_R9_IMPLEMENTATION_PLAN.md#release-checks) and [R10 full-site checks](V2_R10_IMPLEMENTATION_PLAN.md) and repeat the [R11 regression checks](V2_R11_IMPLEMENTATION_PLAN.md#r11h--repeat-the-audit-and-prepare-acceptance) alongside full R7 and R8h-full before sign-off.
 
 Package the supported local deployment with pinned dependencies, model files, database upgrades, worker startup, source access checks and health diagnostics. Exercise first-run setup and upgrades separately. Enforce permissions for setup, searches, map publication, storage changes and export in both UI and API. Protect worker access. Record consequential actions.
 
@@ -456,7 +462,7 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next step.** Continue with [R10i](V2_R10_IMPLEMENTATION_PLAN.md#r10i--keep-navigation-and-work-predictable) for navigation and work preservation.
+**Next step.** Start [R11a](V2_R11_IMPLEMENTATION_PLAN.md#r11a--browser-stability-and-site-access) with a blocked-storage browser test and a disposable site upgrade rehearsal.
 
 ### R7b local playback evidence
 

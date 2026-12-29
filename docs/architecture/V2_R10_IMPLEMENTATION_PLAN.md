@@ -1,6 +1,6 @@
 # R10 implementation plan — Operator experience and investigation workflows
 
-**29 December 2026 · projectV2 · In progress.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). R10a through R10j passed local verification (R10h `9781463`, R10i `cd6a0f9`). The collapsible desktop sidebar has viewport/regression passes and remains uncommitted pending actual 200% browser zoom via Chrome controls. Stop before R10k.
+**29 December 2026 · projectV2 · In progress.** The owner reviewed [EDIT-028 through EDIT-040](../guides/EDIT.md#operator-review-before-m16) after R9g. This plan takes those changes through local acceptance before [M16](V2_REVISED_IMPLEMENTATION_PLAN.md#m16--installation-access-and-recovery). R10a through R10j passed local verification (R10h `9781463`, R10i `cd6a0f9`). The collapsible desktop sidebar has viewport/regression passes and remains uncommitted pending actual 200% browser zoom via Chrome controls. Complete [R11](V2_R11_IMPLEMENTATION_PLAN.md) before R10k.
 
 ## Start here
 
@@ -20,7 +20,7 @@ Implement R10a through R10j in order. Each row lists minimum dependencies if a c
 | R10h | Setup and indexing feedback | EDIT-036 | R10a |
 | R10i | Navigation and work preservation | EDIT-037, EDIT-038 | R10a–R10h |
 | R10j | Storage, language and accessibility | EDIT-039, EDIT-040 | R10i |
-| R10k | Acceptance, regression and handoff | All 13 | R10a–R10j |
+| R10k | Acceptance, regression and handoff | All 13 | R10a–R10j and R11h |
 
 ## Delivery rules
 
@@ -221,6 +221,8 @@ Use site-local human-readable dates with seconds when relevant, accessible filte
 
 ## R10k — Local acceptance and M16 handoff
 
+Use the candidate verified in [R11h](V2_R11_IMPLEMENTATION_PLAN.md#r11h--repeat-the-audit-and-prepare-acceptance) for both R9h and R10k. Keep separate decisions for each trial.
+
 Create `docs/architecture/V2_R10_LOCAL.md` during execution. Link it here and from the R9 plan. Use one candidate revision for both decisions. Mark each row **Pass**, **Fail** or **Pending** with evidence. Record skipped checks as pending. Repeat affected tests when fixes change the candidate.
 
 | Check | Required evidence |
@@ -232,6 +234,6 @@ Create `docs/architecture/V2_R10_LOCAL.md` during execution. Link it here and fr
 | Independent operator | On a disposable installation observe an unfamiliar user without coaching. Connect a folder, explain partial coverage, locate an active stage, pause one camera, select someone from playback, run all three modes, verify the active map, reopen and export a reviewed journey, preview and cancel cleanup. Record elapsed time, wrong turns, requests for help and outcome per task. Fix blocked tasks and repeat with a fresh operator. |
 | Owner review | Provide the candidate link, changes by edit ID, known limits and evidence. Record the owner's decision on revised workflows separately from the independent trial. |
 
-**Start M16 only after** R10a–R10j are verified, critical tasks pass unaided, integrity and rollback checks pass, blocking defects are resolved and both R9h and R10k have recorded local passes. An automated walkthrough cannot substitute for the independent trial.
+**Start M16 only after** R10a–R10j and R11a–R11h are verified, critical tasks pass unaided, integrity and rollback checks pass, blocking defects are resolved and both R9h and R10k have recorded local passes. An automated walkthrough cannot substitute for the independent trial.
 
 **Carry into M16** role checks for shared names, pins, site visibility and destructive actions, session invalidation at sign-out, offline workers and restore without temporary query data. Once the drive arrives, inventory real Sequence 2 channels, repeat the wall, indexing, search, map, export and recovery checks under load, and document actual capacity. Full R7, R8h-full and R9/R10 full-site verification remain required before M16 release sign-off. M17 remains last.
