@@ -124,6 +124,8 @@ def submit_search(
 
 
 def query_description(interpretation):
+    if interpretation.get("appearance_phrase"):
+        return "a person wearing " + interpretation["appearance_phrase"]
     attributes = interpretation.get("attributes") or {}
     details = [*attributes.get("colors", []), *attributes.get("clothing", [])]
     if details:

@@ -39,6 +39,7 @@ type Interpretation = {
   status: string;
   intent?: string;
   subject?: string | null;
+  appearance_phrase?: string;
   attributes?: { colors?: string[]; clothing?: string[] };
   location?: {
     id: string;
@@ -1201,6 +1202,9 @@ export function SearchPlan({
           {attachment.ready && <div className="photo-summary">{attachment.thumbnail}
             <p>{prompt || "Selected person"}</p></div>}
           {!attachment.ready && !!prompt.trim() && <p className="review-description">{prompt}</p>}
+          {result.interpretation.appearance_phrase && (
+            <p><strong>Appearance</strong> {result.interpretation.appearance_phrase}</p>
+          )}
           {result.interpretation.clarifications?.map((item) => {
             const field = /place|area|location/i.test(item)
               ? "location"
@@ -1387,7 +1391,7 @@ export function SearchPlan({
                 <article>
                   <span>Person attributes</span>
                   <strong>
-                    {[
+                    {result.interpretation.appearance_phrase || [
                       ...(result.interpretation.attributes?.colors ?? []),
                       ...(result.interpretation.attributes?.clothing ?? []),
                     ].join(", ") || (attachment.ready ? "Selected person" : "No appearance details specified")}

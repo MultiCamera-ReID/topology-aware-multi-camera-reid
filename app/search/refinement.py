@@ -2,6 +2,8 @@
 
 import re
 
+from app.search.appearance import QUESTION, phrase, refine_appearance, summarize
+
 MISSING_TIME = "What date or time window should I search?"
 PERSON_CLARIFICATION = "Add a photo or describe the person."
 
@@ -86,6 +88,22 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
         if item != MISSING_TIME
         and not (item == PERSON_CLARIFICATION and previous.get("subject") == "person")
     ]
+    if updated.get("appearance") and previous.get("appearance"):
+        merged, unclear = refine_appearance(
+            previous["appearance"], updated["appearance"], prompt
+        )
+        result.update(
+            appearance=merged,
+            appearance_phrase=phrase(merged),
+            attributes=summarize(merged),
+        )
+        clarifications = [q for q in clarifications if q != QUESTION]
+        if unclear:
+            clarifications.append(QUESTION)
+    elif any(old_attributes.values()) and not previous.get("appearance"):
+        # Legacy plans have no trustworthy pairings.
+        result.pop("appearance", None)
+        result.pop("appearance_phrase", None)
     moves_time_without_range = bool(
         re.search(
             r"\b(move|shift|extend|shorten|make)\b.{0,32}\b(earlier|later|longer|shorter)\b",

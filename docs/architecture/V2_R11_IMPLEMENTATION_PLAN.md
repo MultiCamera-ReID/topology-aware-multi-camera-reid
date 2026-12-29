@@ -204,6 +204,14 @@ The local Edge check ran Use prompt and Use selection for both time and place. T
 
 **Exit.** All known pairings survive review, follow-ups and encoding. Compare top-1/5/10 outcomes with baseline under the same scope and report regressions case by case. **Recovery.** Restore the previous query formatter and invalidate only affected query caches. Keep M17 training separate.
 
+#### R11e local verification
+
+Implemented EDIT-054 using ordered, versioned appearance tokens with source turns and offsets, bounded aliases, a visible review phrase and targeted follow-up corrections. Unresolved alternatives require clarification. Legacy plans retain the flat fallback. This is a bounded English vocabulary. Unsupported clauses and explicit partial acceptance remain R11f work.
+
+The [Sequence 1 retrieval comparison](../guides/R11E_RETRIEVAL_CHECK.md) reproduced the original collision, then found distinct vectors and different rankings from rank 2 across 3,349 tracks. Camera/time proximity improved on eight positive probes and regressed on OBS-01, OBS-02 and OBS-05. Human or labelled accuracy verification remains open. No gallery changes or reindex required.
+
+Local checks passed for both swapped reviews and OR clarification in Edge, four follow-up API cases, the frontend build and 208 unit tests with three optional skips.
+
 ### R11f — Explain unsupported and partial requests
 
 Use `interpret`, `get_capabilities`, `plan_prompt`, `refine_prompt` and the Search review to classify each meaningful clause as executable, ambiguous or unsupported. Apply these proposed product rules equally to initial queries and follow-ups.

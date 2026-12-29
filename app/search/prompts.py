@@ -6,35 +6,15 @@ import re
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-COLORS = {
-    "black",
-    "blue",
-    "brown",
-    "gray",
-    "grey",
-    "green",
-    "orange",
-    "pink",
-    "purple",
-    "red",
-    "white",
-    "yellow",
-}
-CLOTHING = {
-    "coat",
-    "dress",
-    "hoodie",
-    "jacket",
-    "jeans",
-    "pants",
-    "shirt",
-    "shorts",
-    "skirt",
-    "sweater",
-    "top",
-    "trousers",
-    "uniform",
-}
+from app.search.appearance import (
+    DESCRIPTORS,
+    QUESTION,
+    ambiguous,
+    parse_appearance,
+    phrase,
+    summarize,
+)
+
 NUMBERS = {
     "one": 1,
     "two": 2,
@@ -49,8 +29,8 @@ NUMBERS = {
     "twenty": 20,
 }
 LOCATION_WORDS_TO_IGNORE = (
-    COLORS
-    | CLOTHING
+    DESCRIPTORS
+    | {"t"}
     | {
         "person",
         "people",
@@ -629,21 +609,6 @@ def _locations(
     return location_results, candidates, exclusions, clarifications, warnings, explicit
 
 
-def _attributes(prompt):
-    lower = re.sub(r"\bjeens\b", "jeans", prompt.lower())
-
-    def included(term):
-        return re.search(rf"\b{term}\b", lower) and not re.search(
-            rf"\b(?:not|without|exclude|excluding|except|remove)\s+"
-            rf"(?:the\s+|a\s+|an\s+)?{term}\b",
-            lower,
-        )
-
-    colors = [color for color in COLORS if included(color)]
-    clothing = [item for item in CLOTHING if included(item)]
-    return {"colors": sorted(colors), "clothing": sorted(clothing)}
-
-
 def _quantity(prompt):
     lower = prompt.lower()
     match = re.search(
@@ -678,6 +643,7 @@ def interpret(
     overrides=(),
     meridiem=None,
     inherited=None,
+    appearance_turn=0,
     map_enabled=True,
     has_photo=False,
 ):
@@ -693,6 +659,8 @@ def interpret(
     if not normalized and not has_photo:
         return {"status": "clarification", "clarifications": ["Enter a search prompt."]}
 
+    appearance = parse_appearance(prompt, appearance_turn)
+    attributes = summarize(appearance)
     coverage = bool(
         re.search(
             r"\b(coverage|unavailable|missing footage|offline|outage|no footage|"
@@ -868,11 +836,19 @@ def interpret(
             and not event_term
             and not activity_term
             and not generic_count
-            and not any(_attributes(normalized).values())
+            and not any(attributes.values())
         ):
             clarifications.append("Add a photo or describe the person.")
     if not has_photo and re.search(r"\b(image|photo|picture)\b", lower):
         clarifications.append("Choose Share image and select the person in the photo.")
+    if intent == "person_search":
+        if ambiguous(appearance):
+            clarifications.append(QUESTION)
+        if appearance["unknown"]:
+            warnings.append(
+                "Unrecognized appearance terms omitted: "
+                + ", ".join(t["word"] for t in appearance["unknown"])
+            )
     if len(camera_ids) > 32:
         warnings.append(
             f"This scope includes {len(camera_ids)} cameras; narrow it if the "
@@ -901,7 +877,9 @@ def interpret(
             if intent == "event_search"
             else None
         ),
-        "attributes": _attributes(normalized) if intent == "person_search" else {},
+        "appearance": appearance if intent == "person_search" else None,
+        "appearance_phrase": phrase(appearance) if intent == "person_search" else "",
+        "attributes": attributes if intent == "person_search" else {},
         "conflicts": conflicts,
         "area": area,
         "location": locations_found,

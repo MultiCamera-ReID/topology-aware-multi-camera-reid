@@ -279,7 +279,11 @@ def describe_input(parsed, revision):
     if parsed.get("intent") != "person_search":
         raise HTTPException(422, "Use a photo only for a person search.")
     attributes = parsed.get("attributes") or {}
-    parsed["input_mode"] = "combined" if any(attributes.values()) else "image"
+    parsed["input_mode"] = (
+        "combined"
+        if parsed.get("appearance_phrase") or any(attributes.values())
+        else "image"
+    )
     parsed["photo_revision"] = revision
     parsed["retrieval"] = ranking_info(parsed["input_mode"])
 
@@ -605,6 +609,7 @@ def refine_prompt(
         (topology["edges"] or []) if topology else [],
         map_enabled=bool(topology and topology["revision"]),
         has_photo=bool(revision),
+        appearance_turn=sum(turn["role"] == "user" for turn in conversation) - 1,
         **_filters(body, timezone, locations, previous_row["interpretation"]),
     )
     interpretation = merge_followup(
