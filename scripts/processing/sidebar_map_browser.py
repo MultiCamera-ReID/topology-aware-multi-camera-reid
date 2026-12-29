@@ -96,7 +96,7 @@ def main() -> None:
         # Navigate away to Storage and back -> verify state, viewport and Undo still work
         nav = page.get_by_role("navigation", name="Main navigation")
         nav.get_by_role("link", name="Storage", exact=True).click()
-        expect(page.locator("main.archive-ops")).to_be_visible(timeout=15000)
+        expect(page.locator("main .archive-ops[aria-labelledby='storage-heading']")).to_be_visible(timeout=15000)
         nav.get_by_role("link", name="Camera map", exact=True).click()
         expect(page.get_by_text("Draft changes are unsaved")).to_be_visible()
         assert page.get_by_role("button", name="Reset map zoom").inner_text().strip() == zoom_label

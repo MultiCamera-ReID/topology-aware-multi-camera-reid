@@ -1,3 +1,4 @@
+import { formatSiteDateTime } from "./ui-format";
 import { useWorkspaceActive } from "./workspace-active";
 import { useEffect, useState, type FormEvent } from "react";
 
@@ -304,7 +305,7 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
       const review=source.summary?.awaiting_review || Object.keys(failed?.failures??{}).length;
       return <div className="folderRow" key={source.source_id}>
         <div><strong>{source.root}</strong>
-          <small>{count} {count===1?"camera":"cameras"} &middot; {last?(last===scanned?"Last scan ":"Last import ")+new Date(last).toLocaleString(undefined,{timeZone:zone}):"No scan time recorded"}</small>
+          <small>{count} {count===1?"camera":"cameras"} &middot; {last?(last===scanned?"Last scan ":"Last import ")+formatSiteDateTime(last,zone):"No scan time recorded"}</small>
         </div>
         {unavailable ? <><span role="alert">Folder or files unavailable. Reconnect the drive.</span>
           <button type="button" disabled={busy||!!queued} onClick={()=>rescan(source)}>Retry</button></> :
@@ -425,9 +426,7 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
             return <div className="topologyEdge" key={name}>
               <strong>{name}</strong>
               {done ? <span>Registered</span> : <>
-                {file.starts_at && <time dateTime={file.starts_at}>{new Date(file.starts_at).toLocaleString(
-                  undefined, { timeZone: scan.timezone }
-                )} · {scan.timezone}</time>}
+                {file.starts_at && <time dateTime={file.starts_at}>{formatSiteDateTime(file.starts_at, scan.timezone)} · {scan.timezone}</time>}
                 {file.needs_review && <span role="alert">Previously registered file changed or needs clock review. Confirm before selecting it.</span>}
                 {file.issue && <span>{file.issue}</span>}
                 {file.settling && <span>Recently modified. Wait for the recording to finish and scan again.</span>}
@@ -490,19 +489,21 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
           ((source.summary.checked ?? 0) + " checked - " + (source.summary.imported ?? 0) +
            " added - " + (source.summary.awaiting_review ?? 0) + " need review - " +
            (source.summary.waiting ?? 0) + " still settling")}</p>}
-        {source.summary?.checked_at && <small>Last checked {new Date(source.summary.checked_at).toLocaleString()}</small>}
+        {source.summary?.checked_at && <small>Last checked {formatSiteDateTime(source.summary.checked_at, zone)}</small>}
         {source.summary?.issues?.map(issue => <p key={issue.path + issue.reason}>{issue.path} &middot; {issue.reason}</p>)}
-        <button type="button" disabled={busy || !!queued} onClick={() => rescan(source)}>Rescan folder</button>
-        <button type="button" disabled={loadingSource === source.source_id}
-          onClick={() => void sourceAction(source, "check")}>
-          {checks[source.source_id]?.next_cursor ? "Check next 100 registered files" : "Check registered files"}
-        </button>
+        <div className="setupActions">
+          <button type="button" className="setupSecondary" disabled={busy || !!queued} onClick={() => rescan(source)}>Rescan folder</button>
+          <button type="button" className="setupSecondary" disabled={loadingSource === source.source_id}
+            onClick={() => void sourceAction(source, "check")}>
+            {checks[source.source_id]?.next_cursor ? "Check next 100 registered files" : "Check registered files"}
+          </button>
+          <button type="button" className="setupSecondary" disabled={!source.sample || source.probe_pending || loadingSource === source.source_id}
+            onClick={() => void sourceAction(source, "probe")}>Check worker access</button>
+        </div>
         {checks[source.source_id] && <div>
-          <p>{checks[source.source_id].checked_count} checked - {checks[source.source_id].missing.length} missing ? {checks[source.source_id].changed.length} changed ? {checks[source.source_id].needs_review.length} need review</p>
+          <p>{checks[source.source_id].checked_count} checked · {checks[source.source_id].missing.length} missing · {checks[source.source_id].changed.length} changed · {checks[source.source_id].needs_review.length} need review</p>
           {checks[source.source_id].missing.map(file => <p key={file.relative_path}>{file.relative_path} &middot; unavailable. Catalogue history kept.</p>)}
         </div>}
-        <button type="button" disabled={!source.sample || source.probe_pending || loadingSource === source.source_id}
-          onClick={() => void sourceAction(source, "probe")}>Check worker access</button>
         {source.probe_pending && <small>Waiting for the processing worker to check a registered file.</small>}
         {source.probe_result && <small>{source.probe_result.timed_out ? "The processing worker did not respond." :
           source.probe_result.readable ? "The worker can read the registered file." :

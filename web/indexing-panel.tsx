@@ -1,4 +1,4 @@
-import { formatSiteDateTime } from "./ui-format";
+import { formatSearchablePercent, formatSiteDateTime } from "./ui-format";
 import { useWorkspaceActive } from "./workspace-active";
 import { createContext, useContext, type ReactNode, useEffect, useRef, useState, type FormEvent } from "react";
 import "./archive-operations.css";
@@ -296,9 +296,11 @@ export function IndexFeedProvider({site, children}: {site: string; children: Rea
 }
 
 export function IndexIndicator({site}: {site: string}) {
-  const {coverage, status, pollError, workspace} = useContext(IndexFeed);
+  const {coverage, status, pollError, workspace, rows} = useContext(IndexFeed);
   const eligible = coverage?.reduce((sum, row) => sum + row.eligible_seconds, 0) ?? 0;
   const ready = coverage?.reduce((sum, row) => sum + row.searchable_seconds, 0) ?? 0;
+  const complete = !workspace?.registering && !(workspace?.progress?.current.length) &&
+    !rows.some(row => row.state === "active" && (row.running || row.queued || row.backlog));
   const job = workspace?.progress?.current[0];
   const summary = status === "Indexing now" && job && !pollError
     ? job.camera + " / " + stageLabels[job.stage] + " / " + elapsedTime(job.elapsed) +
@@ -306,7 +308,7 @@ export function IndexIndicator({site}: {site: string}) {
     : status;
   return <a className="index-indicator" title={summary + " - Open indexing in Setup"}
     href={"/registry?site=" + site + "#indexing"}>
-    {eligible > 0 && <b>{percent(ready, eligible)}% searchable </b>}
+    {eligible > 0 && <b>{formatSearchablePercent(ready, eligible, complete)} </b>}
     {summary}
   </a>;
 }
@@ -576,13 +578,18 @@ export function IndexingPanel({
     <section className="archive-ops" id="indexing">
       <div className="ops-line">
         <h2>Background indexing</h2>
-        <a href={`/storage?site=${site}`}>Storage and retention</a>
+        <a href={`/storage?site=${site}`}>Storage</a>
       </div>
       <div className="ops-card index-overview">
         <div className="ops-line">
           <div>
             <h3>{!coverage ? "Checking coverage" : !eligibleSeconds ? (workspace?.registering ? "Registering recordings" : "Waiting for recordings") :
-              percent(searchableSeconds, eligibleSeconds) + "% searchable"}</h3>
+              formatSearchablePercent(
+                searchableSeconds,
+                eligibleSeconds,
+                !workspace?.registering && !(workspace?.progress?.current.length) &&
+                  !active.some(row => row.running || row.queued || row.backlog),
+              )}</h3>
             {eligibleSeconds > 0 && <p>Ready for search · {duration(searchableSeconds)} out of {duration(eligibleSeconds)}</p>}
             <p className="indexStatus" role="status">{status}</p>
             {checkedAt && <small>Last successful update {stamp(checkedAt.toISOString())}</small>}

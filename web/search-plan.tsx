@@ -1,4 +1,4 @@
-import { formatLocalInputDisplay, formatSiteDateTime } from "./ui-format";
+import { formatLocalInputDisplay, formatSearchablePercent, formatSiteDateTime, formatSiteDateTimeWithMs } from "./ui-format";
 import type { FrameDraft } from "./paused-frame";
 import { reviewStatus } from "./review-status";
 import { useId, useRef } from "react";
@@ -213,12 +213,11 @@ function SearchSummary({ plan, zone, fieldId, cameraNames }: { plan: Result; zon
   const seconds = (Date.parse(range.ends_at) - Date.parse(range.starts_at)) / 1000 * count;
   const ready = rows.reduce((sum, item) => sum + item.covered_seconds, 0);
   const gaps = rows.filter(row => row.missing_seconds > 0);
-  const percent = seconds > 0 ? Math.min(100, Math.floor(100 * ready / seconds + 1e-9)) : 0;
   return <section className="review-overview" aria-label="Reviewed search scope">
     <h3>{count} {count === 1 ? "camera" : "cameras"} &middot; {scope.topology_aware ? "Using map v" + scope.topology_revision : "Map off"}</h3>
     <p>{stamp(range.starts_at, zone)} to {stamp(range.ends_at, zone)}</p>
     {!!scope.location?.length && <p>{scope.location.map(item => item.name).join(", ")}</p>}
-    <strong>{percent}% searchable</strong>
+    <strong>{formatSearchablePercent(ready, seconds, true)}</strong>
     <p>{ready.toLocaleString()} of {seconds.toLocaleString()} requested seconds across cameras</p>
     <details><summary>Included cameras</summary>
       <ul>{rows.map(row => <li key={row.camera_id}>{cameraNames.get(row.camera_id) ?? row.camera_id}</li>)}</ul>
@@ -522,7 +521,7 @@ export function SearchPlan({
             if (choice) selectWindow(choice.first, choice.last);
           }}>
             <option value="">Choose a recording date</option>
-            {dates.map(row => <option key={row.day} value={row.day}>{row.day} / {localInput(row.first,zone).slice(11)} to {localInput(row.last,zone).slice(11)}</option>)}
+            {dates.map(row => <option key={row.day} value={row.day}>{formatSiteDateTime(row.first, zone, { zoneName: false })} to {formatSiteDateTime(row.last, zone)}</option>)}
           </select>
         </label>
         <small>Up to 31 recent dates. {fits ? "" : "Choose a shorter range to fit the site limits. "}Review gaps and camera availability before starting.</small>
@@ -571,7 +570,7 @@ export function SearchPlan({
     resolve([]);
     markDirty(true);
   }
-  function picker(field: string) {
+  function picker(field: "time" | "location") {
     return (
       <button
         type="button"
@@ -581,6 +580,19 @@ export function SearchPlan({
         onClick={() => openPanel(panel === field ? "" : field)}
       >
         {field === "time" ? "Set date and time" : "Set location"}
+      </button>
+    );
+  }
+  function chooseField(field: "time" | "location") {
+    return (
+      <button
+        type="button"
+        className="filter-action"
+        disabled={busy || !site}
+        aria-expanded={panel === field}
+        onClick={() => openPanel(panel === field ? "" : field)}
+      >
+        {field === "time" ? "Choose date and time" : "Choose location"}
       </button>
     );
   }
@@ -977,7 +989,7 @@ export function SearchPlan({
   }, [siteId, requestId, refreshId, workspaceActive]);
 
   return (
-    <main className={"search-plan-page" + (journeyOpen && locked && indexedOnly ? " investigation-page" : "")}>
+    <div className={"search-plan-page" + (journeyOpen && locked && indexedOnly ? " investigation-page" : "")}>
       <div hidden={journeyOpen && !!locked && indexedOnly}>
       <header className="search-plan-header">
         <a href={"/?site=" + siteId}>
@@ -1015,8 +1027,8 @@ export function SearchPlan({
       {capture && <section className="paused-source" aria-label="Playback reference">
         <div>
           {showOrigin && <strong>{capture.camera} / <time dateTime={capture.observed}>
-            {localInput(capture.observed, zone).replace("T", " ")}.{new Date(capture.observed).getUTCMilliseconds().toString().padStart(3,"0")}
-          </time> ({zone})</strong>}
+            {formatSiteDateTimeWithMs(capture.observed, zone)}
+          </time></strong>}
           <p>{showOrigin ? "Check the selected person. Choose when and where to search separately." :
             "Playback paused at your original position."}</p>
         </div>
@@ -1139,7 +1151,7 @@ export function SearchPlan({
               <p className="eyebrow">SEARCH REVIEW</p>
               <h2>{requestId ? "Search submitted" : dirty || scopeChanged ? "Review changes" :
                 result.status === "clarification" ? "A few details needed" :
-                result.processing?.indexed_only ? (result.processing.can_submit ? "Confirm your search" : "Check availability") :
+                result.processing?.indexed_only ? (result.processing.can_submit ? (result.processing.coverage?.some(item => item.missing_seconds > 0) ? "Search available indexed footage" : "Search indexed footage") : "Check availability") :
                 result.status.replaceAll("_", " ")}</h2>
             </div>
             <span className="status-pill">
@@ -1160,7 +1172,7 @@ export function SearchPlan({
             return (
               <div className="plan-note filter-actions" key={item}>
                 {item}
-                {field && picker(field)}
+                {field && chooseField(field)}
                 {result.interpretation.conflicts?.includes(field) && (
                   <>
                     <button
@@ -1192,8 +1204,8 @@ export function SearchPlan({
           <div className="filter-actions">
             {!result.interpretation.clarifications?.length && result.interpretation.status !== "ready" && (
               <>
-                {picker("time")}
-                {picker("location")}
+                {chooseField("time")}
+                {chooseField("location")}
               </>
             )}
             {expired && <span>Review expired. Update before starting.</span>}
@@ -1910,6 +1922,6 @@ export function SearchPlan({
         Searches use indexed footage in the reviewed scope.{" "}
         <a href={"/registry?site=" + siteId}>Open Setup</a>
       </footer>
-    </main>
+    </div>
   );
 }

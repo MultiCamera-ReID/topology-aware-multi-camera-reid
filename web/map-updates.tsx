@@ -1,3 +1,4 @@
+import { formatSiteDateTime } from "./ui-format";
 import { useWorkspaceActive } from "./workspace-active";
 import { useEffect, useState, type FormEvent } from "react";
 import { operationsApi } from "./indexing-panel";
@@ -56,8 +57,7 @@ export function MapUpdates({
     const [kind, source, target] = key.split(":");
     return `${name(source)} ${kind === "overlap" ? "↔" : "→"} ${name(target)}`;
   };
-  const stamp = (value: string) =>
-    new Date(value).toLocaleString(undefined, { timeZone: zone });
+  const stamp = (value: string) => formatSiteDateTime(value, zone);
 
   const workspaceActive = useWorkspaceActive();
   useEffect(() => {

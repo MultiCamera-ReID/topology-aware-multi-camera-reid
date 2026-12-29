@@ -566,7 +566,7 @@
   padding: 9px 12px; border-radius: 9px; font-weight: 650;
   max-width: min(100%, 420px); text-align: left;
 }
-.siteTrigger span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.siteTrigger span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; order: 0; font-size: inherit; }
 .siteTrigger svg, .sitePopup svg { flex-shrink: 0; }
 .arc .bar .sitePopup {
   position: absolute; z-index: 100; top: calc(100% + 6px); left: 0;

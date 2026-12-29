@@ -164,7 +164,7 @@
   .folderRow small {font-size:12px}
   .arc .desk .bar {gap:8px;padding:9px 12px}
   .arc .desk .bar select {max-width:calc(100% - 95px);text-overflow:ellipsis}
-  .arc .desk .bar span {order:5;font-size:12px}
+  .arc .desk .bar > span {order:5;font-size:12px}
 }
 
 .registryPage .index-camera:not(.selecting) { grid-template-columns: minmax(0, 1fr) auto; }

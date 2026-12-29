@@ -60,9 +60,9 @@ function useInView() {
   return { ref, inView };
 }
 
-function ClockVideo({ url, target, playing, speed, onError, presentation }: {
+function ClockVideo({ url, target, playing, speed, staggerMs = 0, onError, presentation }: {
   presentation: ReturnType<typeof usePresentation>;
-  url: string; target: number; playing: boolean; speed: number; onError: () => void;
+  url: string; target: number; playing: boolean; speed: number; staggerMs?: number; onError: () => void;
 }) {
   const ref = presentation.video;
   const [status, setStatus] = useState("Loading preview");
@@ -91,13 +91,21 @@ function ClockVideo({ url, target, playing, speed, onError, presentation }: {
   useEffect(() => {
     const video = ref.current;
     if (!video) return;
-    video.src = url;
+    let timer = 0;
+    if (staggerMs > 0) {
+      timer = window.setTimeout(() => {
+        if (ref.current === video) video.src = url;
+      }, staggerMs);
+    } else {
+      video.src = url;
+    }
     return () => {
+      window.clearTimeout(timer);
       video.pause();
       video.removeAttribute("src");
       video.load();
     };
-  }, [url]);
+  }, [url, staggerMs]);
   useEffect(() => { playRejected.current = false; }, [playing]);
   useEffect(() => { if (ref.current) sync(ref.current); }, [target, playing, speed]);
 
@@ -113,9 +121,9 @@ function ClockVideo({ url, target, playing, speed, onError, presentation }: {
   </>;
 }
 
-function RecordingView({ site, clip, time, playing, speed, compact, presentation }: {
+function RecordingView({ site, clip, time, playing, speed, compact, staggerMs = 0, presentation }: {
   presentation: ReturnType<typeof usePresentation>;
-  site: string; clip: TimedClip; time: number; playing: boolean; speed: number; compact: boolean;
+  site: string; clip: TimedClip; time: number; playing: boolean; speed: number; compact: boolean; staggerMs?: number;
 }) {
   const [fallback, setFallback] = useState(compact || !clip.native);
   const [failed, setFailed] = useState(false);
@@ -136,7 +144,7 @@ function RecordingView({ site, clip, time, playing, speed, compact, presentation
     }}>Retry preview</button>
   </div>;
   return <ClockVideo presentation={presentation} key={attempt + ":" + url} url={url} playing={playing}
-    speed={speed} target={(elapsed - offset) / 1000}
+    speed={speed} target={(elapsed - offset) / 1000} staggerMs={staggerMs}
     onError={() => { if (fallback) setFailed(true); else setFallback(true); }}/>;
 }
 
@@ -247,11 +255,11 @@ function LocationEditor({ site, camera, places, save }: {
 
 function TilePreview({
   site, clip, time, playing, speed, compact, lightOnly, inView, label, locationName, zone,
-  canToggleExpand, onToggleExpand,
+  canToggleExpand, onToggleExpand, suspendLive, staggerMs,
 }: {
   site: string; clip: TimedClip; time: number; playing: boolean; speed: number;
   compact: boolean; lightOnly: boolean; inView: boolean; label: string; locationName?: string;
-  zone: string; canToggleExpand: boolean; onToggleExpand: () => void;
+  zone: string; canToggleExpand: boolean; onToggleExpand: () => void; suspendLive: boolean; staggerMs: number;
 }) {
   const presentation = usePresentation();
   const base = "/v2/sites/" + site + "/archive/" + clip.id;
@@ -272,11 +280,13 @@ function TilePreview({
         }
       } : undefined}
     >
-      {lightOnly ? (
+      {suspendLive ? (
+        <span className="previewStatus">Playback dialog open</span>
+      ) : lightOnly ? (
         <LightPosterPreview site={site} clip={clip} time={time} playing={livePlaying}/>
       ) : (
         <RecordingView presentation={presentation} site={site} clip={clip} time={time}
-          playing={livePlaying} speed={speed} compact={compact}/>
+          playing={livePlaying} speed={speed} compact={compact} staggerMs={staggerMs}/>
       )}
       {!lightOnly && !inView && playing && (
         <span className="previewStatus">Paused off-screen</span>
@@ -323,11 +333,11 @@ function buildGapSegments(cameras: Camera[], byCamera: Map<string, TimedClip[]>,
 
 function CameraWallTile({
   site, zone, camera, locationName, locations, clip, message, time, playing, speed,
-  compact, lightOnly, focused, size, saveLocation, onToggleExpand, details,
+  compact, lightOnly, focused, size, suspendLive, staggerMs, saveLocation, onToggleExpand, details,
 }: {
   site: string; zone: string; camera: Camera; locationName?: string; locations: Place[];
   clip?: TimedClip; message: string; time: number; playing: boolean; speed: number;
-  compact: boolean; lightOnly: boolean; focused: boolean; size: number;
+  compact: boolean; lightOnly: boolean; focused: boolean; size: number; suspendLive: boolean; staggerMs: number;
   saveLocation: (camera: string, place: Place | null, assignment?: string | null) => void;
   onToggleExpand: () => void;
   details: (camera: Camera, time: number) => ReactNode;
@@ -339,7 +349,7 @@ function CameraWallTile({
     {clip ? <TilePreview key={clip.id + ":" + (compact && !focused) + ":" + lightOnly} site={site} clip={clip}
       time={time} playing={playing} speed={speed} compact={compact && !focused}
       lightOnly={lightOnly} inView={inView} label={camera.name} locationName={locationName}
-      zone={zone} canToggleExpand={canToggleExpand} onToggleExpand={onToggleExpand}/>
+      zone={zone} canToggleExpand={canToggleExpand} onToggleExpand={onToggleExpand} suspendLive={suspendLive} staggerMs={staggerMs}/>
       : <div className="still"
           role={canToggleExpand ? "button" : undefined}
           tabIndex={canToggleExpand ? 0 : undefined}
@@ -412,6 +422,7 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
 
   const [time, setTime] = useState(timeline.start);
   const [playing, setPlaying] = useState(timeline.usable);
+  const [viewerOpen, setViewerOpen] = useState(false);
   const [speed, setSpeed] = useState<number>(1);
   const anchor = useRef({ time: timeline.start, at: performance.now() });
   const [size, setSize] = useState<number>(8);
@@ -451,7 +462,13 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
   }, [focused]);
 
   useEffect(() => {
-    if (!playing || !workspaceActive) return;
+    const onViewer = () => setViewerOpen(Boolean(document.querySelector("dialog.viewer[open]")));
+    window.addEventListener("archive-viewer-change", onViewer);
+    return () => window.removeEventListener("archive-viewer-change", onViewer);
+  }, []);
+
+  useEffect(() => {
+    if (!playing || !workspaceActive || viewerOpen) return;
     anchor.current = { time: anchor.current.time, at: performance.now() };
     const timer = window.setInterval(() => {
       const at = anchor.current.time + (performance.now() - anchor.current.at) * speed;
@@ -462,7 +479,7 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
       window.clearInterval(timer);
       anchor.current.time = Math.min(last, anchor.current.time + (performance.now() - anchor.current.at) * speed);
     };
-  }, [playing, timeline.end, last, workspaceActive, speed]);
+  }, [playing, timeline.end, last, workspaceActive, viewerOpen, speed]);
 
   function move(at: number) {
     const value = Math.max(timeline.start, Math.min(last, at));
@@ -581,7 +598,7 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
       {!timeline.validMinute && <p>This local minute does not occur on the selected day.</p>}
     </section>
     <div className={wallClass}>
-      {visible.map(camera => {
+      {visible.map((camera, index) => {
         const list = timeline.byCamera.get(camera.id) || [];
         const active = list.filter(clip => clip.from <= time && time < clip.to);
         const playable = active.filter(clip => !clip.issue);
@@ -597,9 +614,10 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
           site={site} zone={zone} camera={camera}
           locationName={camera.location_id ? locationMap.get(camera.location_id) : undefined}
           locations={locations} clip={clip} message={message}
-          time={time} playing={playing && workspaceActive} speed={speed}
+          time={time} playing={playing && workspaceActive && !viewerOpen} speed={speed}
           compact={effectiveCompact} lightOnly={lightOnly}
-          focused={Boolean(focused)} size={size}
+          focused={Boolean(focused)} size={size} suspendLive={viewerOpen}
+          staggerMs={focused || visible.length <= 1 ? 0 : (index + 1) * 150}
           saveLocation={saveLocation}
           onToggleExpand={() => setFocus(old => old === camera.id ? undefined : camera.id)}
           details={details}/>;

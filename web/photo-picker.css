@@ -82,7 +82,7 @@
   background: transparent;
   border-color: #7dffdb;
   outline: 2px solid #7dffdb;
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 .person-preview-layout {
   display: grid;

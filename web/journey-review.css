@@ -91,15 +91,44 @@
   display: inline-flex;
   align-items: center;
 }
-.journey-crop img:not([hidden]) + span {
-  display: none;
+.journey-crop {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 68px;
 }
 .journey-crop img[hidden] {
   display: none;
 }
-.journey-crop span {
-  max-width: 7rem;
-  font-size: 0.82rem;
+.journey-crop img.journey-crop-small {
+  image-rendering: pixelated;
+  border: 2px solid #598d84;
+  background: #eff7f5;
+  padding: 2px;
+}
+.journey-crop-status {
+  max-width: 7.5rem;
+  font-size: 0.8rem;
+  color: #36595d;
+  padding: 8px 6px;
+  border: 1px dashed #b2cfca;
+  border-radius: 8px;
+  background: #eef6f4;
+  text-align: center;
+}
+.journey-crop-status.error {
+  border-style: solid;
+  border-color: #d9b8b4;
+  background: #fff4f2;
+  color: #7c2b26;
+}
+.journey-crop-small-note {
+  max-width: 8.5rem;
+  font-size: 0.74rem;
+  line-height: 1.25;
+  color: #2f5754;
+  text-align: center;
 }
 .journey-reference {
   position: sticky;

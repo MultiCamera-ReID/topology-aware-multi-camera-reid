@@ -1,3 +1,4 @@
+import { formatSiteDateTime } from "./ui-format";
 import { useWorkspaceActive } from "./workspace-active";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Watch } from "./archive";
@@ -168,8 +169,7 @@ export function MapGeneration({
     .map((edge) => [connectionKey(edge), edge])).values()];
   const name = (id: string) =>
     cameras.find((camera) => camera.id === id)?.name ?? id;
-  const stamp = (value: string) =>
-    new Date(value).toLocaleString(undefined, { timeZone: zone });
+  const stamp = (value: string) => formatSiteDateTime(value, zone);
 
   useEffect(() => {
     if (!opened) return;
@@ -528,8 +528,7 @@ export function SuggestionCard({
   suggestion: MapSuggestion;
   children: ReactNode;
 }) {
-  const stamp = (value: string) =>
-    new Date(value).toLocaleString(undefined, { timeZone: zone });
+  const stamp = (value: string) => formatSiteDateTime(value, zone);
   return (
     <article className="ops-card">
       <h3>

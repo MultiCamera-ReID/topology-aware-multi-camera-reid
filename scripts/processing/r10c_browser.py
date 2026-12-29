@@ -127,6 +127,7 @@ with sync_playwright() as driver:
     expect(page.get_by_text("Person selected", exact=True)).to_have_count(0)
     click("Cancel and return to playback")
     page.unroute(detection)
+    # 1. Native stream path using client-side canvas capture (no /frame request)
     click("Play footage")
     dialog = page.locator("dialog[open]")
     player = dialog.locator("video")
@@ -134,6 +135,7 @@ with sync_playwright() as driver:
         "document.querySelector('dialog[open] video')?.readyState>=2",
         timeout=60000,
     )
+    assert "/stream" in player.evaluate("v=>v.currentSrc")
     player.evaluate("v=>v.pause()")
     page.wait_for_timeout(350)
     prior = player.evaluate("v=>v.currentTime")
@@ -142,6 +144,43 @@ with sync_playwright() as driver:
         lambda route: route.fulfill(json={"boxes": [], "width": 1920, "height": 1080}),
     )
     page.set_viewport_size({"width": 390, "height": 844})
+    frame_requests = []
+    page.on(
+        "request",
+        lambda r: frame_requests.append(r.url) if "/frame?" in r.url else None,
+    )
+    dialog.get_by_role("button", name="Find this person").click()
+    expect(page.get_by_text("No person detected", exact=False).first).to_be_visible()
+    assert not frame_requests, f"Native stream path unexpectedly called /frame: {frame_requests}"
+    click("Crop")
+    page.get_by_role("slider", name="Left").press("ArrowRight")
+    click("Use crop")
+    expect(page.get_by_text("Person selected", exact=True)).to_be_visible()
+    click("Cancel and return to playback")
+    expect(dialog).to_be_visible()
+    assert (
+        player.evaluate("v=>v.paused")
+        and abs(player.evaluate("v=>v.currentTime") - prior) < 0.001
+    )
+    dialog.get_by_role("button", name="Close playback").click()
+
+    # 2. Converted playback fallback path using the server /frame endpoint
+    page.route(
+        "**/archive/*/stream*",
+        lambda route: route.fulfill(status=415, json={"detail": "Converted preview required"}),
+    )
+    click("Play footage")
+    expect(dialog).to_be_visible()
+    page.wait_for_function(
+        """() => {
+          const v = document.querySelector('dialog[open] video');
+          return v && v.readyState >= 2 && v.currentSrc.includes('/playback');
+        }""",
+        timeout=60000,
+    )
+    player.evaluate("v=>v.pause()")
+    page.wait_for_timeout(350)
+    prior_converted = player.evaluate("v=>v.currentTime")
     page.route("**/frame?*", lambda route: route.fulfill(status=422, json={}))
     dialog.get_by_role("button", name="Find this person").click()
     expect(dialog.get_by_role("alert")).to_contain_text("unavailable")
@@ -160,8 +199,9 @@ with sync_playwright() as driver:
     expect(dialog).to_be_visible()
     assert (
         player.evaluate("v=>v.paused")
-        and abs(player.evaluate("v=>v.currentTime") - prior) < 0.001
+        and abs(player.evaluate("v=>v.currentTime") - prior_converted) < 0.001
     )
+    page.unroute("**/archive/*/stream*")
     assert responses and all(value < 400 for value in responses)
     assert not posts and not errors, errors
     print("Frame review, paused wall, expiry, cancellation and draft passed")

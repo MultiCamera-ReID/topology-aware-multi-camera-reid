@@ -106,6 +106,45 @@ const local = (value: string, timeZone: string) =>
     .toLocaleString("sv-SE", { timeZone, hour12: false })
     .replace(" ", "T");
 
+function EvidenceCrop({ url, camera }: { url: string; camera: string }) {
+  const [status, setStatus] = useState<{ url: string; state: "loading" | "loaded" | "error"; size?: { w: number; h: number } }>({
+    url,
+    state: "loading",
+  });
+  const active = status.url === url ? status : { url, state: "loading" as const };
+  const small = active.state === "loaded" && active.size && (active.size.w < 48 || active.size.h < 48);
+  return (
+    <div className="journey-crop">
+      <img
+        key={url}
+        src={url}
+        alt={`Person crop from ${camera}`}
+        className={small ? "journey-crop-small" : undefined}
+        hidden={active.state === "error"}
+        style={active.state === "loading" ? { opacity: 0, position: "absolute", width: 1, height: 1, pointerEvents: "none" } : undefined}
+        onLoad={(event) => {
+          const img = event.currentTarget;
+          setStatus({
+            url,
+            state: "loaded",
+            size: { w: img.naturalWidth, h: img.naturalHeight },
+          });
+        }}
+        onError={() => setStatus({ url, state: "error" })}
+      />
+      {active.state === "loading" && (
+        <span className="journey-crop-status" role="status">Loading sighting image…</span>
+      )}
+      {active.state === "error" && (
+        <span className="journey-crop-status error">Image unavailable or expired</span>
+      )}
+      {small && active.size && (
+        <small className="journey-crop-small-note">Small crop ({active.size.w}&times;{active.size.h} px) — play footage to inspect</small>
+      )}
+    </div>
+  );
+}
+
 export function SavedJourneys({
   site,
   request,
@@ -356,7 +395,11 @@ export function JourneyReview({
   const missingLayout = visits.some((visit) => !result?.layout[visit.camera_id ?? visit.camera]);
   const cameraLabel = (id: string) => {
     const name = cameraNames.get(id) ?? id;
+    const duplicateName = [...cameraNames.values()].filter((item) => item === name).length > 1;
     const location = cameraLocations.get(id);
+    if (duplicateName) {
+      return location ? `${name} (${location} · ${id.slice(0, 6)})` : `${name} (${id.slice(0, 6)})`;
+    }
     return location ? `${name} · ${location}` : name;
   };
   useEffect(() => {
@@ -383,20 +426,9 @@ export function JourneyReview({
       : `${root}/results/${item.media_id}/image`;
     return (
       <>
-        <div className="journey-crop">
-          <img
-            key={url}
-            src={url}
-            alt={`Person crop from ${item.camera}`}
-            loading="lazy"
-            onError={(event) => {
-              event.currentTarget.hidden = true;
-            }}
-          />
-          <span>Image unavailable or expired</span>
-        </div>
+        <EvidenceCrop url={url} camera={item.camera} />
         <div>
-          <strong>{item.camera}</strong>
+          <strong>{item.camera_id ? cameraLabel(item.camera_id) : item.camera}</strong>
           <span>{item.location ?? "Location unassigned"}</span>
           <span>{stamp(item.observed_at)}</span>
           {showPlayback && <Watch
@@ -479,9 +511,11 @@ export function JourneyReview({
       <header>
         <div>
           <h2>{savedId ? "Saved journey" : "Person journey"}</h2>
-          <p>{current
+          <p role={savedId && !current && !error ? "status" : undefined}>{current
             ? `${visits.length} ${visits.length === 1 ? "visit" : "visits"} on the reviewed route`
-            : "Check the dates and cameras below, then select Review indexed coverage."}</p>
+            : savedId && !error
+              ? "Loading saved journey…"
+              : "Check the dates and cameras below, then select Review indexed coverage."}</p>
         </div>
         <div className="journey-controls">
           {current && <button className="watch journey-save" disabled={busy}

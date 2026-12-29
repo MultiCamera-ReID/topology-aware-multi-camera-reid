@@ -359,7 +359,7 @@ export function StoragePanel({ site, zone, initialCamera = "" }:
     ? [...new Set(preview.examples.map(item => item.camera))]
     : [];
   return (
-    <main className="archive-ops" aria-labelledby="storage-heading">
+    <div className="archive-ops" aria-labelledby="storage-heading">
       <div className="ops-line">
         <h1 id="storage-heading">Storage</h1>
         <a href={`/registry?site=${site}#indexing`}>Background indexing</a>
@@ -700,6 +700,6 @@ export function StoragePanel({ site, zone, initialCamera = "" }:
           </details>
         </>
       )}
-    </main>
+    </div>
   );
 }

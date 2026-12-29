@@ -1,3 +1,4 @@
+import { formatSiteDateTime } from "./ui-format";
 import { useEffect, useRef, useState } from "react";
 import { connectionKey } from "./map-generation";
 import type { Edge, HistoryEntry, Revision } from "./topology-map";
@@ -130,7 +131,7 @@ export function MapVersions({
             <li key={entry.revision}>
               <button disabled={busy || loading} aria-pressed={version?.revision === entry.revision}
                 onClick={() => void open(entry.revision)}>Inspect revision {entry.revision}</button>
-              <span>{new Date(entry.created_at).toLocaleString(undefined, {timeZone: zone})} · {entry.edge_count} connections</span>
+              <span>{formatSiteDateTime(entry.created_at, zone)} · {entry.edge_count} connections</span>
               {entry.revision === latest.revision && <span className="ops-pill">Latest</span>}
               {entry.revision === active && <span className="ops-pill">Used for search</span>}
             </li>

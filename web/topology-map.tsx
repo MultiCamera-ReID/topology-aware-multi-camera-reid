@@ -926,7 +926,7 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
   }
 
   return (
-    <main className="site-map">
+    <div className="site-map">
       <header className="site-map-header">
         <div>
           <h1>Camera map</h1>
@@ -1714,6 +1714,6 @@ export function TopologyMap({ site, zone }: { site: string; zone: string }) {
           )}
         </aside>
       </div>
-    </main>
+    </div>
   );
 }

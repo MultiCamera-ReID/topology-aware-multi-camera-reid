@@ -242,7 +242,7 @@ export function Registry({current}:{current?:Site}){
     }catch(error){setError(String(error))}
     finally{setBusy(false)}
   }
-  return <main className="registryPage">
+  return <div className="registryPage">
     <h1>{current?"Archive setup":"Set up your first site"}</h1>
     {!current && <section className="firstSite"><p>Give this building or campus a name. Confirm the local time used by its cameras.</p><SiteForm/></section>}
     {current&&!data&&!error&&<p role="status">Loading cameras...</p>}
@@ -518,5 +518,5 @@ export function Registry({current}:{current?:Site}){
         </section>
       </div></details>}
     </fieldset>
-  </main>
+  </div>
 }

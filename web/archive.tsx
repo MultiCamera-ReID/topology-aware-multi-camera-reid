@@ -700,6 +700,7 @@ function ArchiveWorkspaces({
             allowTestSites={allowTestSites}
             beforeSave={()=>unsavedPrompt("Saving reloads all tabs. Continue and discard unsaved edits?")}/>
         </dialog>}
+        <main className="arcWorkspace" style={{ display: "contents" }}>
         {open.map(entry => {
           const path = entry.url.pathname;
           const visible = entry === active;
@@ -709,8 +710,8 @@ function ArchiveWorkspaces({
               else mounted.current.delete(entry.key);
             }} onFocusCapture={event => { entry.focus = event.target as HTMLElement; }}>
               {path === "/registry" ? <Registry current={current} /> :
-                !current ? <section className="sheet"><h1>Connect your first archive</h1>
-                  <a href="/registry">Set up a site and cameras ?</a></section> :
+                !current ? <div className="sheet"><h1>Connect your first archive</h1>
+                  <a href="/registry">Set up a site and cameras →</a></div> :
                 path === "/investigate" ? <SearchPlan initial={site} capture={entry.capture}
                   reloaded={isHardReload && entry === initial}
                   origin={entry.origin && {
@@ -738,7 +739,7 @@ function ArchiveWorkspaces({
                     if (selected.current === entry)
                       history.replaceState({ archiveWorkspace: entry.key }, "", entry.url);
                   }} /> :
-                <section className="sheet">{path === "/storage" ?
+                <div className="sheet">{path === "/storage" ?
                   <StoragePanel site={site} zone={current.timezone}
                     initialCamera={entry.url.searchParams.get("camera") || ""} /> :
                   path === "/history" ? <Past site={current} /> :
@@ -748,10 +749,11 @@ function ArchiveWorkspaces({
                     : <Cameras info={info} site={current}
                     initialDay={entry.url.searchParams.get("day") || ""}
                     />}</Load>}
-                </section>}
+                </div>}
             </div>
           </WorkspaceActive.Provider>;
         })}
+        </main>
       </div>
     </div>
     </FrameSearch.Provider>
@@ -770,6 +772,7 @@ export function Watch({
   at,
   label,
   zone,
+  native,
 }: {
   site: string;
   id: string;
@@ -778,56 +781,161 @@ export function Watch({
   at: string;
   label: string;
   zone: string;
+  native?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const workspaceActive = useWorkspaceActive();
   const suspended = useRef(false);
   const [offset, set] = useState(0);
-  const [error, fail] = useState(false);
+  const [useStream, setUseStream] = useState(native !== false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [playRejected, setPlayRejected] = useState(false);
   const [open, show] = useState(false);
   const [eventTime, setEventTime] = useState(at);
   const presentation = usePresentation();
   const [paused, setPaused] = useState(false);
+  const playAttempted = useRef(false);
+  const pendingSeek = useRef<number | null>(null);
+  const correctedPending = useRef(false);
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (!workspaceActive && dialog?.open) {
       suspended.current = true;
       dialog.close();
+      window.dispatchEvent(new Event("archive-viewer-change"));
     } else if (workspaceActive && open && dialog && !dialog.open) {
       dialog.showModal();
+      window.dispatchEvent(new Event("archive-viewer-change"));
     }
   }, [open, workspaceActive]);
   const point = Math.max(0, (millis(open ? eventTime : at) - millis(start)) / 1000);
-  const duration = (millis(end) - millis(start)) / 1000;
+  const duration = Math.max(0, (millis(end) - millis(start)) / 1000);
   const [jump, move] = useState(0);
   const seek = (n: number) => {
-    fail(false);
-    move(Math.max(0, Math.floor(n)));
-    set(Math.max(0, n));
+    const video = presentation.video.current;
+    const upper =
+      useStream && video && Number.isFinite(video.duration) && video.duration > 0.1
+        ? video.duration - 0.1
+        : duration > 0.1
+          ? duration - 0.1
+          : 0;
+    const target = Math.max(0, Math.min(n, upper));
+    setError("");
+    setPlayRejected(false);
+    move(Math.floor(target));
+    set(target);
+    if (useStream) {
+      pendingSeek.current = target;
+      correctedPending.current = false;
+      if (video && video.readyState >= 1) {
+        if (Math.abs(video.currentTime - target) <= 0.05) {
+          pendingSeek.current = null;
+          syncStreamReady(video);
+          return;
+        }
+        setLoading(true);
+        video.currentTime = target;
+        return;
+      }
+      setLoading(true);
+      return;
+    }
+    pendingSeek.current = null;
+    playAttempted.current = false;
+    setLoading(true);
   };
+  function syncStreamReady(video: HTMLVideoElement) {
+    if (video.seeking || video.readyState < 2 || video.videoWidth <= 0) return;
+    if (useStream && pendingSeek.current !== null && Number.isFinite(video.duration)) {
+      const desired = video.duration > 0.05
+        ? Math.max(0, Math.min(pendingSeek.current, video.duration - 0.05))
+        : Math.max(0, pendingSeek.current);
+      if (Math.abs(video.currentTime - desired) > 0.75 && !correctedPending.current) {
+        correctedPending.current = true;
+        video.currentTime = desired;
+        return;
+      }
+      pendingSeek.current = null;
+      correctedPending.current = false;
+    } else if (useStream) {
+      pendingSeek.current = null;
+      correctedPending.current = false;
+    }
+    setLoading(false);
+    if (useStream) {
+      const actual = Math.max(0, video.currentTime);
+      set(actual);
+      move(Math.floor(actual));
+    }
+    if (useStream && workspaceActive && !paused && video.paused && !playAttempted.current) {
+      playAttempted.current = true;
+      void video.play().then(
+        () => {
+          setPlayRejected(false);
+        },
+        () => {
+          setPlayRejected(true);
+          setPaused(true);
+        },
+      );
+    }
+  }
+  function retryPlayback() {
+    setError("");
+    setPlayRejected(false);
+    playAttempted.current = false;
+    pendingSeek.current = offset;
+    correctedPending.current = false;
+    setPaused(false);
+    setUseStream(native !== false);
+    setLoading(true);
+    setAttempt(n => n + 1);
+  }
+  const streamUrl = base(site) + "/archive/" + id + "/stream";
   return (
     <>
       <button
+        type="button"
         className="watch"
         onClick={() => {
+          const initialOffset = Math.max(0, duration > 0.1 ? Math.min(Math.max(0, (millis(at) - millis(start)) / 1000 - 5), duration - 0.1) : 0);
           setPaused(false);
+          setPlayRejected(false);
+          playAttempted.current = false;
+          pendingSeek.current = initialOffset;
+          correctedPending.current = false;
+          setError("");
+          setUseStream(native !== false);
           setEventTime(at);
-          seek(point - 5);
+          move(Math.floor(initialOffset));
+          set(initialOffset);
+          setLoading(true);
+          setAttempt(n => n + 1);
           show(true);
           ref.current?.showModal();
+          window.dispatchEvent(new Event("archive-viewer-change"));
         }}
       >
         <Play /> Play footage
       </button>
       <dialog ref={ref} onClose={() => {
         if (suspended.current) suspended.current = false;
-        else show(false);
+        else {
+          pendingSeek.current = null;
+          correctedPending.current = false;
+          setLoading(false);
+          show(false);
+        }
+        window.dispatchEvent(new Event("archive-viewer-change"));
       }} className="viewer">
         <div className="line">
           <strong>
-            {label} · {clock(eventTime, zone)} · {zone}
+            {label} · {formatSiteDateTime(eventTime, zone)} · {zone}
           </strong>
           <button
+            type="button"
             aria-label="Close playback"
             onClick={() => ref.current?.close()}
           >
@@ -838,43 +946,108 @@ export function Watch({
           <video
             controls
             ref={presentation.connect}
-            onPause={() => setPaused(true)}
-            onPlay={() => setPaused(false)}
-            onEnded={() => setPaused(true)}
-            autoPlay={workspaceActive && !paused}
+            preload="metadata"
+            onLoadStart={() => setLoading(true)}
+            onLoadedMetadata={(event) => {
+              if (!useStream) return;
+              const video = event.currentTarget;
+              const target = pendingSeek.current;
+              if (target !== null) {
+                const desired = Number.isFinite(video.duration) && video.duration > 0.05
+                  ? Math.max(0, Math.min(target, video.duration - 0.05))
+                  : Math.max(0, target);
+                if (desired > 0.05 && Math.abs(video.currentTime - desired) > 0.05) {
+                  video.currentTime = desired;
+                  return;
+                }
+              }
+              syncStreamReady(video);
+            }}
+            onSeeking={() => setLoading(true)}
+            onSeeked={(event) => syncStreamReady(event.currentTarget)}
+            onLoadedData={(event) => syncStreamReady(event.currentTarget)}
+            onCanPlay={(event) => syncStreamReady(event.currentTarget)}
+            onPlaying={() => {
+              setLoading(false);
+              setPaused(false);
+              setPlayRejected(false);
+            }}
+            onPause={(event) => {
+              setPaused(true);
+              if (useStream) {
+                const actual = Math.max(0, event.currentTarget.currentTime);
+                set(actual);
+                move(Math.floor(actual));
+              }
+            }}
+            onPlay={() => {
+              setPaused(false);
+              setPlayRejected(false);
+            }}
+            onEnded={(event) => {
+              setLoading(false);
+              setPaused(true);
+              if (useStream) {
+                const actual = Math.max(0, event.currentTarget.currentTime);
+                set(actual);
+                move(Math.floor(actual));
+              }
+            }}
+            autoPlay={!useStream && workspaceActive && !paused}
             muted
             playsInline
-            key={offset}
-            src={media(site, id) + "?offset=" + offset}
-            onError={() => fail(true)}
+            key={attempt + ":" + (useStream ? "stream" : "clip:" + offset)}
+            src={useStream ? streamUrl : media(site, id) + "?offset=" + offset}
+            onError={() => {
+              if (useStream && native !== false) {
+                setUseStream(false);
+                setLoading(true);
+                setAttempt(n => n + 1);
+                return;
+              }
+              setLoading(false);
+              setError("No playable footage at this point. Check the recording bounds and source connection.");
+            }}
           />
         )}
         {error && (
-          <p role="alert">
-            No playable footage at this point. Check the recording bounds and
-            source connection.
-          </p>
+          <div className="line" role="alert">
+            <span>{error}</span>
+            <button type="button" className="watch" onClick={retryPlayback}>Retry playback</button>
+          </div>
+        )}
+        {playRejected && !error && (
+          <div className="line" role="status">
+            <span>Browser paused automatic playback.</span>
+            <button type="button" className="watch" onClick={() => {
+              const video = presentation.video.current;
+              if (video) {
+                void video.play().then(() => setPlayRejected(false), () => setPlayRejected(true));
+              }
+            }}>Resume playback</button>
+          </div>
         )}
         <div className="line">
-          {open && !error && !paused && <small>Pause to select a person.</small>}
+          {open && !error && loading && <small role="status">Loading clip…</small>}
+          {open && !error && !loading && !paused && <small>Pause to select a person.</small>}
           {open && !error && paused && <FindPerson presentation={presentation}
-            camera={label} start={start} end={end} offset={offset} seconds={15}
+            camera={label} start={start} end={end} offset={offset} seconds={15} native={useStream}
             base={media(site, id).replace(/\/playback$/, "")} />}
-          <button disabled={!offset} onClick={() => seek(offset - 15)}>
+          <button type="button" disabled={!offset} onClick={() => seek(offset - 15)}>
             ← Earlier
           </button>
-          <button onClick={() => seek(point - 5)}>Return to event</button>
+          <button type="button" onClick={() => seek(point - 5)}>Return to event</button>
           <span>
-            Clip starts{" "}
+            Clip position{" "}
             {clock(new Date(millis(start) + offset * 1000).toISOString(), zone)}
           </span>
-          <button disabled={offset + 15 >= duration} onClick={() => seek(offset + 15)}>Later →</button>
+          <button type="button" disabled={offset + 15 >= duration} onClick={() => seek(offset + 15)}>Later →</button>
         </div>
         {duration > 15 && <div className="line">
           <input type="range" aria-label="Recording position" min={0}
             max={Math.max(0, Math.ceil(duration)-1)} value={jump}
             onChange={e=>move(Number(e.target.value))}/>
-          <button onClick={()=>seek(jump)}>Jump to {clock(new Date(millis(start)+jump*1000).toISOString(),zone)}</button>
+          <button type="button" onClick={()=>seek(jump)}>Jump to {clock(new Date(millis(start)+jump*1000).toISOString(),zone)}</button>
         </div>}
       </dialog>
     </>
@@ -1049,13 +1222,13 @@ function Cameras({ site, info, initialDay }: { site: Site; info: Info; initialDa
                   return <>
                     {sample && <Watch site={site.id} id={sample.id} start={sample.start}
                       end={sample.end} at={current ? new Date(time).toISOString() : sample.start}
-                      label={camera.name} zone={site.timezone}/>}
+                      label={camera.name} zone={site.timezone} native={sample.native}/>}
                     {list.length > 0 && <details>
                       <summary>{list.length} {list.length === 1 ? "recording" : "recordings"} · View intervals</summary>
                       {list.map(item => <div className="interval" key={item.id}>
                         <b>{clock(item.start, site.timezone)} – {clock(item.end, site.timezone)}</b>
                         {item.issue ? <p>{item.issue}</p> : <Watch site={site.id} id={item.id}
-                          start={item.start} end={item.end} at={item.start} label={camera.name} zone={site.timezone}/>}
+                          start={item.start} end={item.end} at={item.start} label={camera.name} zone={site.timezone} native={item.native}/>}
                         {item.segments.map(segment => <p key={segment.starts_at}>
                           {clock(segment.starts_at, site.timezone)} – {clock(segment.ends_at, site.timezone)}
                           {" · "}{indexState(segment)}
@@ -1106,6 +1279,7 @@ const emptyHistoryFilters = {
 const historyPageSize = 25;
 
 function Past({ site }: { site: Site }) {
+  const workspaceActive = useWorkspaceActive();
   const [filters, setFilters] = useState(emptyHistoryFilters);
   const [applied, apply] = useState(emptyHistoryFilters);
   const [offset, page] = useState(0);
@@ -1175,7 +1349,7 @@ function Past({ site }: { site: Site }) {
     }
   }
 
-  return <main className="history-page" aria-labelledby="history-heading">
+  return <div className="history-page" aria-labelledby="history-heading">
     <header className="history-header">
       <div><h1 id="history-heading">Search history</h1>
       <p>Find an earlier search or reopen a saved journey.</p></div>
@@ -1290,5 +1464,5 @@ function Past({ site }: { site: Site }) {
         </>;
       }}
     </Load>
-  </main>;
+  </div>;
 }

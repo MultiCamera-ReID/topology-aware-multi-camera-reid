@@ -8,13 +8,23 @@ type Source = { url: string; width: number; height: number };
 export const inputLabel = (mode?: string) =>
   mode === "combined" ? "Image + text" : mode === "image" ? "Image" : "Text";
 
-function style(box: PhotoBox, source: Source) {
+function boxArea(box: PhotoBox) {
+  return Math.max(1, (box[2] - box[0]) * (box[3] - box[1]));
+}
+
+function boxesOverlap(a: PhotoBox, b: PhotoBox) {
+  return Math.min(a[2], b[2]) > Math.max(a[0], b[0]) &&
+    Math.min(a[3], b[3]) > Math.max(a[1], b[1]);
+}
+
+function style(box: PhotoBox, source: Source, zIndex?: number) {
   const [x, y, r, b] = box;
   return {
     left: (x / source.width) * 100 + "%",
     top: (y / source.height) * 100 + "%",
     width: ((r - x) / source.width) * 100 + "%",
     height: ((b - y) / source.height) * 100 + "%",
+    ...(zIndex !== undefined ? { zIndex } : {}),
   };
 }
 
@@ -32,6 +42,7 @@ export function usePhotoPicker(
   const [source, show] = useState<Source>();
   const [preview, setPreview] = useState<number>();
   const pointer = useRef("");
+  const armedBox = useRef<number | undefined>(undefined);
   const previewCard = useRef<HTMLElement>(null);
   const previewClip = useId();
   const [boxes, detect] = useState<PhotoBox[]>([]);
@@ -185,21 +196,50 @@ export function usePhotoPicker(
       ),
     ];
   }
-  function previewActions(index: number) {
+  function previewActions(index: number, sourceKind: "box" | "number") {
     return {
       onPointerEnter: (event: React.PointerEvent) => {
-        if (event.pointerType !== "touch") setPreview(index);
+        if (event.pointerType !== "touch") {
+          armedBox.current = undefined;
+          setPreview(index);
+        }
       },
       onPointerDown: (event: React.PointerEvent) => { pointer.current = event.pointerType; },
-      onFocus: () => setPreview(index),
+      onFocus: () => {
+        armedBox.current = undefined;
+        setPreview(index);
+      },
       onClick: (event: React.MouseEvent) => {
         if (event.detail > 0 && pointer.current === "touch") {
+          armedBox.current = undefined;
           setPreview(index);
           previewCard.current?.scrollIntoView({ block: "nearest" });
-        } else void select(boxes[index]);
+          return;
+        }
+        if (sourceKind === "box" && event.detail > 0 && overlappingIndices.has(index) && armedBox.current !== index) {
+          setPreview(index);
+          armedBox.current = index;
+          previewCard.current?.scrollIntoView({ block: "nearest" });
+          return;
+        }
+        armedBox.current = undefined;
+        void select(boxes[index]);
       },
     };
   }
+  const overlappingIndices = new Set<number>();
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      if (boxesOverlap(boxes[i], boxes[j])) {
+        overlappingIndices.add(i);
+        overlappingIndices.add(j);
+      }
+    }
+  }
+  const areaOrder = boxes
+    .map((box, index) => ({ index, area: boxArea(box) }))
+    .sort((a, b) => b.area - a.area)
+    .reduce((map, entry, rank) => map.set(entry.index, rank + 1), new Map<number, number>());
   const detail = preview === undefined ? undefined : boxes[preview];
   const thumbnail = source && chosen && (
     <svg
@@ -350,10 +390,10 @@ export function usePhotoPicker(
                       key={i}
                       type="button"
                       className="person-outline"
-                      style={style(box, source)}
+                      style={style(box, source, areaOrder.get(i))}
                       aria-label={"Select person " + (i + 1)}
                       data-previewed={preview === i || undefined}
-                      {...previewActions(i)}
+                      {...previewActions(i, "box")}
                     />
                   ))
                 )}
@@ -363,6 +403,9 @@ export function usePhotoPicker(
                     <div className="person-preview-heading">
                       <span>Enlarged preview</span>
                       {detail && <strong>Person {(preview ?? 0) + 1}</strong>}
+                      {overlappingIndices.size > 0 && (
+                        <small>Overlapping people detected. Confirm the enlarged crop before selecting.</small>
+                      )}
                     </div>
                     <div className="person-preview-image">
                       {detail ? <svg role="img" aria-label={"Enlarged crop of person " + ((preview ?? 0) + 1)}
@@ -382,11 +425,13 @@ export function usePhotoPicker(
               </div>
               {!manual && boxes.length > 1 && (
                 <div className="photo-numbers" role="group" aria-label="Choose by number">
-                  <small>People in this frame</small>
+                  <small>{overlappingIndices.size > 0
+                    ? "People in this frame (point or tap a number when boxes overlap)"
+                    : "People in this frame"}</small>
                   {boxes.map((_, index) => (
                     <button type="button" key={index} aria-label={"Choose number " + (index + 1)}
                       data-previewed={preview === index || undefined}
-                      {...previewActions(index)}>{index + 1}</button>
+                      {...previewActions(index, "number")}>{index + 1}</button>
                   ))}
                 </div>
               )}

@@ -231,7 +231,7 @@ export function CoverageView({ day, site, zone, cameras, locations, setDate }: {
                     </div>
                     <div className="coverage-interval-actions">
                       {clip && <Watch site={site} id={clip.id} start={clip.start} end={clip.end}
-                        at={startsAt} zone={zone} label={camera.name} />}
+                        at={startsAt} zone={zone} label={camera.name} native={clip.native} />}
                       {kind === "ready" && <a className="watch" href={`/investigate?${params}`}>Search this interval</a>}
                     </div>
                   </li>;

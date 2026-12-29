@@ -109,3 +109,31 @@
 
 .coverage-counts > button { color: inherit; display: block; text-align: left; }
 .coverage-overview button[aria-pressed="true"] { background: #09665f; color: white; }
+.coverage-overview > button,
+.coverage-date button,
+.coverage-range button,
+.coverage-clear {
+  border: 1px solid #9ec2bd;
+  border-radius: 7px;
+  background: white;
+  color: #0b5d55;
+  padding: 6px 11px;
+  font-weight: 600;
+  cursor: pointer;
+  width: fit-content;
+}
+.coverage-overview > button:hover,
+.coverage-date button:hover,
+.coverage-range button:hover,
+.coverage-clear:hover {
+  background: #e4f3f0;
+}
+.coverage-overview-note a {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: #e4f3f0;
+  color: #0b5d55;
+  font-weight: 600;
+  text-decoration: none;
+}

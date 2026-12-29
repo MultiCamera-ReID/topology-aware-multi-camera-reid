@@ -101,3 +101,28 @@ export function describeStorageLimit(input: {
     action: "The site is within its search storage limit and the server disk meets its reserve.",
   };
 }
+
+
+export function formatSearchablePercent(
+  ready: number,
+  eligible: number,
+  complete = true,
+): string {
+  if (!(eligible > 0) || ready <= 0) return "0% searchable";
+  if (ready >= eligible) return complete ? "100% searchable" : "99% searchable";
+  const pct = Math.floor((100 * ready) / eligible + 1e-9);
+  return pct < 1 ? "<1% searchable" : `${Math.min(99, pct)}% searchable`;
+}
+
+export function formatSiteDateTimeWithMs(
+  value: string | number | Date | null | undefined,
+  timeZone: string,
+): string {
+  const base = formatSiteDateTime(value, timeZone, { seconds: true, zoneName: true });
+  if (base === "Unknown time") return base;
+  const date = value instanceof Date ? value : new Date(value!);
+  const ms = date.getUTCMilliseconds();
+  if (!ms) return base;
+  const pad = String(ms).padStart(3, "0");
+  return base.replace(/(\d{1,2}:\d{2}:\d{2})(\s+[AP]M)/i, `$1.${pad}$2`);
+}

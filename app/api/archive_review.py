@@ -315,9 +315,9 @@ def render(path, offset, length, poster, max_width=960):
             stream = out.add_stream("libx264", rate=rate)
             stream.width, stream.height = width, height
             stream.pix_fmt = "yuv420p"
-            stream.options = {"preset": "veryfast", "crf": "23"}
+            stream.options = {"preset": "ultrafast", "crf": "23", "tune": "zerolatency"}
             if max_width == 480:
-                stream.options = {"preset": "ultrafast", "crf": "25"}
+                stream.options = {"preset": "ultrafast", "crf": "25", "tune": "zerolatency"}
                 stream.codec_context.thread_count = 1
             last = -1
             for tick, frame, _ in presented_frames(src, video, offset, length, rate):
@@ -364,14 +364,20 @@ def stream_recording(site: UUID, revision: UUID, request: Request, db: SessionDe
     match = re.fullmatch(r"bytes=(\d{1,19})-", requested)
     if match:
         start = int(match[1])
-        end = start + 2 * 1024 * 1024 - 1
+        chunk_bytes = 2 * 1024 * 1024 if start == 0 else 32 * 1024 * 1024
+        end = start + chunk_bytes - 1
         request.scope["headers"] = [
             (key, f"bytes={start}-{end}".encode() if key == b"range" else value)
             for key, value in request.scope["headers"]
         ]
-    return FileResponse(
+    response = FileResponse(
         path, media_type="video/mp4", headers={"Cache-Control": "private, no-store"}
     )
+    # Read large seek ranges in fewer thread-pool and mounted-volume operations.
+    # Keep the initial metadata read small for prompt first-byte delivery.
+    if match:
+        response.chunk_size = (128 if start == 0 else 512) * 1024
+    return response
 
 
 @router.head("/archive/{revision}/playback", status_code=204)

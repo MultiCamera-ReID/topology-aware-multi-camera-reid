@@ -16,29 +16,65 @@ export const FrameSearch = createContext<(file: File, camera: string, observed: 
 export function usePresentation() {
   const video = useRef<HTMLVideoElement>(null);
   const stamp = useRef<number | undefined>(undefined);
+  const [frameReady, setFrameReady] = useState(false);
   const connect = useCallback((node: HTMLVideoElement | null) => {
     stamp.current = undefined;
+    setFrameReady(false);
     video.current = node;
-    if (!node?.requestVideoFrameCallback) return;
-    let handle: number;
+    if (!node) return;
+    let handle = 0;
+    let fallbackTimer = 0;
+    const syncFallback = () => {
+      window.clearTimeout(fallbackTimer);
+      fallbackTimer = window.setTimeout(() => {
+        if (
+          node.readyState >= 2 &&
+          node.videoWidth > 0 &&
+          !node.seeking
+        ) {
+          if (stamp.current === undefined) stamp.current = node.currentTime;
+          setFrameReady(true);
+        }
+      }, 60);
+    };
     function watch() {
-      handle = node!.requestVideoFrameCallback((_, frame) => {
-        stamp.current = frame.mediaTime;
+      if (!node?.requestVideoFrameCallback) {
+        syncFallback();
+        return;
+      }
+      handle = node.requestVideoFrameCallback((_, frame) => {
+        if (node && node.readyState >= 2 && node.videoWidth > 0 && !node.seeking) {
+          window.clearTimeout(fallbackTimer);
+          stamp.current = frame.mediaTime;
+          setFrameReady(true);
+        }
         watch();
       });
     }
-    function reset() { stamp.current = undefined; }
+    function reset() {
+      window.clearTimeout(fallbackTimer);
+      stamp.current = undefined;
+      setFrameReady(false);
+    }
     node.addEventListener("seeking", reset);
     node.addEventListener("emptied", reset);
+    node.addEventListener("seeked", syncFallback);
+    node.addEventListener("loadeddata", syncFallback);
+    node.addEventListener("pause", syncFallback);
     watch();
+    if (node.readyState >= 2 && !node.seeking) syncFallback();
     return () => {
-      node.cancelVideoFrameCallback(handle);
+      window.clearTimeout(fallbackTimer);
+      if (handle && node.cancelVideoFrameCallback) node.cancelVideoFrameCallback(handle);
       node.removeEventListener("seeking", reset);
       node.removeEventListener("emptied", reset);
+      node.removeEventListener("seeked", syncFallback);
+      node.removeEventListener("loadeddata", syncFallback);
+      node.removeEventListener("pause", syncFallback);
       reset();
     };
   }, []);
-  return { video, stamp, connect };
+  return { video, stamp, frameReady, connect };
 }
 
 type CaptureProps = {
@@ -119,8 +155,18 @@ export function FindPerson({ presentation, camera, start, end, offset, seconds, 
       if (!controller.signal.aborted) setLoading(false);
     }
   }
+  const videoNode = presentation.video.current;
+  const validFrame = Boolean(
+    presentation.frameReady &&
+      videoNode &&
+      videoNode.paused &&
+      !videoNode.seeking &&
+      videoNode.readyState >= 2 &&
+      videoNode.videoWidth > 0 &&
+      !videoNode.error,
+  );
   return <>
-    <button type="button" className="watch" title={"Find this person on " + camera} disabled={loading} onClick={capture}>
+    <button type="button" className="watch" title={"Find this person on " + camera} disabled={loading || !validFrame} onClick={capture}>
       {loading ? "Checking frame..." : "Find this person"}
     </button>
     {issue && <span role="alert">{issue}</span>}
