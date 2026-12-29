@@ -1,7 +1,7 @@
 # R11 — Operator reliability and Search correctness
 
 **Proposed implementation plan · 29 December 2026 · projectV2**
-Start with **R11a**. Finish R11a–h before the combined R9h and R10k local acceptance run. M16 follows both recorded passes. M17 remains the final model fine-tuning and evaluation stage.
+Use the [release tracker](FINAL_RELEASE_IMPLEMENTATION_PLAN.md) for current progress. Finish R11a-h before combined R9h and R10k acceptance. Complete [Git handoff G1-G4](FINAL_RELEASE_IMPLEMENTATION_PLAN.md#git-handoff-before-m16) after both recorded passes and before M16.
 
 [Main roadmap](V2_REVISED_IMPLEMENTATION_PLAN.md) · [R10 acceptance](V2_R10_IMPLEMENTATION_PLAN.md) · [Owner edits](../guides/EDIT.md) · [Search audit](../guides/SEARCH_PROMPT_AUDIT.md)
 
@@ -246,6 +246,10 @@ Use `interpret`, `get_capabilities`, `plan_prompt`, `refine_prompt` and the Sear
 
 **Exit.** Replay all 20 conversations turn by turn, including blocked original turns. For CONV-003 verify photo Back, 004 time narrowing, 007 statistics and 001 the earliest-three refinement. Track scope, enabled actions and previous results at each turn. **Recovery.** Revert ranking and conversation changes independently. Keep explicit unsupported states for any disabled action.
 
+#### R11g local verification
+
+Implemented EDIT-057 and EDIT-058. See the [ordering and conversation replay](../guides/R11G_SEARCH_CHECKS.md) for the ranking limits, count comparison, all 20 conversation outcomes and remaining validation boundaries. Local unit run passed 273 tests with three optional skips. The frontend build passed. Keep the provisional relevance cutoffs under review during labelled evaluation.
+
 ### R11h — Repeat the audit and prepare acceptance
 
 Build a repeatable test matrix from the frozen audit before changing case expectations. Keep stable SEARCH, CONV and OBS IDs, fixture version, local clock, input mode and exact expected scope. Store sanitized expectations in tests. Keep raw media, logs, tokens and generated artifacts outside Git. Reserve at least 30 unseen English paraphrases covering time, cameras, exclusions, attributes, unsupported clauses and corrections. Record expected outcomes before running them.
@@ -267,5 +271,5 @@ These are proposed release gates. A silent scope error can invalidate an investi
 - **Local resources.** Use the existing Sequence 1 eight-camera preview, CPU worker, Edge/Playwright and isolated PostgreSQL/pgvector copy throughout R11. R11a–d need the registry and controlled fixtures. R11b and e–h also need real playback, indexed features and the relevant local workers. Capture host configuration, worker count, model, free disk and load before comparing timings. Keep the primary archive read-only during rehearsal.
 - **Test entry points.** From the repository root run `npm --prefix web run build`, `python -m pytest tests/unit/test_prompt_planning.py` and `python -m pytest tests/unit` in the configured environments. Use disposable services for database tests including `tests/integration/test_site_classification.py` and `tests/integration/test_indexing_progress.py`. Extend the existing browser checks in `scripts/processing/r8a_browser.py` and `scripts/processing/setup_timing_browser.py`. Inspect each script's required arguments and fixture safeguards. Run targeted checks per stage and the complete suite on the candidate.
 - **Evidence.** At each stage record commit, environment, exact commands, case IDs, expected versus actual outcomes and Pass/Fail/Pending. R11h reconciles every row against the operator edits. Resolve blockers, retest changed areas and issue a new candidate hash after fixes. Preserve the original audit for comparison.
-- **Acceptance.** Run [R9h](V2_R9_IMPLEMENTATION_PLAN.md) and [R10k](V2_R10_IMPLEMENTATION_PLAN.md) against the same candidate. Record the independent uncoached operator trial and owner decision separately in the planned R10 local report. Include historical map revision switching, playback drift, cleanup/rebuild, recovery and rollback. Start M16 only after both local passes and all release blockers are resolved.
-- **Dataset.** No external drive is needed to begin. Follow the [SCOUT data plan](../guides/V2_SCOUT_DATA_PLAN.md) and [fine-tuning plan](../guides/V2_CLIP_REID_FINETUNING.md). Keep Sequence 1 held-out identities sealed and Sequence 2 reserved for the verified 22-camera showcase and system evaluation. Keep full-site sign-off pending the real dataset checks. Preserve M17 as the final stage.
+- **Acceptance.** Run [R9h](V2_R9_IMPLEMENTATION_PLAN.md) and [R10k](V2_R10_IMPLEMENTATION_PLAN.md) against the same candidate. Record the independent uncoached operator trial and owner decision separately in the planned R10 local report. Include historical map revision switching, playback drift, cleanup/rebuild, recovery and rollback. After both local passes and resolution of release blockers, complete G1-G4 before starting M16 on `projectV3`.
+- **Dataset.** No external drive is needed to begin. Follow the [SCOUT data plan](../guides/V2_SCOUT_DATA_PLAN.md) and [fine-tuning plan](../guides/V2_CLIP_REID_FINETUNING.md). Keep Sequence 1 held-out identities sealed and Sequence 2 reserved for the verified 22-camera showcase and system evaluation. Keep full-site sign-off pending the real dataset checks. Reserve independent evaluation for M17b after R19.

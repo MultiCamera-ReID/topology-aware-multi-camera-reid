@@ -1,8 +1,8 @@
 # PersonReId revised implementation plan
 
-**Current roadmap for projectV2 · 29 December 2026** — [R8h-local](V2_R8H_LOCAL.md) and [R9a–R9g](V2_R9_IMPLEMENTATION_PLAN.md) passed local checks. R10a through R10j passed local checks (R10h `9781463`, R10i `cd6a0f9`), the collapsible desktop sidebar and searchable picker landed in `ce0ef33`, and the R11 plan plus audits landed in `6a9bce7`. [R11a](V2_R11_IMPLEMENTATION_PLAN.md#r11a--browser-stability-and-site-access) (`EDIT-041`, `EDIT-042`) is complete locally (`d571d4f`; actual 200% browser zoom PASS — manually verified by the project owner; primary `personreid_r0` `0030` rollout remains intentionally deferred). Now implementing [R11b](V2_R11_IMPLEMENTATION_PLAN.md#r11b--playback-and-evidence). R9h and R10k local acceptance remain pending until R11h.
+**Current sequence and progress** are maintained in the [release tracker](FINAL_RELEASE_IMPLEMENTATION_PLAN.md). Use it when resuming work. See the [feature catalogue](../guides/FINAL_PRODUCT_FEATURES.md) for FP-001 through FP-020.
 
-Keep R0 through R7 as the implementation baseline. R8 through R11 refine the operator workflow before installation and recovery. M17 remains the final fine-tuning and evaluation milestone. The original M0 through M15 records describe the earlier implementation.
+Keep R0 through R7 as the implementation baseline. R8 through R11 refine the operator workflow before installation and recovery. The original M0 through M15 records describe the earlier implementation.
 
 **Product decision.** All video processing happens on a schedule before search. Use a fixed range for an offline showcase and continuous indexing of finalized recordings for a building. Search, follow-ups, History replay and person journeys use saved features and create zero video-processing jobs. Original footage stays on the recorder or mounted archive. PostgreSQL with pgvector stores the searchable features on the analysis server. [Capacity decision and evidence](../decisions/solution.md)
 
@@ -30,8 +30,12 @@ R5 demonstrates the complete investigation on indexed development footage. R7 pr
 | [R9](V2_R9_IMPLEMENTATION_PLAN.md) | Search by photo, text or both and simplify all seven tabs | 020–024 | R8h-local. Complete R9a–R9h before M16 |
 | [R10](V2_R10_IMPLEMENTATION_PLAN.md) | Operator experience and investigation workflows | 028–040 | Reviewed R9g with fixes 025–027. Run R10k alongside R9h after R11h |
 | [R11](V2_R11_IMPLEMENTATION_PLAN.md) | Operator reliability and Search correctness | 041–058 | R10j local baseline. Prepare the shared acceptance build in R11h |
-| M16 | Package, secure and recover the installation | Original M16 plus revised setup and search | R9h and R10k local passes to start. Full R7, R8h-full and R9/R10/R11 full-site regression for sign-off |
-| M17 | Fine-tune and integrate CLIP-ReID, then evaluate the frozen system | EDIT-001 and original M17 plus revised features | R0 protocol, M16 sign-off and verified Sequence 1 partitions |
+| [Git handoff G1-G4](FINAL_RELEASE_IMPLEMENTATION_PLAN.md#git-handoff-before-m16) | Merge `projectV2` into `main`, tag the baseline and branch `projectV3` | Git and release history | After R11h, R9h and R10k local acceptance |
+| M16 | Package, secure and recover the installation | Original M16 plus revised setup and search | G1-G4 complete to start. Full R7, R8h-full and R9/R10/R11 full-site regression for sign-off |
+| R12, R13 and R14a | Language, commands and baseline retrieval | FP-001 through FP-007 and supporting features | After M16. R14a can run alongside assistant work |
+| M17a | Select and integrate the appearance encoder | EDIT-001 and FP-016 | M16 sign-off, R14a and verified Sequence 1 partitions |
+| R14b through R19 | Calibrated matching, topology, playback, cases, operations and usability | [Feature catalogue](../guides/FINAL_PRODUCT_FEATURES.md) | R14b follows M17a. R15 also requires R13. R18 capacity work can start after M16 |
+| M17b and release | Independent evaluation and approved distribution | Frozen candidate | R19 freeze and verified evaluation data |
 
 Use the base encoder through M16. Optional map automation and building qualification can run alongside showcase preparation after the demo checks pass.
 
@@ -47,6 +51,7 @@ The external drive is expected **4 January 2027**. Continue building the complet
 | 2 | Retain the locally verified [R10a–R10j](V2_R10_IMPLEMENTATION_PLAN.md) baseline. | The owner verified 200% browser zoom. |
 | 2b | Implement [R11a–R11h](V2_R11_IMPLEMENTATION_PLAN.md) on the eight-camera preview and isolated copies. | Reproduce the audit findings, verify each edit and repeat the Search audit before operator acceptance. Use simulated channels for layout only. |
 | 3 | Run R9h and R10k on the same candidate. | Record both decisions, independent operator trial, search timings, regressions and rollback. Resolve blocking failures before M16. Owner review and automated checks cannot replace the unaided trial. |
+| 3a | Complete [Git handoff G1-G4](FINAL_RELEASE_IMPLEMENTATION_PLAN.md#git-handoff-before-m16). | Record the verified main revision, baseline tag and published `projectV3` starting revision. |
 | 4 | M16 local implementation and release candidate. Build the installer, access controls, diagnostics, upgrade and recovery workflows described below. Use the base model. | Exercise a clean install and upgrade, role denials, offline operation, backup and restore on isolated copies. Record second-operator results and any unavailable environments. Keep the candidate versioned and full-site sign-off pending. |
 | 5 | If time remains, prepare the evaluation software and test data paths locally. | Dry-run manifest checks, version switching, isolated re-indexing, rollback and report generation with fixtures or development data. Prepare scripts for the primary crop package and base-versus-tuned comparison. Keep the test split sealed. Training and checkpoint selection stay in M17. |
 
@@ -57,7 +62,7 @@ Use the existing indexed window for repeatable searches. Prepare additional inte
 1. **Inventory before importing.** If local work remains, verify the drive in parallel and continue the same review order. Check free space, readable files, camera IDs, frame continuity and timestamps against the [data plan](../guides/V2_SCOUT_DATA_PLAN.md). Preserve originals. Accept verified MP4s with timing evidence or use R7a one camera at a time. Investigate missing or extra cameras before changing the expected roster.
 2. **Rehearse on a separate site.** Keep the base release candidate and backup. Start with a short fixed window, measure derived bytes and processing time per camera-minute, then project disk and runtime including temporary files, database and rollback space. Resolve capacity shortfalls before expanding. Reuse the same verified archive and index across full R7, R8h-full and R9/R10/R11 release checks.
 3. **Test and revise.** Measure all real channels during indexing and after completion. Verify coverage, sync, peak storage, queue recovery, search latency, zero search-created video jobs, map and journey usability, exports, disconnect and restore. Record build, hardware, data manifest and observed limits. Log issues in EDIT, fix them and rerun affected local and full-site checks. Repeat owner review for changed workflows and rebuild the candidate if needed. Keep accuracy cases separate from operational debugging.
-4. **Sign off M16 only after both local and full-site evidence pass.** Then run M17a and M17b below. If the drive is late or incomplete, keep the local candidate available and list the missing evidence. Do not substitute duplicated clips for real coverage or report final accuracy.
+4. **Sign off M16 only after both local and full-site evidence pass.** Continue with R12, R13 and R14a under the release tracker. If the drive is late or incomplete, keep the local candidate available and list the missing evidence. Do not substitute duplicated clips for real coverage or report final accuracy.
 
 ## R0 — Preserve the current product and define the revision
 
@@ -410,11 +415,11 @@ Follow the [R10 implementation plan](V2_R10_IMPLEMENTATION_PLAN.md) for EDIT-028
 
 ## R11 — Operator reliability and Search correctness
 
-Follow the [R11 implementation plan](V2_R11_IMPLEMENTATION_PLAN.md) for EDIT-041 through EDIT-058. R11a (`EDIT-041`, `EDIT-042`) is locally complete and committed as `d571d4f` against isolated `0030` (`test_r11a_qa`, `http://127.0.0.1:5178`), with actual 200% browser zoom PASS — manually verified by the project owner, and primary `personreid_r0` (`0029`) deployment intentionally deferred. Current stage `R11b` (`EDIT-043`, `EDIT-045`–`EDIT-048`) addresses playback performance, formatting/landmarks, Coverage/Setup polish, photo person selection, and Journey evidence/exports; subsequent stages `R11c–R11h` cover Search prompt interpretation through retrieval before repeating the audit on the shared candidate. Keep full-site validation pending until the verified dataset is available.
+Follow the [R11 implementation plan](V2_R11_IMPLEMENTATION_PLAN.md) for EDIT-041 through EDIT-058. R11a passed actual 200% browser zoom on isolated 0030. Track the primary upgrade separately. See the [release tracker](FINAL_RELEASE_IMPLEMENTATION_PLAN.md) for the current checkpoint.
 
 ## M16 — Installation, access and recovery
 
-Start after R9h and R10k pass locally. Include the local photo encoder, temporary reference expiry, sign-out, site isolation and History replay after restore in release checks. Complete the [R9 release checks](V2_R9_IMPLEMENTATION_PLAN.md#release-checks) and [R10 full-site checks](V2_R10_IMPLEMENTATION_PLAN.md) and repeat the [R11 regression checks](V2_R11_IMPLEMENTATION_PLAN.md#r11h--repeat-the-audit-and-prepare-acceptance) alongside full R7 and R8h-full before sign-off.
+Start on `projectV3` after R9h and R10k pass locally and [Git handoff G1-G4](FINAL_RELEASE_IMPLEMENTATION_PLAN.md#git-handoff-before-m16) is complete. Include the local photo encoder, temporary reference expiry, sign-out, site isolation and History replay after restore in release checks. Complete the [R9 release checks](V2_R9_IMPLEMENTATION_PLAN.md#release-checks) and [R10 full-site checks](V2_R10_IMPLEMENTATION_PLAN.md) and repeat the [R11 regression checks](V2_R11_IMPLEMENTATION_PLAN.md#r11h--repeat-the-audit-and-prepare-acceptance) alongside full R7 and R8h-full before sign-off.
 
 Package the supported local deployment with pinned dependencies, model files, database upgrades, worker startup, source access checks and health diagnostics. Exercise first-run setup and upgrades separately. Enforce permissions for setup, searches, map publication, storage changes and export in both UI and API. Protect worker access. Record consequential actions.
 
@@ -426,13 +431,13 @@ Demonstrate offline startup with required files already installed, an interrupte
 
 ### M17a — Fine-tune and integrate CLIP-ReID
 
-Begin after M16 acceptance. Follow the [V2 CLIP-ReID fine-tuning guide](../guides/V2_CLIP_REID_FINETUNING.md) to build the primary package from the local Sequence 1 crop archives and fixed validation set. Verify the manifests and identity boundaries before training. Fine-tune the appearance encoder on training crops, choose the checkpoint on validation data and verify that it reloads in the application. Register it as a distinct model version and retain the base encoder for comparison and rollback.
+Begin after M16 sign-off and R14a baseline measurements. Follow the [V2 CLIP-ReID fine-tuning guide](../guides/V2_CLIP_REID_FINETUNING.md) to build the primary package from the local Sequence 1 crop archives and fixed validation set. Verify the manifests and identity boundaries before training. Fine-tune the appearance encoder on training crops, choose the checkpoint on validation data and verify that it reloads in the application. Register it as a distinct model version and retain the base encoder for comparison and rollback.
 
 Schedule appearance re-indexing and recompute dependent associations under the new model version before evaluating it. Reuse compatible tracking and semantic data. Verify that the tuned encoder can run the investigation and export workflow. Freeze the base and tuned configurations and the scoring protocol before opening the held-out test partition.
 
 ### M17b — Final evaluation and release decision
 
-Agree on target accuracy, acceptable wait times and playback drift using development evidence before opening the final test split. Record the build, hardware, model fingerprints, data manifest, graph revision, cache state and all failures.
+After the R19 freeze, apply the [pre-registered evaluation protocol](../guides/FINAL_PRODUCT_FEATURES.md#m17-data-calibration-and-release-gates). Record the build, hardware, model fingerprints, data manifest, graph revision, cache state and all failures.
 
 | Question | Evidence to report |
 |---|---|
@@ -462,7 +467,7 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next step.** Review [R11f partial searches](V2_R11_IMPLEMENTATION_PLAN.md#r11f-local-verification), then proceed to [R11g ordering and conversations](V2_R11_IMPLEMENTATION_PLAN.md#r11g--ordering-and-conversations). Keep the [R11e ranking regressions](../guides/R11E_RETRIEVAL_CHECK.md) in acceptance testing. Track playback latency during full-site acceptance.
+**Next step.** Follow the resume table in the [release tracker](FINAL_RELEASE_IMPLEMENTATION_PLAN.md).
 
 ### R7b local playback evidence
 
