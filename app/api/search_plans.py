@@ -64,6 +64,7 @@ class PromptRequest(BaseModel):
     camera_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=256)
     coverage_window: CoverageWindow | None = None
     area: Area | None = None
+    meridiem: Literal["am", "pm"] | None = None
     overrides: list[Literal["time", "location"]] = []
 
 
@@ -108,7 +109,13 @@ def _filters(body, timezone, locations, previous=None):
             datetime.fromisoformat(previous["time_range"][key])
             for key in ("starts_at", "ends_at")
         )
-    return dict(window=window, area=area, overrides=body.overrides, inherited=inherited)
+    return dict(
+        window=window,
+        area=area,
+        overrides=body.overrides,
+        inherited=inherited,
+        meridiem=body.meridiem,
+    )
 
 
 class ScopeEdit(BaseModel):

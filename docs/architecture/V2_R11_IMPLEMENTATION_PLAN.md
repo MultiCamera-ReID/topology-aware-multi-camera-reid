@@ -187,6 +187,12 @@ Extend `_time_window`, `_clock`, `_local_time`, API `_filters` and the existing 
 
 **Exit.** On the audit fixture the ten-second example resolves to 07:25:00–07:25:10 UTC. Verify the start is included and the end excluded. A typed 24 December against a 25 December picker must offer “Use prompt” and “Use selection”. Exercise both choices and the corresponding location conflict. Re-run all nine probes. Verify the selected fields, chips, persisted scope and results agree. No unparsed clock can expand to a day. **Recovery.** Fall back to an explicitly reviewed picker interval when automatic parsing is unavailable. Retain original prompt text.
 
+#### R11d local verification
+
+R11b and R11c were committed as `709585e` and `6a2cbf9`. The planner reads English calendar dates, unambiguous numeric dates, local relative dates, second-level intervals, noon and midnight. Dates without a year use the current site year. A late evening start (18:00 or later) followed by a time before 06:00 rolls over to the following day. Other reversed times require clarification. A single clock needs another boundary. Before and after narrow an existing interval. A resolved conflict requires a new review.
+
+The local Edge check ran Use prompt and Use selection for both time and place. The isolated API passed seven date/time conflicts and two location conflicts reconstructed from the audit descriptions. The original phase2_results.json was unavailable. Camera 7 returned eight observations in the persisted 07:25:00?07:25:10 UTC interval on 25 December 2026. One observation was exactly at the start and the latest was at 07:25:09. The retrieval SQL uses an exclusive end. The full unit run passed 187 tests with three optional skips. After further parser checks, the focused prompt and photo tests passed 25 cases.
+
 ### R11e — Preserve clothing descriptions through retrieval
 
 `_attributes` sorts colours and garments separately. `query_description` then concatenates them. Swapping the colours can therefore produce identical encoder inputs. Fix this loss before judging model quality.

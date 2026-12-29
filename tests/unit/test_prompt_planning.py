@@ -394,7 +394,7 @@ def test_place_precedence_exclusions_and_followup_camera_changes():
         ("near Camera 1 except Camera 2", [lobby]),
         ("on Camera 2 and Camera 3", sorted([hall, office])),
         ("not Camera 3", sorted([lobby, hall])),
-        ("in a navy jumper at noon", sorted([lobby, hall, office])),
+        ("in a navy jumper from noon to 13:00", sorted([lobby, hall, office])),
     ]:
         result = parse("person yesterday " + phrase)
         assert result["status"] == "ready", result["clarifications"]
@@ -444,3 +444,80 @@ def test_review_rejects_stale_map_and_other_site_camera(monkeypatch):
             search_plans.revise_scope(site, plan, edit, db, MagicMock())
         assert error.value.status_code == status
     db.commit.assert_not_called()
+
+
+def test_precise_local_dates_and_conflicts():
+    *_, places, cameras, edges = _context()
+    now = datetime(2026, 12, 26, 14, tzinfo=UTC)
+
+    def parse(text, **kw):
+        return interpret(
+            "person " + text, "Asia/Kolkata", places, cameras, edges, now, **kw
+        )
+
+    start = datetime(2026, 12, 25, 7, 25, tzinfo=UTC)
+    window = start, start + timedelta(seconds=10)
+    for day in (
+        "yesterday",
+        "25 December 2026",
+        "December 25, 2026",
+        "25/12/2026",
+        "2026-12-25",
+    ):
+        result = parse(day + " 12:55:00 to 12:55:10")
+        assert result["status"] == "ready", result
+        assert result["time_range"]["starts_at"] == start
+        assert result["time_range"]["ends_at"] == window[1]
+    for phrase in (
+        "24 December 2026",
+        "December 24, 2026",
+        "24/12/2026",
+        "2026-12-24",
+        "today",
+        "between 12:40 and 12:45",
+    ):
+        result = parse(phrase, window=window)
+        assert result["conflicts"] == ["time"], result
+        assert result["prompt_window"]
+        assert parse(phrase, window=window, overrides=["time"])["status"] == "ready"
+    assert parse("25 December 2026", window=window)["status"] == "ready"
+    assert parse("before 12:55:06", inherited=window)["time_range"][
+        "ends_at"
+    ] == start + timedelta(seconds=6)
+    assert parse("after 12:55:03", inherited=window)["time_range"][
+        "starts_at"
+    ] == start + timedelta(seconds=3)
+    for invalid in (
+        "12:55:70 to 12:56:10",
+        "12:55:1",
+        "after 12:55",
+        "at midnight",
+        "12:55 to 12:45",
+        "around twelve",
+    ):
+        result = parse("yesterday " + invalid)
+        assert result["status"] == "clarification" and result["time_range"] is None, (
+            result
+        )
+    assert parse("03/04/2026")["status"] == "clarification"
+    assert (
+        parse("yesterday from 9 to 11", meridiem="am")["time_range"]["starts_at"].hour
+        == 3
+    )
+    assert (
+        parse("yesterday from 9 to 11", meridiem="pm")["time_range"]["starts_at"].hour
+        == 15
+    )
+
+
+def test_clock_dst_and_rollover():
+    from app.search.prompts import _time_window
+
+    now = datetime(2026, 12, 26, tzinfo=UTC)
+    for day, clocks in [
+        ("2026-03-08", "02:15 to 03:15"),
+        ("2026-11-01", "01:10 to 01:20"),
+    ]:
+        assert _time_window(day + " " + clocks, "America/New_York", now)[0] is None
+    times, errors = _time_window("2026-12-24 23:50 to 00:15 next day", "UTC", now)
+    assert not errors and times[1] - times[0] == timedelta(minutes=25)

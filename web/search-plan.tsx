@@ -34,6 +34,7 @@ type Area = { mode: "all" | "exact" | "nearby"; ids: string[] };
 type Interpretation = {
   input_mode?: string;
   conflicts?: string[];
+  prompt_window?: { starts_at: string; ends_at: string } | null;
   area?: Area;
   status: string;
   intent?: string;
@@ -312,6 +313,7 @@ export function SearchPlan({
   const [cameraFilter, setCameraFilter] = useState<string[]>([]);
   const [area, setArea] = useState<Area>();
   const [panel, openPanel] = useState("");
+  const [meridiem, setMeridiem] = useState<"am" | "pm">();
   const [overrides, resolve] = useState<string[]>([]);
   const [dirty, markDirty] = useState(false);
   const [expired, expire] = useState(false);
@@ -552,6 +554,7 @@ export function SearchPlan({
       window: !useCoverageWindow && (from || until)
         ? { start: from, end: until, timezone: zone } : null,
       area,
+      meridiem,
       overrides,
     };
   }
@@ -570,6 +573,7 @@ export function SearchPlan({
     setCameraFilter([]);
     setCoverageCamera("");
     setUseCoverageWindow(false);
+    setMeridiem(undefined);
     resolve([]);
     markDirty(true);
   }
@@ -599,6 +603,8 @@ export function SearchPlan({
       </button>
     );
   }
+  const reviewText = pending && pending !== "Review scope" ? pending : prompt;
+  const clockDate = from.slice(0, 10) || reviewText.match(/\d{4}-\d{2}-\d{2}/)?.[0];
   const editor = (
     <fieldset className="filter-editor" disabled={busy}>
       {panel === "time" ? (
@@ -849,6 +855,7 @@ export function SearchPlan({
         {
           prompt: message,
           ...filters(),
+          ...(message !== pending ? { overrides: [], meridiem: undefined } : {}),
           preserve_cameras:
             !dirty &&
             result?.interpretation.camera_scope?.basis === "user_reviewed",
@@ -1073,6 +1080,7 @@ export function SearchPlan({
             setPrompt(event.target.value);
             setContext("");
             setPending("");
+            setMeridiem(undefined);
             resolve([]);
             setResult(undefined);
           }}
@@ -1122,7 +1130,7 @@ export function SearchPlan({
             <button type="button" className="watch" onClick={() => {
               setCameraFilter([]);
               changed("location");
-            }}>Clear camera filter ({cameraFilter.length}) ?</button>
+            }}>Clear camera filter ({cameraFilter.length}) &times;</button>
           )}
           {area && (
             <button
@@ -1196,31 +1204,54 @@ export function SearchPlan({
           {result.interpretation.clarifications?.map((item) => {
             const field = /place|area|location/i.test(item)
               ? "location"
-              : /time|date|days|window/i.test(item)
+              : /time|date|days|window|AM or PM|clock|minutes|hour/i.test(item)
                 ? "time"
                 : "";
             return (
               <div className="plan-note filter-actions" key={item}>
                 {item}
+                {field === "time" && clockDate && /around twelve/i.test(reviewText) &&
+                  (["00", "12"] as const).map(hour => (
+                    <button key={hour} type="button" disabled={busy} onClick={() => {
+                      setDay("");
+                      setFrom(clockDate + "T" + hour + ":00");
+                      setUntil("");
+                      changed("time");
+                      openPanel("time");
+                    }}>Start at 12 {hour === "00" ? "AM" : "PM"}</button>
+                  ))}
+                {field === "time" && result.interpretation.prompt_window && (
+                  <span>Prompt range {stamp(result.interpretation.prompt_window.starts_at, zone)} to {stamp(result.interpretation.prompt_window.ends_at, zone)}</span>
+                )}
                 {field && chooseField(field)}
+                {item === "Is that time AM or PM?" && (["am", "pm"] as const).map(period => (
+                  <button type="button" key={period} disabled={busy}
+                    aria-pressed={meridiem === period}
+                    onClick={() => { setMeridiem(period); changed("time"); }}>
+                    Use {period.toUpperCase()}
+                  </button>
+                ))}
                 {result.interpretation.conflicts?.includes(field) && (
                   <>
-                    <button
+                    {(field !== "time" || result.interpretation.prompt_window) && <button
                       disabled={busy}
                       onClick={() => {
                         if (field === "time") {
-                          setDay(""); setFrom("");
-                          setUntil("");
+                          const bounds = result.interpretation.prompt_window;
+                          setDay("");
+                          setFrom(localInput(bounds?.starts_at, zone));
+                          setUntil(localInput(bounds?.ends_at, zone));
                         } else setArea(undefined);
                         changed(field);
+                        if (field === "time") resolve(old => [...old, "time"]);
                       }}
                     >
                       Use prompt
-                    </button>
+                    </button>}
                     <button
                       disabled={busy}
                       onClick={() => {
-                        resolve((old) => [...old, field]);
+                        resolve((old) => [...new Set([...old, field])]);
                         markDirty(true);
                       }}
                     >

@@ -462,7 +462,7 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next step.** Review the local R11b and R11c changes, then proceed to [R11d](V2_R11_IMPLEMENTATION_PLAN.md#r11d--date-and-time-reconciliation) for date and time conflicts. The owner verified R11b at 200% zoom. Track cold playback through acceptance.
+**Next step.** Review the local R11d date and time changes before [R11e](V2_R11_IMPLEMENTATION_PLAN.md#r11e--preserve-clothing-descriptions-through-retrieval). Track playback latency during full-site acceptance.
 
 ### R7b local playback evidence
 

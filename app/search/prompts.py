@@ -102,126 +102,232 @@ def _local_time(day: date, clock: time, zone: ZoneInfo):
     naive = datetime.combine(day, clock)
     first = naive.replace(tzinfo=zone, fold=0)
     second = naive.replace(tzinfo=zone, fold=1)
-    if first.utcoffset() != second.utcoffset():
-        return None, "This local time is ambiguous at a daylight-saving change."
     if first.astimezone(UTC).astimezone(zone).replace(tzinfo=None) != naive:
         return (
             None,
             "This local time does not exist because of a daylight-saving change.",
         )
+    if first.utcoffset() != second.utcoffset():
+        return None, "This local time is ambiguous at a daylight-saving change."
     return first, None
 
 
-def _clock(hour_text, minute_text, meridiem):
-    hour = int(hour_text)
-    minute = int(minute_text or 0)
-    if minute > 59:
-        return None, "Use minutes from 00 to 59."
+_MONTHS = "january february march april may june july august september october november december".split()
+_MONTH = "|".join(name[:3] + "(?:" + name[3:] + ")?" for name in _MONTHS)
+_DATE = re.compile(
+    rf"\b(?:today|yesterday|tomorrow|\d{{4}}-\d{{1,2}}-\d{{1,2}}|"
+    rf"\d{{1,2}}[./-]\d{{1,2}}[./-]\d{{4}}|"
+    rf"\d{{1,2}}(?:st|nd|rd|th)?\s+(?:{_MONTH})(?:,?\s+\d{{4}})?|"
+    rf"(?:{_MONTH})\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?)\b"
+)
+_CLOCK = r"(?:noon|midnight|\d{1,2}(?::\d{2}(?::\d{2})?)?(?:\s*[ap]m)?)"
+_RANGE = re.compile(
+    rf"(?<![\w:])({_CLOCK})\s*(?:to|until|through|[-\u2013\u2014]|and)\s*({_CLOCK})(?![\w:])"
+)
+_BOUND = re.compile(rf"\b(before|after)\s+({_CLOCK})(?![\w:])")
+_MISSING_TIME = "What date or time window should I search?"
+
+
+def _day(token, today):
+    if token in {"today", "yesterday", "tomorrow"}:
+        return today + timedelta(
+            days={"today": 0, "yesterday": -1, "tomorrow": 1}[token]
+        )
+    parts = list(map(int, re.findall(r"\d+", token)))
+    month = re.search(rf"\b({_MONTH})\b", token)
+    if month:
+        number = next(
+            i for i, name in enumerate(_MONTHS, 1) if name.startswith(month[0])
+        )
+        return date(parts[1] if len(parts) > 1 else today.year, number, parts[0])
+    if len(token.split("-")[0]) == 4:
+        return date(*parts)
+    first, second, year = parts
+    if first <= 12 and second <= 12 and first != second:
+        return None
+    return date(year, first, second) if second > 12 else date(year, second, first)
+
+
+def _clock(token, shared=None):
+    if token in {"noon", "midnight"}:
+        return time(12 if token == "noon" else 0), None
+    clock = re.fullmatch(r"(\d+)(?::(\d+)(?::(\d+))?)?\s*(am|pm)?", token)
+    h, m, sec, meridiem = clock.groups()
+    hour = int(h)
+    meridiem = meridiem or shared
     if meridiem:
         if not 1 <= hour <= 12:
             return None, "Use an hour from 1 to 12 with AM or PM."
-        hour = hour % 12 + (12 if meridiem.lower() == "pm" else 0)
-    elif not 0 <= hour <= 23:
-        return None, "Use a 24-hour time or specify AM/PM."
-    elif 1 <= hour <= 12 and not (len(hour_text) == 2 and hour_text.startswith("0")):
+        hour = hour % 12 + (12 if meridiem == "pm" else 0)
+    elif 1 <= hour <= 12 and (len(h) == 1 or not m and not h.startswith("0")):
         return None, "Is that time AM or PM?"
-    return time(hour, minute), None
+    try:
+        return time(hour, int(m or 0), int(sec or 0)), None
+    except ValueError:
+        return None, "Enter a valid time with minutes and seconds from 00 to 59."
 
 
-def _time_window(prompt, timezone, now):
+def _time_window(prompt, timezone, now, context=None, meridiem=None):
     try:
         zone = ZoneInfo(timezone)
     except (ValueError, ZoneInfoNotFoundError):
         return None, [
-            "The site's time zone is invalid; ask an administrator to fix it."
+            "The site's time zone is invalid. Ask an administrator to fix it."
         ]
-    now_local = now.astimezone(zone)
-    lower = prompt.lower()
-    day = None
-    day_match = re.search(r"\b(today|yesterday)\b", lower)
-    if day_match:
-        day = now_local.date()
-        if day_match.group(1) == "yesterday":
-            day -= timedelta(days=1)
-
+    now = now.astimezone(UTC)
+    lower = re.sub(r"(?<=\d)t(?=\d{2}:)", " ", prompt.lower())
+    dates = list(_DATE.finditer(lower))
+    try:
+        days = [_day(match[0], now.astimezone(zone).date()) for match in dates]
+    except (ValueError, OverflowError):
+        return None, ["That calendar date is invalid."]
+    if any(day and day.year < 1000 for day in days):
+        return None, ["Check the calendar year."]
+    if None in days:
+        return None, ["Which date did you mean? Use YYYY-MM-DD or spell out the month."]
+    if len(days) > 2:
+        return None, ["Choose one date range."]
+    text = _DATE.sub(" ", lower)
+    if re.search(
+        r"\b(morning|afternoon|evening|tonight|lunch|around noon|half past|around twelve)\b",
+        text,
+    ):
+        return None, [
+            "Please give exact start and end times with AM or PM for that period."
+        ]
     relative = re.search(
-        r"\b(?:past|last)\s+(\d+)\s+(minutes?|hours?|days?|weeks?)\b", lower
+        r"\b(?:past|last)\s+(\d+)\s+(minutes?|hours?|days?|weeks?)\b|\blast week\b",
+        text,
     )
     if relative:
-        amount = int(relative.group(1))
-        unit = relative.group(2).rstrip("s")
-        delta = {
-            "minute": timedelta(minutes=amount),
-            "hour": timedelta(hours=amount),
-            "day": timedelta(days=amount),
-            "week": timedelta(weeks=amount),
-        }[unit]
-        end = now.astimezone(UTC)
-        return (end - delta, end), []
-    if re.search(r"\blast week\b", lower):
-        end = now.astimezone(UTC)
-        return (end - timedelta(days=7), end), []
+        if days or re.search(
+            r"\d:|\b(?:am|pm|before|after|past|last)\b",
+            text[: relative.start()] + text[relative.end() :],
+        ):
+            return None, ["Choose one date and time range."]
+        amount = int(relative[1] or 1)
+        if not 0 < amount <= 44640:
+            return None, ["Choose a positive time window of at most 31 days."]
+        delta = timedelta(**{(relative[2] or "week").rstrip("s") + "s": amount})
+        return (now - delta, now), []
 
-    if re.search(
-        r"\b(?:(?:yesterday|today|this)\s+)?(morning|afternoon|evening|tonight|"
-        r"after lunch|before lunch|around noon)\b",
-        lower,
-    ):
-        return None, ["Please give exact start and end times for that period."]
-
-    explicit_date = re.search(r"\b(20\d{2})-(\d{2})-(\d{2})\b", lower)
-    if explicit_date:
-        try:
-            day = date(*(int(part) for part in explicit_date.groups()))
-        except ValueError:
-            return None, ["That calendar date is invalid."]
-
-    range_match = re.search(
-        r"\b(?:between|from)\s+(\d{1,2})(?::(\d{2}))?\s*"
-        r"(am|pm)?\s+(?:and|to)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b",
-        lower,
+    # Ignore camera lists and result counts when looking for a clock interval.
+    match = next(
+        (
+            m
+            for m in _RANGE.finditer(text)
+            if ":" in m[0]
+            or re.search(r"[a-z]m|noon|midnight", m[0])
+            or re.search(r"\b(?:between|from)\s*$", text[: m.start()])
+        ),
+        None,
     )
-    if range_match:
-        if day is None:
-            return None, ["Which date should I use for that time range?"]
-        h1, m1, mer1, h2, m2, mer2 = range_match.groups()
-        if mer1 and not mer2:
-            mer2 = mer1
-        elif mer2 and not mer1:
-            mer1 = mer2
-        first_clock, first_error = _clock(h1, m1, mer1)
-        second_clock, second_error = _clock(h2, m2, mer2)
-        if first_error or second_error:
-            return None, [first_error or second_error]
-        start, error = _local_time(day, first_clock, zone)
+    bound = _BOUND.search(text)
+    consumed = match or bound
+    rest = (
+        text
+        if not consumed
+        else text[: consumed.start()] + " " + text[consumed.end() :]
+    )
+    if re.search(
+        r"\d\s*:|\b\d+\s*(?:am|pm)\b|\b(?:noon|midnight|before|after)\b|\b(?:at|around|between|from)\s+\d|\d[./-]\d",
+        rest,
+    ):
+        return None, [
+            "Give a complete start and end time. Check the date and clock format."
+        ]
+    if len(days) == 2 and not match:
+        return None, ["Specify a time range for these dates."]
+    if (
+        days
+        and not consumed
+        and re.search(
+            r"\b(?:between|from)\s+(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|\b\d{1,2}\s*(?:to|until)\s*\d{1,2}\b",
+            text,
+        )
+    ):
+        return None, ["Specify the start and end times with AM or PM."]
+    if not days and not consumed:
+        return None, [_MISSING_TIME]
+    if (
+        not days
+        and context
+        and context[0].astimezone(zone).date()
+        != (context[1] - timedelta(microseconds=1)).astimezone(zone).date()
+    ):
+        return None, ["Which date in the selected range should I use?"]
+    if not days and not context:
+        return None, ["Which date should I use for that time range?"]
+    day = days[0] if days else context[0].astimezone(zone).date()
+    end_day = days[-1] if days else day
+    if day.year == 9999 or end_day.year == 9999:
+        return None, ["That date is in the future."]
+    if match:
+        if len(days) == 2 and end_day < day:
+            return None, ["Check the order of the dates."]
+        if re.search(r"\b(?:next|following) day\b", text) and len(days) < 2:
+            end_day += timedelta(days=1)
+        suffixes = re.findall(r"[ap]m\b", match[0])
+        shared = suffixes[0] if len(suffixes) == 1 else meridiem
+        first, error = _clock(match[1], shared)
+        last, other_error = _clock(match[2], shared)
+        if error or other_error:
+            return None, [error or other_error]
+    elif bound:
+        if not context:
+            return None, ["Choose the other time boundary for this search."]
+        clock, error = _clock(bound[2], meridiem)
         if error:
             return None, [error]
-        end, error = _local_time(day, second_clock, zone)
+        instant, error = _local_time(day, clock, zone)
         if error:
             return None, [error]
+        start, end = context
+        if not start <= instant.astimezone(UTC) <= end:
+            return None, [
+                "That time is outside the reviewed interval. Choose new bounds."
+            ]
+        if bound[1] == "before":
+            end = min(end, instant.astimezone(UTC))
+        else:
+            start = max(start, instant.astimezone(UTC))
         if end <= start:
-            end, error = _local_time(day + timedelta(days=1), second_clock, zone)
-            if error:
-                return None, [error]
-        if start.astimezone(UTC) > now.astimezone(UTC):
-            return None, ["That time range is in the future."]
-        end_utc = min(end.astimezone(UTC), now.astimezone(UTC))
-        if end_utc <= start.astimezone(UTC):
-            return None, ["That time range has not started yet."]
-        return (start.astimezone(UTC), end_utc), []
-
-    if day is not None:
-        start, error = _local_time(day, time.min, zone)
+            return None, [
+                "That time is outside the reviewed interval. Choose new bounds."
+            ]
+        return (start, end), []
+    else:
+        if (
+            context
+            and context[0].astimezone(zone).date() == day
+            and (context[1] - timedelta(microseconds=1)).astimezone(zone).date() == day
+        ):
+            return context, []
+        first = last = time.min
+        end_day += timedelta(days=1)
+    start, error = _local_time(day, first, zone)
+    end, other_error = _local_time(end_day, last, zone)
+    if error or other_error:
+        return None, [error or other_error]
+    start, end = start.astimezone(UTC), end.astimezone(UTC)
+    if (
+        end <= start
+        and len(days) < 2
+        and day == end_day
+        and first.hour >= 18
+        and last.hour < 6
+    ):
+        next_end, error = _local_time(day + timedelta(days=1), last, zone)
         if error:
             return None, [error]
-        end, error = _local_time(day + timedelta(days=1), time.min, zone)
-        if error:
-            return None, [error]
-        end_utc = min(end.astimezone(UTC), now.astimezone(UTC))
-        if start.astimezone(UTC) >= end_utc:
-            return None, ["That date is in the future."]
-        return (start.astimezone(UTC), end_utc), []
-    return None, ["What date or time window should I search?"]
+        end = next_end.astimezone(UTC)
+    if end <= start:
+        return None, [
+            "Check the time order. For overnight footage specify the next day."
+        ]
+    if start >= now:
+        return None, ["That date or time is in the future."]
+    return (start, min(end, now)), []
 
 
 def _edge_overlaps(edge, time_range):
@@ -332,7 +438,7 @@ def _locations(
         clarifications.clear()
         found = [row for row in locations if str(row["id"]) in area["ids"]]
     route = re.search(r"\bfrom\s+(?:@+|[a-z][\w -]*?)\s+to\s+(?:@+|[a-z])", lower)
-    if route:
+    if route and not re.search(r"\b(noon|midnight)\b", route[0]):
         endpoints = selected | {
             str(camera["id"])
             for camera in cameras
@@ -570,6 +676,7 @@ def interpret(
     window=None,
     area=None,
     overrides=(),
+    meridiem=None,
     inherited=None,
     map_enabled=True,
     has_photo=False,
@@ -656,9 +763,19 @@ def interpret(
             "and area."
         )
 
-    time_range, time_clarifications = _time_window(normalized, timezone, current)
+    time_range, time_clarifications = _time_window(
+        normalized, timezone, current, window or inherited, meridiem
+    )
     conflicts = []
+    prompt_range = time_range
     if window:
+        if (
+            time_clarifications
+            and time_clarifications != [_MISSING_TIME]
+            and "time" not in overrides
+        ):
+            clarifications.extend(time_clarifications)
+            conflicts.append("time")
         if time_range and window != time_range and "time" not in overrides:
             conflicts.append("time")
             clarifications.append("Which time should I use, prompt or selection?")
@@ -788,6 +905,9 @@ def interpret(
         "conflicts": conflicts,
         "area": area,
         "location": locations_found,
+        "prompt_window": {"starts_at": prompt_range[0], "ends_at": prompt_range[1]}
+        if prompt_range and "time" in conflicts
+        else None,
         "time_range": (
             {
                 "starts_at": time_range[0],
