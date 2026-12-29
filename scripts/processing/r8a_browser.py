@@ -1,6 +1,7 @@
 """Verify archive navigation against a running preview without writing site data."""
 
 import argparse
+import re
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -142,20 +143,25 @@ def check_workspace(page, url, site):
     page.get_by_role("button", name="Reset retention form").click()
     expect(budget).not_to_have_value("8999")
 
-    site_picker = page.get_by_role("combobox", name="Active site")
-    alternative = site_picker.locator("option").evaluate_all(
-        "(options, site) => options.map(option => option.value).find(value => value && value !== site)",
-        site,
-    )
-    if alternative:
+    picker = page.get_by_role("button", name="Active site:")
+    if picker.count():
+        picker.click()
+        query = page.get_by_role("combobox", name="Find site")
+        query.fill("no-matching-site-901829")
+        expect(page.get_by_text("No sites found", exact=True)).to_be_visible()
+        expect(page.locator("#site-options").get_by_role("option")).to_have_count(0)
+        query.fill("")
+        alternative = page.locator('#site-options [aria-selected="false"]').first
+        target = alternative.get_attribute("id").removeprefix("site-option-")
         page.once("dialog", lambda dialog: dialog.dismiss())
-        site_picker.select_option(alternative)
-        expect(site_picker).to_have_value(site)
+        alternative.click()
+        expect(page).to_have_url(re.compile("site=" + site))
         tab("Search")
         expect(prompt).to_have_value(draft)
+        picker.click()
         page.once("dialog", lambda dialog: dialog.accept())
-        site_picker.select_option(alternative)
-        expect(site_picker).to_have_value(alternative)
+        alternative.click()
+        expect(page).to_have_url(re.compile("site=" + target))
         expect(prompt).to_have_value("")
 
 

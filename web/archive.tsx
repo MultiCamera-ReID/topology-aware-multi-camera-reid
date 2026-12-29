@@ -4,10 +4,14 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Mous
 import {
   Aperture,
   CalendarDays,
+  Check,
+  ChevronDown,
   Grid2X2,
   History,
   Menu,
   Network,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Settings2,
   HardDrive,
@@ -219,6 +223,113 @@ export function Archive() {
   />;
 }
 
+const SIDEBAR_STORAGE_KEY = "archive.sidebar.collapsed";
+
+function readSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeSidebarCollapsed(collapsed: boolean): void {
+  try {
+    localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? "1" : "0");
+  } catch {
+    // Keep the toggle functional when browser storage is blocked.
+  }
+}
+
+function SitePicker({sites, current, onSelect}: {
+  sites: Site[];
+  current?: Site;
+  onSelect: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const term = query.trim().toLowerCase();
+  const matches = sites.filter(item =>
+    item.name.toLowerCase().includes(term) || siteKindLabel(item.site_kind).toLowerCase().includes(term));
+  const highlighted = matches[index] ?? matches[0];
+
+  useEffect(() => {
+    if (!open) return;
+    input.current?.focus();
+    function outside(event: PointerEvent) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+
+  useEffect(() => {
+    if (open && highlighted)
+      document.getElementById("site-option-" + highlighted.id)?.scrollIntoView({block: "nearest"});
+  }, [open, highlighted?.id]);
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+  function choose(item: Site) {
+    close();
+    onSelect(item.id);
+  }
+
+  const name = current?.name ?? "No sites";
+  if (sites.length <= 1) return <strong className="siteOnly">{name}</strong>;
+  return <div className="sitePicker" ref={root}
+    onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}>
+    <button type="button" className="siteTrigger" ref={trigger}
+      aria-label={"Active site: " + name} aria-expanded={open} aria-controls="site-options"
+      onClick={() => {
+        setQuery("");
+        setIndex(Math.max(0, sites.findIndex(item => item.id === current?.id)));
+        setOpen(!open);
+      }}>
+      <span>{name}</span><ChevronDown size={17} aria-hidden="true" />
+    </button>
+    {open && <div className="sitePopup">
+      <input ref={input} role="combobox" aria-label="Find site" placeholder="Find site..."
+        aria-expanded="true" aria-controls="site-options" aria-autocomplete="list"
+        aria-activedescendant={highlighted ? "site-option-" + highlighted.id : undefined}
+        autoComplete="off" value={query}
+        onChange={event => {setQuery(event.target.value); setIndex(0);}}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+          } else if (event.key === "Enter") {
+            event.preventDefault();
+            if (highlighted && !event.repeat) choose(highlighted);
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            if (matches.length) setIndex((index + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length);
+          }
+        }}/>
+      <div id="site-options" role="listbox" aria-label="Sites">
+        {matches.map(item => <div key={item.id} role="option" id={"site-option-" + item.id}
+          aria-selected={item.id === current?.id} data-highlighted={item.id === highlighted?.id}
+          onMouseDown={event => event.preventDefault()} onClick={() => choose(item)}>
+          <span>{item.name}</span>
+          {siteKindLabel(item.site_kind) && <small>{siteKindLabel(item.site_kind)}</small>}
+          {item.id === current?.id && <Check size={18} aria-hidden="true" />}
+        </div>)}
+      </div>
+      <small role="status">{matches.length ? matches.length + (matches.length === 1 ? " site" : " sites") : "No sites found"}</small>
+    </div>}
+  </div>;
+}
+
 function ArchiveWorkspaces({
   sites,
   current,
@@ -237,7 +348,8 @@ function ArchiveWorkspaces({
   const menuButton = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [siteQuery, setSiteQuery] = useState("");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
+  const [navTooltip, setNavTooltip] = useState<{ label: string; top: number; left: number } | null>(null);
   const [createSite,setCreateSite] = useState(false);
   const [initial] = useState(() => workspace(new URL(location.href)));
   const serial = useRef(0);
@@ -258,13 +370,6 @@ function ArchiveWorkspaces({
   const route = active.url.pathname;
   const activeLabel = workspaceLabel(route);
   const href = (path: string) => path + "?site=" + site;
-  const filteredSites = sites.filter(item =>
-    !siteQuery.trim() ||
-    item.id === site ||
-    item.name.toLowerCase().includes(siteQuery.trim().toLowerCase()) ||
-    (item.site_kind ?? "standard").toLowerCase().includes(siteQuery.trim().toLowerCase()),
-  );
-
   function unsavedPrompt(action: string) {
     const reasons = unsavedRegistry.current.getReasons();
     if (!reasons.length) return true;
@@ -275,6 +380,43 @@ function ArchiveWorkspaces({
     setMenuOpen(false);
     if (restoreFocus) requestAnimationFrame(() => menuButton.current?.focus({ preventScroll: true }));
   }
+
+  function toggleSidebar() {
+    setSidebarCollapsed(previous => {
+      const next = !previous;
+      writeSidebarCollapsed(next);
+      return next;
+    });
+    setNavTooltip(null);
+  }
+
+  function showNavTooltip(element: HTMLElement, label: string) {
+    if (!sidebarCollapsed || menuOpen) return;
+    const rect = element.getBoundingClientRect();
+    setNavTooltip({ label, top: rect.top + rect.height / 2, left: rect.right + 10 });
+  }
+
+  function hideNavTooltip() {
+    setNavTooltip(null);
+  }
+
+  useEffect(() => {
+    if (!navTooltip) return;
+    const clear = () => setNavTooltip(null);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setNavTooltip(null);
+    };
+    window.addEventListener("resize", clear);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("resize", clear);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [navTooltip]);
+
+  useEffect(() => {
+    if (!sidebarCollapsed) setNavTooltip(null);
+  }, [sidebarCollapsed]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -425,10 +567,21 @@ function ArchiveWorkspaces({
     <UnsavedWorkContext.Provider value={unsavedRegistry.current}>
     <IndexFeedProvider key={site} site={site}>
     <FrameSearch.Provider value={openFrame}>
-    <div className="arc" onClick={navigate}>
+    <div className={`arc${sidebarCollapsed ? " sidebar-collapsed" : ""}`} data-sidebar-collapsed={sidebarCollapsed ? "true" : "false"} onClick={navigate}>
       <aside className={menuOpen ? "menu-open" : undefined}>
         <div className="arcBrandRow">
-          <a className="arcLogo" href={href("/")}><Aperture /> PersonReId</a>
+          <a
+            className="arcLogo"
+            href={href("/")}
+            aria-label="PersonReId"
+            aria-describedby={navTooltip?.label === "PersonReId" ? "arc-nav-tooltip" : undefined}
+            onMouseEnter={event => showNavTooltip(event.currentTarget, "PersonReId")}
+            onMouseLeave={hideNavTooltip}
+            onFocus={event => showNavTooltip(event.currentTarget, "PersonReId")}
+            onBlur={hideNavTooltip}
+          >
+            <Aperture /> <span>PersonReId</span>
+          </a>
           <span className="arcMobileDest" aria-live="polite">{activeLabel}</span>
           <button
             ref={menuButton}
@@ -443,32 +596,60 @@ function ArchiveWorkspaces({
             <span>Menu</span>
           </button>
         </div>
-        <nav id="arc-nav-drawer" ref={navRef} aria-label="Main navigation">{links.map(([path, title, Icon]) => (
-          <a key={path} href={href(path)} data-workspace-tab aria-current={route === path ? "page" : undefined}>
-            <Icon />{title}
+        <nav
+          id="arc-nav-drawer"
+          ref={navRef}
+          aria-label="Main navigation"
+          onScroll={hideNavTooltip}
+        >{links.map(([path, title, Icon]) => (
+          <a
+            key={path}
+            href={href(path)}
+            data-workspace-tab
+            aria-label={title}
+            aria-current={route === path ? "page" : undefined}
+            aria-describedby={navTooltip?.label === title ? "arc-nav-tooltip" : undefined}
+            onMouseEnter={event => showNavTooltip(event.currentTarget, title)}
+            onMouseLeave={hideNavTooltip}
+            onFocus={event => showNavTooltip(event.currentTarget, title)}
+            onBlur={hideNavTooltip}
+          >
+            <Icon /><span>{title}</span>
           </a>
         ))}</nav>
+        <div className="arcSidebarFooter">
+          <button
+            type="button"
+            className="arcSidebarToggle"
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="arc-nav-drawer"
+            aria-describedby={navTooltip?.label === "Expand sidebar" ? "arc-nav-tooltip" : undefined}
+            onClick={toggleSidebar}
+            onMouseEnter={event => showNavTooltip(event.currentTarget, "Expand sidebar")}
+            onMouseLeave={hideNavTooltip}
+            onFocus={event => showNavTooltip(event.currentTarget, "Expand sidebar")}
+            onBlur={hideNavTooltip}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            <span>Collapse sidebar</span>
+          </button>
+        </div>
+        {navTooltip && sidebarCollapsed && !menuOpen && (
+          <span
+            id="arc-nav-tooltip"
+            className="arcNavTooltip"
+            role="tooltip"
+            style={{ top: navTooltip.top, left: navTooltip.left }}
+          >
+            {navTooltip.label}
+          </span>
+        )}
       </aside>
       <div className="desk">
         <div className="bar">
           <div className="sitePickerGroup">
-            {sites.length > 1 && (
-              <input
-                type="search"
-                className="siteSearchInput"
-                aria-label="Find site"
-                placeholder="Find site…"
-                value={siteQuery}
-                onChange={event => setSiteQuery(event.target.value)}
-              />
-            )}
-            <select aria-label="Active site" value={site} onChange={event => switchSite(event.target.value)}>
-              {!site && <option value="">No sites</option>}
-              {filteredSites.map(item => {
-                const badge = siteKindLabel(item.site_kind);
-                return <option key={item.id} value={item.id}>{item.name}{badge ? ` (${badge})` : ""}</option>;
-              })}
-            </select>
+            <SitePicker key={site} sites={sites} current={current} onSelect={switchSite} />
             {current && siteKindLabel(current.site_kind) && (
               <span className="siteKindBadge" data-kind={current.site_kind}>{siteKindLabel(current.site_kind)} site</span>
             )}
