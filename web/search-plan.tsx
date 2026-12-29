@@ -40,6 +40,8 @@ type Interpretation = {
   intent?: string;
   subject?: string | null;
   appearance_phrase?: string;
+  omitted?: string[];
+  reduction_approved?: boolean;
   attributes?: { colors?: string[]; clothing?: string[] };
   location?: {
     id: string;
@@ -105,6 +107,7 @@ type Result = {
       covered_seconds: number;
       missing_seconds: number;
       registered_seconds?: number;
+      searchable_intervals?: { starts_at: string; ends_at: string }[];
       index_gaps?: { starts_at: string; ends_at: string; reason: string }[];
     }[];
     work_counts?: Record<string, number>;
@@ -117,6 +120,7 @@ type Result = {
   statistic?: Statistic;
   conversation?: ConversationTurn[];
   context_plan_id?: string;
+  decision?: { draft_id: string; token: string; omitted: string[]; expires_at: string };
 };
 type Match = {
   revision_id: string;
@@ -531,7 +535,7 @@ export function SearchPlan({
         <small>Up to 31 recent dates. {fits ? "" : "Choose a shorter range to fit the site limits. "}Review gaps and camera availability before starting.</small>
       </>}
   </div>;
-  const deadline = result?.processing?.expires_at;
+  const deadline = result?.processing?.expires_at ?? result?.decision?.expires_at;
   useEffect(() => {
     expire(false);
     if (!deadline) return;
@@ -873,6 +877,36 @@ export function SearchPlan({
       setBusy(false);
     }
   }
+  const approving = useRef(false);
+  async function reviewSupported() {
+    const decision = result?.decision;
+    if (!decision || approving.current || busy || dirty || expired || mapChanged || scopeChanged) return;
+    approving.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const value = await api<Result>(
+        '/v2/sites/' + siteId + '/search-plans/' + decision.draft_id + '/supported',
+        "POST", { token: decision.token, omitted: decision.omitted }, photo.headers(),
+      );
+      accept(value);
+      setContext(value.processing?.plan_id || "");
+      setPending("Review scope");
+    } catch (reason) {
+      setError(String(reason));
+      markDirty(true);
+    } finally {
+      setBusy(false);
+      approving.current = false;
+    }
+  }
+  function editSearch() {
+    setResult(undefined);
+    setContext("");
+    setPending("");
+    setError("");
+    document.getElementById(fieldId + "-prompt")?.focus();
+  }
   const submitting = useRef(false);
   async function startSearch() {
     const plan = result?.processing?.plan_id;
@@ -1190,6 +1224,8 @@ export function SearchPlan({
               <p className="eyebrow">SEARCH REVIEW</p>
               <h2>{requestId ? "Search submitted" : dirty || scopeChanged ? "Review changes" :
                 result.status === "clarification" ? "A few details needed" :
+                result.decision ? "Review what can be searched" :
+                result.status === "unsupported" ? "This search is unavailable" :
                 result.processing?.indexed_only ? (result.processing.can_submit ? (result.processing.coverage?.some(item => item.missing_seconds > 0) ? "Search available indexed footage" : "Search indexed footage") : "Check availability") :
                 result.status.replaceAll("_", " ")}</h2>
             </div>
@@ -1205,6 +1241,19 @@ export function SearchPlan({
           {result.interpretation.appearance_phrase && (
             <p><strong>Appearance</strong> {result.interpretation.appearance_phrase}</p>
           )}
+          {!!result.interpretation.omitted?.length && result.status !== "unsupported" && (
+            <section className="plan-note warning" aria-label="Unsupported details">
+              <strong>{result.interpretation.reduction_approved ? "Excluded from this search" : "Cannot verify"}</strong>
+              <ul>{result.interpretation.omitted.map((detail, i) => <li key={i}>{detail}</li>)}</ul>
+              {result.decision && <>
+                <p>Keep {attachment.ready ? (result.interpretation.appearance_phrase ? "the photo and appearance" : "the photo") : "the appearance"} and your camera and time limits. Review coverage before starting.</p>
+                <button type="button" className="plan-button" onClick={reviewSupported}
+                  disabled={busy || dirty || expired || mapChanged || scopeChanged}>Search supported details</button>
+              </>}
+              {!requestId && <button type="button" className="watch" disabled={busy} onClick={editSearch}>Edit search</button>}
+            </section>
+          )}
+          {result.status === "unsupported" && <button type="button" className="watch" disabled={busy} onClick={editSearch}>Edit search</button>}
           {result.interpretation.clarifications?.map((item) => {
             const field = /place|area|location/i.test(item)
               ? "location"
@@ -1517,14 +1566,17 @@ export function SearchPlan({
                             )}
                           </span>
                         </p>
+                        {item.searchable_intervals?.map((interval, i) => (
+                          <p key={i}>Searchable from {stamp(interval.starts_at, zone)} to {stamp(interval.ends_at, zone)}</p>
+                        ))}
                         {item.index_gaps?.length ? (
                           <details>
                             <summary>View gaps</summary>
                             <ul>
                               {item.index_gaps.map((gap, index) => (
                                 <li key={index}>
-                                  {localInput(gap.starts_at, zone)} to{" "}
-                                  {localInput(gap.ends_at, zone)} &middot;{" "}
+                                  {stamp(gap.starts_at, zone)} to{" "}
+                                  {stamp(gap.ends_at, zone)} &middot;{" "}
                                   {gap.reason.replaceAll("_", " ")}
                                 </li>
                               ))}

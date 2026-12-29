@@ -14,6 +14,7 @@ from app.search.appearance import (
     phrase,
     summarize,
 )
+from app.search.constraints import constraints
 
 NUMBERS = {
     "one": 1,
@@ -659,7 +660,8 @@ def interpret(
     if not normalized and not has_photo:
         return {"status": "clarification", "clarifications": ["Enter a search prompt."]}
 
-    appearance = parse_appearance(prompt, appearance_turn)
+    supported, omitted, blocked = constraints(prompt)
+    appearance = parse_appearance(supported, appearance_turn)
     attributes = summarize(appearance)
     coverage = bool(
         re.search(
@@ -680,6 +682,10 @@ def interpret(
         ),
         None,
     )
+    limitations.extend(blocked)
+    may_reduce = bool(omitted and (has_photo or appearance["items"] or appearance_turn))
+    if may_reduce and object_term in {"bag", "backpack"}:
+        object_term = None
     if object_term:
         limitations.append(
             f"Object search for '{object_term}' is unavailable: this installation "
@@ -698,6 +704,12 @@ def interpret(
         ),
         None,
     )
+    if may_reduce and activity_term in {"walking", "running"}:
+        activity_term = None
+    if omitted and not may_reduce and not activity_term and not object_term:
+        limitations.append(
+            "Describe the person's clothing or add a photo. Bags and motion cannot be verified."
+        )
     if activity_term and not event_term:
         limitations.append(
             f"Activity search for '{activity_term}' is unavailable: this "
@@ -841,6 +853,8 @@ def interpret(
             clarifications.append("Add a photo or describe the person.")
     if not has_photo and re.search(r"\b(image|photo|picture)\b", lower):
         clarifications.append("Choose Share image and select the person in the photo.")
+    if omitted and intent != "person_search":
+        limitations.append("Bags and movement cannot be verified.")
     if intent == "person_search":
         if ambiguous(appearance):
             clarifications.append(QUESTION)
@@ -862,6 +876,7 @@ def interpret(
     return {
         "status": status,
         "intent": intent,
+        "omitted": omitted,
         "subject": (
             "person"
             if intent

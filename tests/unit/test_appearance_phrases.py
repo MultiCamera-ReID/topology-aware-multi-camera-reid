@@ -32,7 +32,7 @@ def parse(text, turn=0):
             "blue denim jacket and black trousers",
             "a blue denim jacket and black trousers",
         ),
-        ("top 5 people in a red jacket without blue jeans", "a red jacket"),
+        ("top 5 people in a red jacket", "a red jacket"),
     ],
 )
 def test_review_and_worker_agree(prompt, expected):

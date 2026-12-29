@@ -15,7 +15,7 @@ from app.api.on_demand import _existing_request, get_request, inspect_index_snap
 from app.api.registry import require_site
 from app.api.runs import SessionDep
 from app.api.search_photos import encode_crop, photo_revision, selected_photo
-from app.api.search_plans import search_features
+from app.api.search_plans import require_reviewed, search_features
 from app.api.search_replay import restore_rows, save_references
 from app.association.archive import associate_results
 from app.core.archive_media import media_path
@@ -52,6 +52,7 @@ def submit_search(
     )
     if row is None:
         raise HTTPException(404, "Unknown prompt search plan")
+    require_reviewed(row["interpretation"] or {})
     photo_revision(site, http, row["interpretation"] or {})
     existing = _existing_request(db, site, idempotency_key)
     if existing:

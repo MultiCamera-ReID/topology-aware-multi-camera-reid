@@ -462,7 +462,7 @@ For 32 cameras over 30 days, aligned five-minute segments total 276,480. The cur
 
 At each increment, provide a running browser link, a short operator walkthrough, changes since the prior build, measured checks and unresolved issues. Update the revision log and milestone tracker with evidence. Keep migrations additive and rehearse rollback on a copy. Pause a failing optional feature without losing the working manual investigation flow.
 
-**Next step.** Review the [R11e ranking comparison](../guides/R11E_RETRIEVAL_CHECK.md), then proceed to [R11f](V2_R11_IMPLEMENTATION_PLAN.md#r11f--explain-unsupported-and-partial-requests). Track playback latency during full-site acceptance.
+**Next step.** Review [R11f partial searches](V2_R11_IMPLEMENTATION_PLAN.md#r11f-local-verification), then proceed to [R11g ordering and conversations](V2_R11_IMPLEMENTATION_PLAN.md#r11g--ordering-and-conversations). Keep the [R11e ranking regressions](../guides/R11E_RETRIEVAL_CHECK.md) in acceptance testing. Track playback latency during full-site acceptance.
 
 ### R7b local playback evidence
 

@@ -373,6 +373,9 @@ def _indexed_coverage(
                     {"starts_at": low, "ends_at": high}
                     for low, high in _gaps(start, end, merged)
                 ],
+                "searchable_intervals": [
+                    {"starts_at": lo, "ends_at": hi} for lo, hi in merged
+                ],
                 "index_gaps": sorted(
                     gap_details[camera]
                     + [{**gap, "reason": "unavailable"} for gap in entry["gaps"]],

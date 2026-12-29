@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import yaml
@@ -144,7 +144,8 @@ def get_capabilities(site: UUID, db: SessionDep):
             {
                 "intent": "person_search",
                 "state": "available",
-                "evidence": "Search indexed footage by photo, description or both.",
+                "evidence": "Search by photo or clothing. "
+                "Bags and motion require your permission to omit.",
             },
             {
                 "intent": "coverage_query",
@@ -275,6 +276,9 @@ def describe_input(parsed, revision):
     if not revision:
         parsed.pop("retrieval", None)
         parsed["input_mode"] = "text"
+        return
+    if parsed.get("status") == "unsupported":
+        parsed["photo_revision"] = revision
         return
     if parsed.get("intent") != "person_search":
         raise HTTPException(422, "Use a photo only for a person search.")
@@ -517,58 +521,164 @@ def plan_prompt(site: UUID, body: PromptRequest, db: SessionDep, http: Request):
             "processing": None,
         }
 
-    features = search_features(parsed)
+    return _review(
+        site,
+        db,
+        parsed,
+        body.prompt,
+        [{"role": "user", "prompt": body.prompt, "input_mode": parsed["input_mode"]}],
+    )
+
+
+def require_reviewed(parsed):
+    if (
+        parsed.get("status") != "ready"
+        or parsed.get("limitations")
+        or (parsed.get("omitted") and not parsed.get("reduction_approved"))
+    ):
+        raise HTTPException(409, "Review the supported details before continuing.")
+
+
+def _review(site, db, parsed, prompt, conversation, *, approved=False):
+    """Only a validated decision can create a runnable reduced plan."""
+    pending = bool(parsed.get("omitted")) and not approved
+    parsed.pop("reduction_approved", None)
+    if pending and not (
+        parsed.get("photo_revision") or parsed.get("appearance_phrase")
+    ):
+        parsed["status"] = "unsupported"
+        parsed["limitations"].append(
+            "Add a photo or describe clothing. Bags and motion cannot be verified."
+        )
+        return {"status": "unsupported", "interpretation": parsed, "processing": None}
+    if approved:
+        parsed["reduction_approved"] = True
+    times = parsed["time_range"]
     request = PlanRequest(
         camera_ids=parsed["camera_scope"]["included_camera_ids"],
-        starts_at=start,
-        ends_at=end,
-        features=features,
+        starts_at=times["starts_at"],
+        ends_at=times["ends_at"],
+        features=search_features(parsed),
     )
     preview = reviewed_preview(make_indexed_plan(site, request, db), parsed)
-    conversation = [
-        {"role": "user", "prompt": body.prompt, "input_mode": parsed["input_mode"]},
-        {"role": "assistant", "prompt": "Review the proposed scope and coverage."},
-    ]
-    db.execute(
-        text(
-            """UPDATE archive_processing_plans
-            SET original_prompt=:prompt,
-                interpretation=CAST(:interpretation AS jsonb),
-                topology_revision=:revision,
-                prompt_turns=CAST(:turns AS jsonb)
-            WHERE site_id=:site AND id=:plan"""
-        ),
-        {
-            "prompt": body.prompt or None,
-            "interpretation": json.dumps(
+    if pending:
+        parsed["status"] = "needs_approval"
+        token = uuid4()
+        # Canonicalize timestamps and UUIDs exactly as persisted in JSONB.
+        parsed = json.loads(
+            json.dumps(
                 parsed,
-                default=lambda value: (
-                    value.isoformat() if isinstance(value, datetime) else str(value)
-                ),
-            ),
-            "revision": parsed["topology_revision"],
-            "turns": json.dumps(conversation),
-            "site": site,
-            "plan": preview["id"],
+                default=lambda v: v.isoformat() if isinstance(v, datetime) else str(v),
+            )
+        )
+
+    conversation = [
+        *conversation,
+        {
+            "role": "assistant",
+            "prompt": "Review the details that cannot be verified."
+            if pending
+            else "Review the proposed scope and coverage.",
         },
+    ]
+    if pending:
+        parsed["decision_digest"] = _fingerprint(
+            [site, preview["id"], token, parsed, prompt or None, conversation]
+        )
+    db.execute(
+        text("""UPDATE archive_processing_plans
+        SET original_prompt=:prompt, interpretation=CAST(:data AS jsonb),
+            topology_revision=:revision, prompt_turns=CAST(:turns AS jsonb)
+        WHERE site_id=:site AND id=:plan"""),
+        dict(
+            site=site,
+            plan=preview["id"],
+            prompt=prompt or None,
+            data=json.dumps(
+                parsed,
+                default=lambda v: v.isoformat() if isinstance(v, datetime) else str(v),
+            ),
+            revision=parsed["topology_revision"],
+            turns=json.dumps(conversation),
+        ),
     )
     db.commit()
-    status = (
-        "ready_with_gaps"
-        if any(row["missing_seconds"] > 0 for row in preview["coverage"])
-        else "ready"
-    )
+    result = dict(interpretation=parsed, conversation=conversation)
+    if pending:
+        parsed.pop("decision_digest")
+        return {
+            **result,
+            "status": "needs_approval",
+            "processing": None,
+            "execution_available": False,
+            "decision": dict(
+                draft_id=preview["id"],
+                token=token,
+                omitted=parsed["omitted"],
+                expires_at=preview["expires_at"],
+            ),
+        }
     return {
-        "status": status,
-        "interpretation": parsed,
-        "conversation": conversation,
+        **result,
+        "status": "ready_with_gaps"
+        if any(row["missing_seconds"] > 0 for row in preview["coverage"])
+        else "ready",
         "processing": {**preview, "plan_id": preview["id"]},
         "execution_available": preview["can_submit"],
-        "message": preview["index_requirement"]
-        if revision
-        else "Search uses the reviewed indexed intervals. "
-        "Set indexing schedules in Setup.",
+        "message": preview.get(
+            "index_requirement",
+            "Search uses the reviewed indexed intervals. "
+            "Set indexing schedules in Setup.",
+        ),
     }
+
+
+class Decision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: UUID
+    omitted: list[str]
+
+
+@router.post("/{plan}/supported")
+def approve_supported(
+    site: UUID, plan: UUID, body: Decision, db: SessionDep, http: Request
+):
+    require_site(db, site)
+    row = (
+        db.execute(
+            text("""SELECT interpretation, original_prompt, prompt_turns
+      FROM archive_processing_plans WHERE site_id=:site AND id=:plan
+      AND expires_at>clock_timestamp() AND interpretation->>'status'='needs_approval'
+      FOR UPDATE"""),
+            dict(site=site, plan=plan),
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if not row:
+        raise HTTPException(
+            409, "This review expired or was already used. Review again."
+        )
+    parsed = dict(row["interpretation"])
+    digest = parsed.pop("decision_digest", None)
+    if body.omitted != parsed["omitted"] or digest != _fingerprint(
+        [site, plan, body.token, parsed, row["original_prompt"], row["prompt_turns"]]
+    ):
+        raise HTTPException(409, "Search details changed. Review again.")
+    photo_revision(site, http, parsed)
+    topology = search_preference(db, site)
+    require_available(topology)
+    if parsed["map_search_version"] != (topology["version"] if topology else 0):
+        raise HTTPException(409, "The camera map changed. Review again.")
+    db.execute(
+        text("""UPDATE archive_processing_plans SET expires_at=clock_timestamp()
+       WHERE site_id=:site AND id=:plan"""),
+        dict(site=site, plan=plan),
+    )
+    parsed["status"] = "ready"
+    return _review(
+        site, db, parsed, row["original_prompt"], row["prompt_turns"], approved=True
+    )
 
 
 class FollowUpRequest(PromptRequest):
@@ -595,6 +705,7 @@ def refine_prompt(
     )
     if previous_row is None:
         raise HTTPException(404, "Unknown prompt search plan")
+    require_reviewed(previous_row["interpretation"])
     revision = photo_revision(site, http, previous_row["interpretation"] or {})
     conversation = list(previous_row["prompt_turns"] or [])
     if not conversation and previous_row["original_prompt"]:
@@ -616,6 +727,9 @@ def refine_prompt(
         dict(previous_row["interpretation"] or {}), parsed, body.prompt
     )
     previous = previous_row["interpretation"] or {}
+    interpretation["omitted"] = list(
+        dict.fromkeys(previous.get("omitted", []) + parsed.get("omitted", []))
+    )
     describe_input(interpretation, revision)
     preserve_cameras = (
         body.preserve_cameras
@@ -694,64 +808,9 @@ def refine_prompt(
             "context_plan_id": str(plan),
             "processing": None,
         }
-    starts_at = datetime.fromisoformat(
-        str(interpretation["time_range"]["starts_at"]).replace("Z", "+00:00")
+    return _review(
+        site, db, interpretation, previous_row["original_prompt"], conversation
     )
-    ends_at = datetime.fromisoformat(
-        str(interpretation["time_range"]["ends_at"]).replace("Z", "+00:00")
-    )
-    request = PlanRequest(
-        camera_ids=camera_ids,
-        starts_at=starts_at,
-        ends_at=ends_at,
-        features=search_features(interpretation),
-    )
-    preview = reviewed_preview(make_indexed_plan(site, request, db), interpretation)
-    conversation.append(
-        {
-            "role": "assistant",
-            "prompt": "A new review plan is ready. Check the updated scope "
-            "before starting it.",
-        }
-    )
-    db.execute(
-        text(
-            "UPDATE archive_processing_plans SET original_prompt=:prompt, "
-            "interpretation=CAST(:data AS jsonb),topology_revision=:revision, "
-            "prompt_turns=CAST(:turns AS jsonb) "
-            "WHERE site_id=:site AND id=:plan"
-        ),
-        {
-            "prompt": previous_row["original_prompt"],
-            "data": json.dumps(
-                interpretation,
-                default=lambda value: (
-                    value.isoformat() if isinstance(value, datetime) else str(value)
-                ),
-            ),
-            "revision": interpretation["topology_revision"],
-            "turns": json.dumps(conversation),
-            "site": site,
-            "plan": preview["id"],
-        },
-    )
-    db.commit()
-    status = (
-        "ready_with_gaps"
-        if any(row["missing_seconds"] > 0 for row in preview["coverage"])
-        else "ready"
-    )
-    return {
-        "status": status,
-        "interpretation": interpretation,
-        "conversation": conversation,
-        "processing": {**preview, "plan_id": preview["id"]},
-        "execution_available": preview["can_submit"],
-        "message": preview["index_requirement"]
-        if revision
-        else "The follow-up created a new review plan. Confirm its scope "
-        "before starting it.",
-    }
 
 
 @router.get("/{plan}")
@@ -798,6 +857,7 @@ def revise_scope(
     allowed = {camera["id"] for camera in cameras}
     if not set(body.camera_ids) <= allowed:
         raise HTTPException(422, "Choose cameras registered to this site")
+    require_reviewed(original["interpretation"])
     interpretation = dict(original["interpretation"])
     if interpretation.get("map_search_version", 0) != (
         topology["version"] if topology else 0
@@ -823,45 +883,11 @@ def revise_scope(
     }
     _record_search_map(interpretation, topology)
     interpretation["topology_aware"] = False
-    request = PlanRequest(
-        camera_ids=body.camera_ids,
-        starts_at=body.starts_at,
-        ends_at=body.ends_at,
-        features=search_features(interpretation),
-    )
-    preview = reviewed_preview(make_indexed_plan(site, request, db), interpretation)
-    db.execute(
-        text(
-            "UPDATE archive_processing_plans SET original_prompt=:prompt, "
-            "interpretation=CAST(:data AS jsonb),topology_revision=:revision, "
-            "prompt_turns=CAST(:turns AS jsonb) "
-            "WHERE site_id=:site AND id=:plan"
-        ),
-        {
-            "prompt": original["original_prompt"],
-            "turns": json.dumps(
-                original["prompt_turns"]
-                or [{"role": "user", "prompt": original["original_prompt"]}]
-            ),
-            "data": json.dumps(
-                interpretation,
-                default=lambda value: (
-                    value.isoformat() if isinstance(value, datetime) else str(value)
-                ),
-            ),
-            "revision": interpretation["topology_revision"],
-            "site": site,
-            "plan": preview["id"],
-        },
-    )
-    db.commit()
-    return {
-        "status": "ready_with_gaps"
-        if any(row["missing_seconds"] > 0 for row in preview["coverage"])
-        else "ready",
-        "interpretation": interpretation,
-        "conversation": original["prompt_turns"]
+    return _review(
+        site,
+        db,
+        interpretation,
+        original["original_prompt"],
+        original["prompt_turns"]
         or [{"role": "user", "prompt": original["original_prompt"]}],
-        "processing": {"plan_id": preview["id"], **preview},
-        "execution_available": preview["can_submit"],
-    }
+    )
