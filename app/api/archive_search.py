@@ -518,6 +518,8 @@ def retrieve(
         floor = best * 0.8 if mixed else best - 0.05
         matches = [row for row in rows if float(row["similarity"]) >= floor]
         rows = sorted(matches, key=lambda row: _rank_key(row, sort))[:limit]
+    else:
+        rows = rows[:limit]
     return hydrate(db, site, rows, appearance_model, image_vector is not None, mixed)
 
 

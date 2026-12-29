@@ -113,3 +113,35 @@ def test_fresh_outfit_and_camera_refinement():
         assert prior["camera_scope"]["included_camera_ids"] == ids
         assert prior["status"] == "ready"
     assert (prior["limit"], prior["sort"]) == (3, "earliest")
+
+
+def test_combined_relevance_respects_limit(monkeypatch):
+    db = MagicMock()
+    db.scalars.return_value.all.return_value = ["a"]
+
+    def rank(db, site, request, model, vector, order, depth, segments, appearance):
+        assert order == "relevance" and depth == 768
+        return [
+            dict(
+                track_id=i,
+                observed_at=datetime(2026, 1, 1, 0, 0, i % 50, tzinfo=UTC),
+                similarity=1.0 - i * 0.001,
+            )
+            for i in range(150)
+        ]
+
+    monkeypatch.setattr(archive_search, "_rank_slice", rank)
+    monkeypatch.setattr(archive_search, "hydrate", lambda db, site, rows, *args: rows)
+    rows = archive_search.retrieve(
+        db,
+        None,
+        None,
+        None,
+        [1],
+        "relevance",
+        20,
+        ("image", "v1"),
+        image_vector=[2],
+        slice_size=1,
+    )
+    assert len(rows) == 20

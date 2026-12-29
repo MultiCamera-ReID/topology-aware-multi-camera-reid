@@ -7,7 +7,7 @@ from app.search.appearance import COLORS, DESCRIPTORS, MODIFIERS
 _SHADE = "|".join(sorted(COLORS | MODIFIERS))
 _BAG = re.compile(
     rf"\b(?:carrying\s+|wearing\s+)?(?:an?\s+|the\s+)?(?:(?:{_SHADE})\s+)*"
-    r"(?:bag|handbag|backpack|backpak|rucksack|back pack|suitcase)s?\b",
+    r"(?:duffel\s+|shoulder\s+)?(?:bag|handbag|backpack|backpak|rucksack|back pack|suitcase)s?\b",
     re.I,
 )
 _MOTION = re.compile(
@@ -28,7 +28,7 @@ _NEGATIVE = re.compile(
 _BLOCKS = [
     (
         r"vehicles?|cars?|vans?|trucks?|buses|bus|scooters?|motorcycles?|"
-        r"bikes?|bicycles?|suv|sedan|license plate",
+        r"bikes?|bicycles?|cycl(?:ing|ist)|suv|sedan|license plate",
         "Vehicle searches are unavailable.",
     ),
     (
@@ -44,10 +44,13 @@ _BLOCKS = [
         "Search by appearance or photo. Names and identities cannot be verified.",
     ),
     (
-        r"loiter\w*|dwell\w*|enter(?:ing|ed|s)?|exit(?:ing|ed|s)?|leav(?:ing|es)|"
+        r"loiter\w*|dwell\w*|crouch(?:ing|ed)?|kneel(?:ing)?|crawl(?:ing)?|climb(?:ing)?|"
+        r"standing together|sitting together|side by side|"
+        r"(?:two|three|four|five|\d+)\s+people\s+(?:standing|sitting|talking|meeting|gathering)|"
+        r"enter(?:ing|ed|s)?|exit(?:ing|ed|s)?|leav(?:ing|es)|"
         r"left the (?:building|room|area)|fighting|falling|fell|fall|dropped"
         r"|theft|stealing",
-        "Entry, exit and other events cannot be verified from appearance.",
+        "Entry, exit, group posture and other events cannot be verified from appearance.",
     ),
 ]
 _BLOCKS = [

@@ -547,6 +547,11 @@ def _locations(
             "I could not match that place to a registered location. Choose a location "
             "from this site's camera setup."
         )
+    unassigned_requested = bool(re.search(r"\bunassigned\s+cameras?\b", lower))
+    if not area and unassigned_requested:
+        clarifications.append(
+            "Choose specific cameras under Set location, or remove 'unassigned cameras' to search all cameras."
+        )
     all_requested = bool(re.search(r"\ball cameras\b", lower))
     if not (
         found
@@ -583,7 +588,7 @@ def _locations(
     candidates = sorted(
         (set(candidates) & (selected or recognized_ids)) - set(exclusions)
     )
-    if questions or (not area and unknown_named_place):
+    if questions or (not area and (unknown_named_place or unassigned_requested)):
         candidates = []
     elif not candidates and (found or selected or omitted):
         if (
@@ -813,15 +818,23 @@ def interpret(
     )
     if area:
         if (
-            len(locations_found) > 1
+            area["mode"] == "all"
             and "location" not in overrides
             and (
-                any(row["excluded"] for row in locations_found) or area["mode"] == "all"
+                locations_found
+                or explicit in {"explicit_cameras", "near_camera", "exclusions"}
             )
         ):
             conflicts.append("location")
             clarifications.append("Which location should I use, prompt or selection?")
-        if len(locations_found) == 1 and "location" not in overrides:
+        elif (
+            len(locations_found) > 1
+            and "location" not in overrides
+            and any(row["excluded"] for row in locations_found)
+        ):
+            conflicts.append("location")
+            clarifications.append("Which location should I use, prompt or selection?")
+        elif len(locations_found) == 1 and "location" not in overrides:
             named = locations_found[0]
             if (
                 named["excluded"]

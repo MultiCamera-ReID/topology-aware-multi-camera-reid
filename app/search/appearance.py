@@ -19,8 +19,8 @@ CLOTHING = set(
 )
 MODIFIERS = set(
     (
-        "light dark bright pale deep neon denim striped checked plain "
-        "patterned long short coloured colored long-sleeved short-sleeved "
+        "light dark bright pale deep neon denim puffer safety striped checked "
+        "plain patterned long short coloured colored long-sleeved short-sleeved "
         "leather hooded "
     ).split()
 )
@@ -31,6 +31,12 @@ ALIASES = {
     "tshrt": "t-shirt",
     "tshirt": "t-shirt",
     "t shirt": "t-shirt",
+    "parka": "jacket",
+    "greay": "grey",
+    "hoodiee": "hoodie",
+    "bleu": "blue",
+    "sneekers": "trainers",
+    "denims": "jeans",
 }
 DESCRIPTORS = COLORS | CLOTHING | MODIFIERS | ALIASES.keys()
 PLURAL = set(

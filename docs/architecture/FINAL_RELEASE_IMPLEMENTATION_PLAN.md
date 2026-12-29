@@ -6,12 +6,12 @@ Use this file first on any machine. It owns **sequence, progress and handoff** a
 
 | Field | Last recorded state · 29 December 2026 |
 |---|---|
-| Last committed implementation checked | `ee53c1f` R11f. R11a–f are in Git. Primary database upgrade to 0030 is deferred. |
-| Current work | R11g locally checked. [Results and limitations](../guides/R11G_SEARCH_CHECKS.md). At this snapshot its code, tests, report and the feature catalogue were still outside HEAD. |
-| First action | **H0** below. Compare the actual branch and working tree with this snapshot. If a later commit contains the work, record its hash and skip redoing it. |
-| Next implementation | **H1 / R11h**. Freeze the audit matrix and expected results before replay. Use the eight-camera development site. No external drive required. |
-| Open gates | R11h, R9h, R10k, [Git handoff G1-G4](#git-handoff-before-m16) and M16 acceptance. Full-site checks require a verified archive. No final model or release approved. |
-| Protect | Leave the primary deployment, original recordings, working indexes and reserved evaluation data intact. Use isolated copies for tests and migrations. |
+| Last committed implementation checked | `c077c9b` R11g (`feat(search): complete R11g result ordering and conversational refinement`) and `f7d855c` docs (`H0` complete; local R11a–g in Git, primary database upgrade to 0030 still deferred). |
+| Current work | R11h H1 and H3 complete on the isolated preview. H2 replay recorded in the [report](../guides/R11H_REGRESSION_REPORT.md). Search verification reopened after review. |
+| First action | Owner to commit and push the R11h checkpoint on `projectV2`. Record the commit for the corrective pass. |
+| Next implementation | **H2 corrective pass** before H4 and H5. Strengthen clothing and exclusion assertions, resolve non-pass cases including CONV-008, and rerun the matrix. No external drive needed. |
+| Open gates | H2 corrective pass, `R9h`, `R10k`, [Git handoff G1-G4](#git-handoff-before-m16), `D1`–`D3`, and `M16` acceptance. |
+| Protect | Leave the primary deployment (`personreid_r0`), original recordings, working indexes and reserved evaluation data intact. Use isolated copies for tests and migrations. |
 
 ### How to keep the plan current
 
@@ -30,10 +30,10 @@ Work down this list by default. The dependency notes identify work that can proc
 
 Baseline records cover M0–M15 and R0–R8 including [R8h-local](V2_R8H_LOCAL.md), R9a–g and R10a–j. Local results do not establish full-site performance.
 
-- [ ] **H0 · R11g checkpoint.** Review the diff and untracked files including `tests/unit/test_search_order.py`, the R11g report and feature catalogue. Verify the unit suite, web build and diff checks. Save the reviewed implementation and planning documents in Git. Record the candidate revision. Once authorized, push the reviewed commits to `origin/projectV2` and verify the remote revision. If offline, record the pending push and continue local R11h testing.
-- [ ] **H1 · R11h fixtures.** Follow the [R11h matrix](V2_R11_IMPLEMENTATION_PLAN.md#r11h--repeat-the-audit-and-prepare-acceptance) and [original audit](../guides/SEARCH_PROMPT_AUDIT.md). Freeze case IDs, inputs, expected scope, refusal or clarification, site clock, fixture and model versions. Add at least 30 previously unseen English cases before running them.
-- [ ] **H2 · R11h search.** Replay 165 standalone cases and 20 conversations in the browser. Account for the original 62 submissions, corrected refusals and newly eligible searches. Compare every returned camera and timestamp against approved scope. Recheck 12 OBS examples and [R11e regressions](../guides/R11E_RETRIEVAL_CHECK.md). Record old and new verdicts, rank changes, omissions, duplicates, failures and job counts.
-- [ ] **H3 · R11h reliability.** Repeat D-01 with upload and paused frame, photo and combined, three cold and three warm trials each (24 total). Record timings by step. Exercise seven tabs, keyboard, touch, 1440/1366/390 px, short desktop, real 200% zoom, failed connections, expiry and unsaved drafts. Verify isolated upgrade, rollback, permissions, fingerprints and source checksums. Fix blockers, retest and freeze one build.
+- [x] **H0 · R11g checkpoint.** Committed R11g code/tests as `c077c9b` and release/feature documentation as `f7d855c` on `projectV2` (`273 passed, 3 skipped`, web build & `git diff --check` clean; push intentionally deferred).
+- [x] **H1 · R11h fixtures.** Created frozen `tests/fixtures/r11h_search_matrix.json` (`165` standalone, `20` conversations, `12` `OBS` probes, `62` original submission flags, `32` unseen prompts) and `tests/unit/test_r11h_matrix.py`.
+- [ ] **H2 · R11h search.** Replayed all `165` standalone (`152 PASS / 4 PARTIAL / 9 FAIL`; `0` HTTP `500`s after combined-relevance fix, `0` scope leaks, `0` indexing jobs), `20` conversations (`17 PASS / 3 FAIL`), `32` unseen (`31 PASS / 1 FAIL`), `12` `OBS` checks, and live map switch (`rev 3 -> rev 4`, `409` stale block) in Edge via `scripts/processing/r11h_search_browser.py`. See [R11h report](../guides/R11H_REGRESSION_REPORT.md). Reopened for the corrective pass above.
+- [x] **H3 · R11h reliability.** Passed `24/24` D-01 cold+warm trials (`0` `503`s, `0` hangs >60 s), 7-tab desktop/mobile/short-desktop/touch/blocked-storage/restricted-403 UI suite, `4/4` DB integration tests (`test_r11a_qa`), `0029<->0030` migration rehearsal, model fingerprints & 8 source MP4 SHA-256 checksums, plus all stage Edge suites (`coverage_browser.py` updated for `EDIT-040` label & drawer; `r8a_browser.py` passed `2/2` standalone after an initial load timeout). The project owner manually verified actual 200% browser zoom on the R11h candidate.
 - [ ] **H4 · R9h.** Run the [R9 local acceptance checks](V2_R9_IMPLEMENTATION_PLAN.md) on that build. Record image, text and mixed searches, usability, privacy, recovery, owner feedback and a separate pass/fail decision.
 - [ ] **H5 · R10k.** Run [R10 acceptance](V2_R10_IMPLEMENTATION_PLAN.md) on the same build. Capture an independent uncoached operator trial, map revision changes, playback drift, evidence export, cleanup, recovery and rollback. Record the owner decision separately. Recheck both gates on a changed candidate before M16.
 
@@ -131,4 +131,5 @@ Append one row per handoff. Include the exact reproduction command or link to a 
 | Date | Task / revision | Change and evidence | Remaining work or blocker | Resume action |
 |---|---|---|---|---|
 | 2026-12-29 | Planning at `ee53c1f` plus local R11g | Consolidated sequence and [existing R11g evidence](../guides/R11G_SEARCH_CHECKS.md). Documentation update only. | R11g checkpoint and candidate acceptance pending | H0, then H1 |
-| 2026-12-29 | Git handoff planned | Added G1-G4 before M16 and the final V3 release procedure. | No branch, merge or tag changes made | H0, then H1 |
+| 2026-12-29 | `c077c9b` + `f7d855c` (`H0`) and uncommitted `R11h` (`H1`–`H3`) | Committed R11g (`c077c9b`) & docs (`f7d855c`). Created frozen matrix, replayed `165+20+32` Search cases, `12 OBS`, map revision switch, `24/24` D-01, 7-tab & integration/integrity suites in [R11h report](../guides/R11H_REGRESSION_REPORT.md). | Actual `200%` Chrome zoom pending manual verification (`/browser` blocked on `DevToolsActivePort`); `H4`–`H5` & push pending | Owner review, manual `200%` zoom, commit R11h, then `H4` (`R9h`) & `H5` (`R10k`) |
+| 2026-12-29 | R11h review | Owner confirmed actual 200% browser zoom. H3 closed. | H2 reopened for search assertions and unresolved cases. | Owner checkpoint, then H2 corrections before H4/H5. |

@@ -266,6 +266,10 @@ Build a repeatable test matrix from the frozen audit before changing case expect
 
 These are proposed release gates. A silent scope error can invalidate an investigation, so one confirmed instance blocks release. The audit includes deliberately unsupported inputs. A truthful refusal is a pass when appropriate. Keep the original verdict, new verdict, reason and reproduction evidence side by side. Report separate counts for planned, submitted and retrieved cases. Never count skipped checks as passes.
 
+#### R11h local verification (uncommitted on top of `f7d855c`)
+
+Created `tests/fixtures/r11h_search_matrix.json` and `tests/unit/test_r11h_matrix.py`. Fixed combined-relevance slicing (`app/api/archive_search.py`), `All cameras` vs typed-camera conflicts & `"unassigned cameras"` clarification (`app/search/prompts.py`), cycling/posture blocks (`app/search/constraints.py`), and garment/typo aliases (`app/search/appearance.py`). Replayed `165` standalone (`152 PASS / 4 PARTIAL / 9 FAIL`), `20` conversations (`17 PASS / 3 FAIL`), `32` unseen (`31 PASS / 1 FAIL`), `12 OBS` probes, map revision switch (`rev 3 -> rev 4`, `409`), `24/24` D-01 cold+warm trials (`0` 503s, `0` hangs >60 s), `4/4` isolated DB integration tests, `0029<->0030` rehearsal, checksums/fingerprints (`archive_feature_work == 177`), and stage Edge suites. See [R11H_REGRESSION_REPORT.md](../guides/R11H_REGRESSION_REPORT.md). The owner verified actual 200% browser zoom. H2 search corrections remain open.
+
 ## Execution and handoff
 
 - **Local resources.** Use the existing Sequence 1 eight-camera preview, CPU worker, Edge/Playwright and isolated PostgreSQL/pgvector copy throughout R11. R11a–d need the registry and controlled fixtures. R11b and e–h also need real playback, indexed features and the relevant local workers. Capture host configuration, worker count, model, free disk and load before comparing timings. Keep the primary archive read-only during rehearsal.

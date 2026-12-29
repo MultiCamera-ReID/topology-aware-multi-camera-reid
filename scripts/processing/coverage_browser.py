@@ -10,6 +10,13 @@ parser.add_argument("--url", default="http://127.0.0.1:5177")
 args = parser.parse_args()
 
 
+def nav_click(page, label):
+    menu = page.get_by_role("button", name="Navigation menu")
+    if menu.is_visible() and menu.get_attribute("aria-expanded") != "true":
+        menu.click()
+    page.locator("nav").get_by_text(label, exact=True).click()
+
+
 def check(browser, width):
     page = browser.new_page(viewport={"width": width, "height": 900})
     page.set_default_timeout(12000)
@@ -101,9 +108,9 @@ def check(browser, width):
     page.route(api, lambda route: route.fulfill(json=dict(payload, recordings=[clip])))
     page.reload()
     expect(cards).to_have_text(["1","0","0","0","7"])
-    page.locator("nav").get_by_text("Search", exact=True).click()
+    nav_click(page, "Search")
     page.locator("textarea:visible").first.fill("original draft")
-    page.locator("nav").get_by_text("Coverage", exact=True).click()
+    nav_click(page, "Coverage")
     overview.locator(".coverage-counts button").nth(0).click()
     camera.locator("summary").click()
     camera.get_by_text("Search this interval", exact=True).first.click()
@@ -112,12 +119,17 @@ def check(browser, width):
     assert params["camera"] == [target] and params["start"] == ["2026-12-25T07:15:00.000Z"]
     assert params["end"] == ["2026-12-25T07:20:00.000Z"]
     expect(page.locator("textarea:visible").first).to_have_value("")
-    expect(page.get_by_role("button", name="2026-12-25 12:45:00 to 2026-12-25 12:50:00 Asia/Kolkata")).to_be_visible()
+    expect(
+        page.get_by_role(
+            "button",
+            name="Remove time filter: 25 Dec 2026, 12:45:00 PM to 25 Dec 2026, 12:50:00 PM Asia/Kolkata",
+        )
+    ).to_be_visible()
     page.unroute(api)
     page.go_back()
-    page.locator("nav").get_by_text("Search", exact=True).click()
+    nav_click(page, "Search")
     expect(page.locator("textarea:visible").first).to_have_value("original draft")
-    page.locator("nav").get_by_text("Coverage", exact=True).click()
+    nav_click(page, "Coverage")
     modified = dict(
         payload,
         recordings=[
