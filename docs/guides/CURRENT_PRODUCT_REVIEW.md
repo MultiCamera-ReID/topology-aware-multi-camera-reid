@@ -350,7 +350,7 @@ The worker selects CPU or CUDA through `ARCHIVE_DEVICE`. Auto uses CUDA when ava
 
 There is a path to import a compatible appearance checkpoint through [import_encoder.py](../../scripts/processing/import_encoder.py) with a manifest and file digest. The registered encoder is selected through `ARCHIVE_REID_MODEL`. New plans can reuse compatible tracking and text features while building the new appearance descriptors. Keep the older registration for existing work. Returning to `base` selects the base encoder. A checkpoint with incompatible preprocessing or dimensions needs additional implementation.
 
-Training scripts and dataset tools are separate from the browser. Fine-tuning the appearance encoder targets cross-camera similarity. It does not itself improve the English parser, recover missed detections, fix incorrect clocks or retrain semantic text matching. A new checkpoint still needs comparison on held-out data. See [M11 model switching](../architecture/M11_PERFORMANCE.md#switching-the-appearance-encoder) and the [training guide](clipreid_finetuning.md).
+Training scripts and dataset tools are separate from the browser. Fine-tuning the appearance encoder targets cross-camera similarity. It does not itself improve the English parser, recover missed detections, fix incorrect clocks or retrain semantic text matching. A new checkpoint still needs comparison on held-out data. See [M11 model switching](../../archive/project-history/architecture/performance.md#switching-the-appearance-encoder) and the [training guide](clipreid_finetuning.md).
 
 ## Explore the older recording workflow
 
@@ -411,13 +411,13 @@ For this scale, start with the incident time and known location, review neighbou
 
 | Existing evidence | Result | Interpretation |
 |---|---|---|
-| [M8 association](../architecture/M8_TOPOLOGY_ASSOCIATION.md) | 333 tracklets in one eight-camera minute, 148 met the annotation rule. Appearance linked 11 correct pairs out of 75 proposed. Topology linked 16 correct out of 70. | Pair F1 rose from 0.077 to 0.115. Only 16 of 209 possible positive pairs were recovered with topology. Treat groupings as weak suggestions. This is a development sample. |
-| [M11 first search](../architecture/M11_PERFORMANCE.md) | One camera, 60 seconds available, fresh worker 74.575 seconds. Repeats 1.348 and 1.137 seconds. | Most time was building features. These timings include API work and polling. |
+| [M8 association](../../archive/project-history/architecture/topology_association.md) | 333 tracklets in one eight-camera minute, 148 met the annotation rule. Appearance linked 11 correct pairs out of 75 proposed. Topology linked 16 correct out of 70. | Pair F1 rose from 0.077 to 0.115. Only 16 of 209 possible positive pairs were recovered with topology. Treat groupings as weak suggestions. This is a development sample. |
+| [M11 first search](../../archive/project-history/architecture/performance.md) | One camera, 60 seconds available, fresh worker 74.575 seconds. Repeats 1.348 and 1.137 seconds. | Most time was building features. These timings include API work and polling. |
 | M11 cached search | Eight cameras, 24 reused jobs, five runs, median 3.314 seconds. | Excludes browser rendering and downloads. A cached search still has work to do. |
 | M11 independent clip | 120 seconds of footage took 98.49 seconds of worker time, peak working set about 1,732 MiB. | Excludes API and database work. The host had 16 GB RAM and a Core i5-13500H. Minimum hardware was not established. |
 | M11 retrieval | Exact ranking of 74,800 replicated candidates had a median of 297.23 ms. | An isolated database experiment with repeated data gives limited evidence for a diverse month-long archive. |
-| [M14 source simulation](../architecture/M14_SOURCE_SIMULATOR.md) | Eight frame-derived clips copied into 32 folders. Growth, duplicates, replacement, deletion, disconnect, recovery and corruption were exercised. | Demonstrates folder handling. It does not measure inference on 32 independent feeds. |
-| [M15 browser evidence](../architecture/M15_ARCHIVE_UI.md) | Chrome displayed eight previews and played a 13-second result clip for Camera 7. | Confirms an earlier local cached workflow. Full operator acceptance, prolonged controls and pressure cleanup remain open. |
+| [M14 source simulation](../../archive/project-history/architecture/source_simulator.md) | Eight frame-derived clips copied into 32 folders. Growth, duplicates, replacement, deletion, disconnect, recovery and corruption were exercised. | Demonstrates folder handling. It does not measure inference on 32 independent feeds. |
+| [M15 browser evidence](../../archive/project-history/architecture/archive_ui.md) | Chrome displayed eight previews and played a 13-second result clip for Camera 7. | Confirms an earlier local cached workflow. Full operator acceptance, prolonged controls and pressure cleanup remain open. |
 
 **The main accuracy concern is visible in the M8 counts.** Of the 70 links proposed using topology, 54 were incorrect under that evaluation. This comparison evaluates association, separate from the quality of a red jacket text query. A more polished journey screen would still need to communicate uncertainty and make it easy to check the original video.
 
@@ -459,7 +459,7 @@ All site routes below are relative to `/v2/sites/{site}` unless listed with a ve
 | Legacy review | [match review](../../web/match-review.tsx), [map editor](../../web/map-editor.tsx), [person map](../../web/person-map.tsx), [exports](../../web/journey-export.tsx), [Streamlit](../../app/ui/streamlit_app.py) | Run rankings, graph revisions, reassociation, visit presentation, reports and research views. |
 | Development tools | [dataset scripts](../../scripts/data), [training](../../scripts/training), [processing](../../scripts/processing), [evaluation](../../scripts/evaluation), [test suite](../../tests) | Dataset inspection and preservation, GPU training preparation, checkpoint import, benchmarks, fault simulation and evaluation. |
 
-The [milestone index](../architecture/V2_MILESTONES.md) records how the software evolved. The [blueprint](../architecture/V2_PROJECT_BLUEPRINT.md) describes intended scope. Earlier milestone notes sometimes refer to a later milestone as future work. Use the code paths above for current behaviour.
+The [milestone index](../architecture/archive_platform_delivery_guide.md) records how the software evolved. The [blueprint](../architecture/archive_platform_blueprint.md) describes intended scope. Earlier milestone notes sometimes refer to a later milestone as future work. Use the code paths above for current behaviour.
 
 M15 covers the local archive workspace. M16 still needs packaging, permissions, offline operation and recovery. M17 still needs controlled V2 evaluation. The current stack assumes trusted local use. Selecting a site changes the workspace context. It does not enforce user roles or access permissions.
 

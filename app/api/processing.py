@@ -11,7 +11,7 @@ from app.api.contracts import Body, Job, Registration
 from app.api.runs import SessionDep, change, fetch, public, register_job
 from app.api.sessions import FORMATS, lookup, media_path, snapshot
 from app.storage import recordings as rec
-from app.storage import schema_v1 as db
+from app.storage import legacy_run_schema as db
 
 router = APIRouter(prefix="/v1")
 

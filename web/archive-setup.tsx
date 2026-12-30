@@ -228,6 +228,8 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
     }
   }
 
+  const confirmedFiles = scan?.files.filter(file => file.starts_at && file.folder && !file.registered &&
+    !file.needs_review && !file.settling && !completed.has(file.relative_path)) ?? [];
   const pending = scan?.files.filter(file => file.folder && !file.settling && selected.has(file.relative_path) &&
     !file.registered && !completed.has(file.relative_path)) ?? [];
   const needsReview = scan?.files.filter(file =>
@@ -310,7 +312,7 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
         {unavailable ? <><span role="alert">Folder or files unavailable. Reconnect the drive.</span>
           <button type="button" disabled={busy||!!queued} onClick={()=>rescan(source)}>Retry</button></> :
           worker ? <><span role="alert">Worker access failed</span><button type="button" disabled={source.probe_pending||!source.sample} onClick={()=>void sourceAction(source,"probe")}>Retry</button></> :
-          review ? <button type="button" disabled={busy||!!queued} onClick={()=>rescan(source)}>Review {review} {review===1?"issue":"issues"}</button> :
+          review ? <button type="button" disabled={busy||!!queued} onClick={()=>rescan(source)}>Review {review} {review===1?"recording":"recordings"}</button> :
           <span className="folderBadge">Connected</span>}
       </div>
     })}
@@ -318,7 +320,10 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
     {editing &&
       <form aria-label="Recording folder" className="archiveFolderForm"
         onSubmit={event => { event.preventDefault(); void inspect(); }}>
-        {!root&&!scan&&<p>Choose the folder that contains your camera folders. Your recordings stay where they are.</p>}
+        {!scan && <p className="folder-instruction">{root.trim()
+          ? "Scan this folder to review cameras before connecting."
+          : paste ? "Enter the server path to the folder containing all your cameras."
+          : "Choose the folder containing all your cameras. Your recordings stay in place."}</p>}
         <div className="setupActions">
           {root&&!paste&&<strong>{root}</strong>}
           <button type="button" className={root ? "setupSecondary" : undefined} disabled={busy || browsing || !!queued}
@@ -353,12 +358,12 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
           {root.trim()&&<button disabled={busy || !!queued}>Scan folder</button>}
           {busy && !scan && <span role="status">Checking the archive folder…</span>}
         </div>
-        <details className="setupHelp">
+        {!scan && <details className="setupHelp">
           <summary>Where do I find this folder?</summary>
           <p>A typical recording lives at <code>/archive/recordings/camera-01/2026-12-25/090000.mp4</code>. Enter the top-level recordings folder once.</p>
           <p>If you only sign in to a recorder website, ask your installer for a readable recording share or export the recordings to a folder on the PersonReId server.</p>
-        </details>
-        {root&&<details className="setupHelp">
+        </details>}
+        {root && <details className="setupHelp">
           <summary>Fix recording time detection</summary>
           <label>Filename time format
             <input maxLength={100} disabled={busy || !!queued} value={format} onChange={event => {
@@ -371,14 +376,13 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
       </form>}
     {error && <p role="alert">{error}</p>}
     {scan && <form onSubmit={register}>
-      <h3>{scan.cameras.length} {scan.cameras.length===1?"camera":"cameras"} found &middot; {needsReview} to review</h3>
-      {!!dates.length&&<p>Recording dates &middot; {dates[0]}{dates.at(-1)!==dates[0]?" to "+dates.at(-1):""}</p>}
-      <p>{scan.cameras.length} camera folders · {scan.files.length} videos · {scan.timezone}</p>
-      <p>Check which camera each folder belongs to. Open a preview to check the picture and recording time before connecting.</p>
-      <div className="archiveScanSummary">
+      <h3>{scan.cameras.length} {scan.cameras.length===1?"camera":"cameras"} found</h3>
+      <p>{scan.files.length} videos{dates.length > 0 && <> &middot; {dates[0]}{dates.at(-1)!==dates[0]?" to "+dates.at(-1):""}</>} ({scan.timezone})</p>
+      <div className="archiveScanSummary" role="status">
         <span><strong>{pending.length}</strong> selected to connect</span>
-        <span><strong>{needsReview}</strong> with details to review</span>
-        <span><strong>{scan.files.filter(file => file.registered || completed.has(file.relative_path)).length}</strong> already registered</span>
+        {!!needsReview && <span><strong>{needsReview}</strong> to review</span>}
+        {scan.files.some(file => file.registered || completed.has(file.relative_path)) &&
+          <span><strong>{scan.files.filter(file => file.registered || completed.has(file.relative_path)).length}</strong> already registered</span>}
       </div>
       {scan.next_path && <p>These counts cover this page. Review it before moving to the next page.</p>}
       {scan.issues.map(issue => <p key={issue.path} role="alert">{issue.path} &middot; {issue.reason}</p>)}
@@ -407,17 +411,24 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
           </div>}
         </div>)}
       </div></details>
-      {scan.files.length > 0 && <label className="guidedCheck"><input type="checkbox"
-        checked={scan.files.filter(file => file.starts_at && file.folder && !file.registered &&
-          !file.needs_review && !file.settling && !completed.has(file.relative_path)).every(file => selected.has(file.relative_path))
-          && pending.length > 0}
+      {confirmedFiles.length > 0 && <label className="guidedCheck"><input type="checkbox"
+        checked={confirmedFiles.every(file => selected.has(file.relative_path))}
         disabled={busy || !!queued}
-        onChange={event => setSelected(new Set(event.target.checked ? scan.files.filter(file =>
-          file.starts_at && file.folder && !file.registered && !file.needs_review && !file.settling && !completed.has(file.relative_path)
-        ).map(file => file.relative_path) : []))}/> Select files with clear recording times</label>}
+        onChange={event => {
+          const include = event.target.checked;
+          setSelected(previous => {
+            const next = new Set(previous);
+            for (const file of confirmedFiles) {
+              if (include) next.add(file.relative_path);
+              else next.delete(file.relative_path);
+            }
+            return next;
+          });
+        }}/> Select all videos with confirmed times</label>}
       {scan.files.length > 0 && <details className="setupHelp" key={scan.files[0].relative_path} open={scan.files.some(file=>!file.registered&&(!file.starts_at||!file.folder||file.needs_review||file.settling))}>
-        <summary>{needsReview ? "Review recording details" : "View recording files"}</summary>
-        <p>Enter the recording start in {scan.timezone}, then tick the recording to include it. Files without a camera folder must be moved into the correct camera folder before rescanning.</p>
+        <summary>{needsReview ? "Review recording details" : "Choose individual videos"}</summary>
+        <p>Check each start time ({scan.timezone}). Enter missing times, then tick the videos to connect.</p>
+        {scan.files.some(file => !file.folder) && <p>Move videos without a camera folder into the correct folder and scan again.</p>}
         <div className="guidedFiles">
           {[...scan.files].sort((a,b)=>Number(!!a.starts_at&&!a.needs_review&&!!a.folder)-Number(!!b.starts_at&&!b.needs_review&&!!b.folder)).map(file => {
             const name = file.relative_path;
@@ -430,7 +441,7 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
                 {file.needs_review && <span role="alert">Previously registered file changed or needs clock review. Confirm before selecting it.</span>}
                 {file.issue && <span>{file.issue}</span>}
                 {file.settling && <span>Recently modified. Wait for the recording to finish and scan again.</span>}
-                {file.folder && <label>Recording start override<input type="datetime-local" step="1" disabled={busy||!!queued} value={times[name] ?? ""}
+                {file.folder && <label>{file.starts_at ? "Change start time (optional)" : "When did this recording start?"}<input aria-label="Recording start override" type="datetime-local" step="1" disabled={busy||!!queued} value={times[name] ?? ""}
 
                   onChange={event => {
                     setTimes(previous => ({ ...previous, [name]: event.target.value }));
@@ -450,7 +461,7 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
           })}
         </div>
       </details>}
-      <small>Indexing uses processor time and disk space. Only selected recordings will be connected. Existing pauses and date limits stay in place.</small>
+      {!!pending.length && <small>Selected videos will be prepared for search using server processing and storage. Pauses and date limits still apply.</small>}
       <button disabled={busy || !!queued || !pending.length}>
         {queued ? "Connecting recordings…" : pending.length ? "Connect and start indexing" : "Select videos to connect"}
       </button>

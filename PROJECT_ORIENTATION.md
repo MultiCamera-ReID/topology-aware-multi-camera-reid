@@ -43,7 +43,7 @@ The committed evaluation report at `docs/research/findings/demo_v1_results.md` r
 - `artifacts/` contains generated crops and evaluation output. These are local outputs, not source code.
 - `alembic/` holds database migrations. `docker-compose.yml` defines the local services, including PostgreSQL with pgvector.
 - `tests/` contains unit and integration checks.
-- `docs/requirements/` defines requirements and design. `docs/architecture/` covers architecture and data flow. `docs/planning/` gives scope and phased plans. `docs/guides/` covers setup and workflow. `docs/decisions/ADRs/` records technical decisions. `docs/research/` contains results and later research directions.
+- `docs/requirements/` defines requirements and design. `docs/architecture/` covers architecture and data flow. `archive/project-history/planning/` gives scope and phased plans. `docs/guides/` covers setup and workflow. `docs/decisions/ADRs/` records technical decisions. `docs/research/` contains results and later research directions.
 - `models/` explains model handling. Model weights should not be committed.
 
 ## Technical choices
@@ -67,11 +67,11 @@ The branch was clean at the time this guide was prepared. If your result differs
 
 ### 2. Read the short source documents in this order
 
-1. `docs/planning/01_scope_and_v1_definition.md` for what V1 includes and excludes.
+1. `archive/project-history/planning/scope_and_definition.md` for what V1 includes and excludes.
 2. `docs/architecture/system_architecture.md` and `docs/architecture/data_flow.md` for the system structure.
 3. `docs/architecture/module_interfaces.md` for package responsibilities and boundaries.
-4. `docs/planning/07_v1_incremental_implementation_plan.md` for the phased ProjectDemo1 build and its gates.
-5. `docs/planning/05_evaluation_and_definition_of_done.md` for evaluation expectations.
+4. `archive/project-history/planning/incremental_implementation_plan.md` for the phased ProjectDemo1 build and its gates.
+5. `archive/project-history/planning/evaluation_and_definition_of_done.md` for evaluation expectations.
 6. `docs/guides/development_setup.md` and `docs/guides/GIT_GITHUB_WORKFLOW.md` before running or changing the project.
 7. `docs/research/future_work_v2_v3.md` for the later topology-aware direction.
 
@@ -105,9 +105,9 @@ Do not report improved Re-ID performance from the tiny two-camera demo alone. Se
 
 | Need | Start here |
 |---|---|
-| Understand scope | `docs/planning/01_scope_and_v1_definition.md` |
+| Understand scope | `archive/project-history/planning/scope_and_definition.md` |
 | Understand architecture | `docs/architecture/system_architecture.md`, `data_flow.md`, `module_interfaces.md` |
-| Understand execution order | `docs/planning/07_v1_incremental_implementation_plan.md` |
+| Understand execution order | `archive/project-history/planning/incremental_implementation_plan.md` |
 | Set up a machine | `docs/guides/development_setup.md` |
 | Inspect current pipeline | `scripts/processing/run_v1_pipeline.py` |
 | Register demo inputs | `scripts/data/register_sources.py` |

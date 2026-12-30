@@ -227,33 +227,33 @@ function describeIndex({workspace, rows, coverage, pollError}: Snapshot) {
 }
 
 function estimateTime({workspace, rows, coverage, pollError}: Snapshot) {
-  if (pollError) return "Estimate unavailable until status refreshes.";
+  if (pollError) return { reason: "Estimate unavailable until status refreshes." };
   if (!workspace || workspace.paused || workspace.registering || workspace.volume.paused ||
       workspace.workers.recent_workers !== 1 || !workspace.progress?.current.length ||
-      rows.some(row => row.state === "failed")) return "Waiting for steady processing on one worker to estimate time.";
+      rows.some(row => row.state === "failed")) return { reason: "Waiting for steady processing on one worker to estimate time." };
   const pending = coverage?.filter(camera => camera.searchable_seconds < camera.eligible_seconds);
   if (!pending?.length || pending.some(camera => camera.paused || camera.reset_held ||
     camera.source_unavailable || !rows.some(row => row.camera_id === camera.camera_id &&
       row.state === "active" && (row.running || row.queued || row.backlog) &&
       Date.parse(row.start_after) <= Date.parse(workspace.archive.starts_at!) &&
       Date.parse(row.end_before) >= Date.parse(workspace.archive.ends_at!)))) {
-    return "Time estimate needs an active schedule covering all remaining footage.";
+    return { reason: "Time estimate needs an active schedule covering all remaining footage." };
   }
   let rate = 0;
   for (const stage of Object.keys(stageLabels) as Stage[]) {
     const sample = workspace.progress.timings[stage];
     if (!sample || sample.count < 3 || !(sample.footage > 0 && sample.elapsed > 0))
-      return "Estimating time needs three recent samples per stage.";
+      return { reason: "Estimating time needs three recent samples per stage." };
     rate += sample.elapsed / sample.footage;
   }
   const seconds = pending.reduce((total, camera) =>
     total + camera.eligible_seconds - camera.searchable_seconds, 0);
-  return "Estimated time left: about " + elapsedTime(rate * seconds) +
-    " on one worker. Partial segments can finish sooner.";
+  return { value: "Estimated time left: about " + elapsedTime(rate * seconds) +
+    " on one worker. Partial segments can finish sooner." };
 }
 
 const emptyFeed: Snapshot = {rows: [], pollError: ""};
-export const IndexFeed = createContext({...emptyFeed, status: "", estimate: "", refresh: () => {}});
+export const IndexFeed = createContext({...emptyFeed, status: "", estimate: {} as { value?: string; reason?: string }, refresh: () => {}});
 export function IndexFeedProvider({site, children}: {site: string; children: ReactNode}) {
   const [snapshot, setSnapshot] = useState<Snapshot>(emptyFeed);
   const [revision, setRevision] = useState(0);
@@ -574,6 +574,12 @@ export function IndexingPanel({
       </article>
     );
   }
+  if (workspace && !cameras.length && !coverage?.length && !workspace.registering && !error && !pollError && !rows.length && !workspace.volume.paused && !workspace.paused && !message) {
+    return <section className="archive-ops" id="indexing">
+      <h2>Background indexing</h2>
+      <p>After you connect recordings, we prepare them for search here.</p>
+    </section>;
+  }
   return (
     <section className="archive-ops" id="indexing">
       <div className="ops-line">
@@ -591,9 +597,10 @@ export function IndexingPanel({
                   !active.some(row => row.running || row.queued || row.backlog),
               )}</h3>
             {eligibleSeconds > 0 && <p>Ready for search · {duration(searchableSeconds)} out of {duration(eligibleSeconds)}</p>}
-            <p className="indexStatus" role="status">{status}</p>
-            {checkedAt && <small>Last successful update {stamp(checkedAt.toISOString())}</small>}
-            {remainingSeconds > 0 && <small>{estimate}</small>}
+            {status !== "Idle" && <p className="indexStatus" role="status">{status}</p>}
+
+            {remainingSeconds > 0 && <small>{duration(remainingSeconds)} of footage still to index</small>}
+            {remainingSeconds > 0 && estimate.value && <small>{estimate.value}</small>}
             {eligibleSeconds > 0 && <a href={"/coverage?site=" + site}>See searchable times by camera</a>}
           </div>
           {workspace && <button type="button" disabled={!!action || !!pollError}
@@ -603,8 +610,8 @@ export function IndexingPanel({
         </div>
         {eligibleSeconds > 0 && <progress aria-label="Searchable archive coverage"
           value={searchableSeconds} max={eligibleSeconds}/>}
-        {coverage && <p>{coverage.length} cameras · {coverage.filter(camera => camera.paused).length} switched off
-          {remainingSeconds > 0 && <> · {duration(remainingSeconds)} of footage still to index</>}</p>}
+        {coverage && coverage.some(camera => camera.paused) &&
+          <p>{coverage.filter(camera => camera.paused).length} of {coverage.length} cameras paused</p>}
         {pollError && <button type="button" onClick={refresh}>Retry connection</button>}
         {workspace?.progress && checkedAt && <div className="index-live">
           {workspace.progress.current.map(job => <CurrentJob job={job} zone={zone}
@@ -619,10 +626,11 @@ export function IndexingPanel({
           {row.camera} · {row.done} of {row.jobs} processing steps complete on this schedule
         </strong>)}
         {isScheduled && remainingSeconds > 0 && !workspace?.paused && !workspace?.volume.paused &&
-          <small>Each segment needs tracking, appearance and text features before it counts as searchable.
-            A five-minute segment can take longer than five minutes to process.</small>}
+          <details className="index-extra"><summary>Why does progress take time?</summary>
+            <p>{duration(remainingSeconds)} of video still needs processing. Each section becomes searchable after tracking, photo and text preparation finish.</p>
+          </details>}
         {inactive.length>0 && !workspace?.paused && <div className="indexRecovery">
-          <p>{inactive.length} {inactive.length===1?"camera has":"cameras have"} footage outside an active indexing schedule. Choose a range and start indexing to make it searchable.</p>
+          <p>{inactive.length} {inactive.length===1?"camera has":"cameras have"} recordings waiting. Choose when to index them.</p>
           <button type="button" disabled={!!action} onClick={event=>{
             update(()=>{setSelected(inactive.map(camera=>camera.camera_id));setMode("fixed");});
             const editor=event.currentTarget.closest("section")?.querySelector("details.schedule-editor");
@@ -633,14 +641,15 @@ export function IndexingPanel({
         </div>}
         <details className="index-extra">
           <summary>Queue and last update</summary>
+          {remainingSeconds > 0 && !workspace?.paused && estimate.reason && <small>{estimate.reason}</small>}
+          {checkedAt && <small>Last successful update {stamp(checkedAt.toISOString())}</small>}
         {!!active.length && <small>
           {finishedSteps} processing steps finished on current schedules · {running} running · {outstanding} segments left
         </small>}
         {lastActivity && <small>Last segment processed {stamp(lastActivity)}</small>}
 
         </details>
-        {eligibleSeconds > 0 && searchableSeconds === eligibleSeconds && !workspace?.registering && !offlineFolders &&
-          <p>All eligible recordings are searchable.</p>}
+
         {offlineFolders > 0 && <p role="alert">Recording folder unavailable for {offlineFolders} cameras.
           Reconnect the share and check worker access under Connected folders.</p>}
         {active.some(row => row.state === "failed") && <p role="alert">
@@ -655,7 +664,7 @@ export function IndexingPanel({
         {running > 0 && (workspace?.paused || active.some(row => row.running > 0 &&
           coverage?.some(camera => camera.camera_id === row.camera_id && camera.paused))) &&
           <p role="status">Running jobs can finish. Paused cameras will wait before starting another job.</p>}
-        {workspace?.paused && <p role="status">Indexing is paused for this site. Ready footage stays searchable.</p>}
+        {workspace?.paused && searchableSeconds > 0 && <p>Ready footage stays searchable while paused.</p>}
         {workspace?.registering && eligibleSeconds > 0 && <p role="status">More recordings are being registered. The total can grow.</p>}
         {gapSeconds > 0 && <small>{duration(gapSeconds)} of gaps between recordings, excluded from progress.</small>}
 
@@ -869,9 +878,7 @@ export function IndexingPanel({
             </button>
           </fieldset>
         </form></details>
-      ) : (
-        <p>Connect and register a recording folder to schedule indexing.</p>
-      )}
+      ) : null}
       {preview && (
         <section className="ops-card" aria-label="Indexing review">
           <h3>Review indexing</h3>

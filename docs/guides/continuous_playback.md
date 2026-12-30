@@ -1,6 +1,6 @@
 # Synchronized camera playback
 
-Start Docker Desktop and double-click **Start Cameras.cmd** after [native installation](phase_7_api.md). After updating a running installation, close the previous native worker while idle before opening the launcher again. Docker rebuilds do not reload Python in a running native worker.
+Start Docker Desktop and double-click **Start Cameras.cmd** after [native installation](local_execution_and_api.md). After updating a running installation, close the previous native worker while idle before opening the launcher again. Docker rebuilds do not reload Python in a running native worker.
 
 ## Review footage
 

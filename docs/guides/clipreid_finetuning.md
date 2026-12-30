@@ -61,8 +61,8 @@ nvidia-smi | tee logs/gpu.txt
 python -m pip freeze > logs/packages.txt
 python scripts/setup/check_training.py | tee logs/preflight.txt
 python scripts/training/check_loaders.py | tee logs/loaders.txt
-python scripts/training/stage2.py | tee logs/synthetic.txt
-python scripts/training/stage1.py | tee logs/smoke.txt
+python scripts/training/finetune_image_encoder.py | tee logs/synthetic.txt
+python scripts/training/learn_prompts.py | tee logs/smoke.txt
 ```
 
 Stop on a mismatch. Expected Git revision is `eb1898b72c882875f478bebfc6d41644eece0a5d`. Require a CUDA backward pass, 187 queries, 301 classes, 8 cameras and batches shaped [16, 3, 256, 128]. Stage 2 without --train tests synthetic gradients. Stage 1 without --train runs a four-image smoke check. Its output under smoke/ is never a training checkpoint.
@@ -70,7 +70,7 @@ Stop on a mismatch. Expected Git revision is `eb1898b72c882875f478bebfc6d41644ee
 ### Stage 1 - Learn identity prompts
 
 ```bash
-python scripts/training/stage1.py --train --batch 16 2>&1 | tee -a logs/stage1.txt
+python scripts/training/learn_prompts.py --train --batch 16 2>&1 | tee -a logs/stage1.txt
 ```
 
 This freezes the CLIP encoders, caches training features and learns four context tokens per training identity. Adam uses a 0.00035 base rate, five warmup epochs and cosine decay through epoch 120. Require finite losses, epoch 120 and a successful reload. Keep `artifacts/scout/stage1/` intact. The latest.pt file is a prompt checkpoint, not the final encoder.
@@ -78,7 +78,7 @@ This freezes the CLIP encoders, caches training features and learns four context
 ### Stage 2 - Update the image encoder
 
 ```bash
-python scripts/training/stage2.py --train --batch 16 2>&1 | tee -a logs/stage2.txt
+python scripts/training/finetune_image_encoder.py --train --batch 16 2>&1 | tee -a logs/stage2.txt
 ```
 
 This project implementation checks the full Stage 1 checkpoint, prompt shape [301, 4, 512], label map, manifest, base weights and source revision. It generates frozen text prototypes and trains the visual encoder and identity heads. Batch 16 uses four identities with four samples each. Training runs for 60 epochs using Adam, full precision, a 0.000005 base rate, ten warmup epochs and decay after epochs 30 and 50. The objective combines smoothed identity classification, batch-hard triplet and image-to-text classification. Seed 42 is used with epoch-specific reseeding.

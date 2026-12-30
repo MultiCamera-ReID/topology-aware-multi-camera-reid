@@ -5,7 +5,7 @@ from uuid import uuid4
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 
-from app.storage import schema_v1 as original
+from app.storage import legacy_run_schema as original
 
 metadata = sa.MetaData()
 for table in original.metadata.sorted_tables:

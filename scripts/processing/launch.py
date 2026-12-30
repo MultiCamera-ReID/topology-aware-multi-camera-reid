@@ -17,7 +17,7 @@ def main():
     env = private if private.exists() else Path(".env")
     if not env.exists():
         raise SystemExit(
-            "Configure the local environment first. See docs/guides/phase_7_api.md"
+            "Configure the local environment first. See docs/guides/local_execution_and_api.md"
         )
     config = dotenv_values(env)
     api = int(os.getenv("API_PORT") or config.get("API_PORT") or 8000)

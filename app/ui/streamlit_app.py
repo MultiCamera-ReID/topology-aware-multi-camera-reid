@@ -509,4 +509,4 @@ except APIError as exc:
     st.button("Retry connection")
     st.info("Choose Offline replay or Faculty cases while the API is unavailable.")
 except (OSError, json.JSONDecodeError):
-    st.warning("Replay unavailable. See docs/guides/phase_8.md to restore them.")
+    st.warning("Replay unavailable. See docs/guides/scout_demo_walkthrough.md to restore them.")

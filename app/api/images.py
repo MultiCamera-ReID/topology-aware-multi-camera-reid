@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.contracts import Search
 from app.api.runs import SessionDep, fetch, history
-from app.storage import schema_v1 as db
+from app.storage import legacy_run_schema as db
 
 router = APIRouter(prefix="/v1")
 pending = {}

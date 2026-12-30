@@ -4,9 +4,8 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
-
 from app.api import registry
+from fastapi import HTTPException
 
 
 class _FakeResult:
@@ -78,10 +77,9 @@ def test_site_name_does_not_affect_access(monkeypatch):
 
 
 def test_operator_blocks_all_v2_site_routes(monkeypatch):
-    from fastapi.testclient import TestClient
-
     from app.api import main as api_main
     from app.storage.database import get_db_session
+    from fastapi.testclient import TestClient
 
     monkeypatch.setenv("ARCHIVE_ALLOW_TEST_SITES", "0")
     test_site = "11111111-1111-1111-1111-111111111111"
@@ -149,3 +147,18 @@ def test_operator_blocks_all_v2_site_routes(monkeypatch):
             assert response.status_code == 403, f"{method} {url} returned {response.status_code}: {response.text}"
     finally:
         api_main.app.dependency_overrides.clear()
+
+
+def test_on_demand_routes_import_and_enforce_require_site(monkeypatch):
+    from app.api import on_demand
+    from fastapi import HTTPException
+
+    monkeypatch.delenv("ARCHIVE_ALLOW_TEST_SITES", raising=False)
+    site_id, plan_id, req_id = uuid4(), uuid4(), uuid4()
+    with pytest.raises(HTTPException) as exc_submit:
+        on_demand.submit_plan(site_id, plan_id, _FakeDB({"id": site_id, "site_kind": "demo"}), "key-1")
+    assert exc_submit.value.status_code == 403
+
+    with pytest.raises(HTTPException) as exc_cancel:
+        on_demand._set_subscriber_state(site_id, req_id, _FakeDB({"id": site_id, "site_kind": "qa"}), "cancelled")
+    assert exc_cancel.value.status_code == 403

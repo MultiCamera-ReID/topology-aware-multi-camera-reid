@@ -17,7 +17,7 @@ The current laptop is suitable for a controlled offline experiment. The evidence
 
 ## 2. What the current application actually does
 
-- Discovery catalogues recording paths, revisions, camera identities and times. Registration alone does not make a person searchable. The preview reads footage through the read-only archive mount described in [R2](V2_R2_CAMERA_WALL.md).
+- Discovery catalogues recording paths, revisions, camera identities and times. Registration alone does not make a person searchable. The preview reads footage through the read-only archive mount described in [R2](../../archive/project-history/architecture/camera_wall.md).
 - Planning finds overlapping segments and estimates reusable, shared and new work. A narrow interval can touch a longer processing segment. Submission schedules jobs. The separately started [archive worker](../../scripts/processing/archive_worker.py) claims them. Serving the UI and API alone cannot drain this queue.
 - Tracking samples at 2 FPS in this worker and produces camera-local tracklets, observations and selected crops. A tracklet is one appearance within a camera. A person can produce many tracklets and can appear on several cameras. Vector counts depend on activity, crowding, fragmentation and crop selection.
 - Appearance extraction produces descriptors for usable tracks. Semantic extraction produces descriptors for selected media, supporting clothing text queries. The [schema](../../alembic/versions/0007_archive_features.py) uses 1,280 and 512 dimensions respectively. The two spaces serve different queries. Never compare their raw vectors directly.
@@ -26,7 +26,7 @@ The current laptop is suitable for a controlled offline experiment. The evidence
 
 ## 3. Local evidence and its limitations
 
-Read-only measurements from the eight-camera Sequence 1 MP4 preview and [M11 measurements](M11_PERFORMANCE.md). The M11 host had 16 logical CPUs, 15.7 GiB RAM and no CUDA. Use the timings as local references only.
+Read-only measurements from the eight-camera Sequence 1 MP4 preview and [M11 measurements](../../archive/project-history/architecture/performance.md). The M11 host had 16 logical CPUs, 15.7 GiB RAM and no CUDA. Use the timings as local references only.
 
 | Observation | Meaning |
 |---|---|

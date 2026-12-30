@@ -23,7 +23,7 @@ A good pretrained encoder can support every proposed workflow in principle. The 
 
 ## Final sequence after M16
 
-This refines the [main roadmap](../architecture/V2_REVISED_IMPLEMENTATION_PLAN.md) by placing the existing M17a and M17b tasks at different points. R14a and R14b are parts of R14. The numbering preserves existing references. R12–R19 are proposed work, not completed milestones.
+This refines the [main roadmap](../architecture/archive_platform_implementation_plan.md) by placing the existing M17a and M17b tasks at different points. R14a and R14b are parts of R14. The numbering preserves existing references. R12–R19 are proposed work, not completed milestones.
 
 | Order | Stage and prerequisites | Deliverable and exit test |
 |---|---|---|
@@ -41,7 +41,7 @@ This refines the [main roadmap](../architecture/V2_REVISED_IMPLEMENTATION_PLAN.m
 | 11 | M17b — Independent evaluation, after R19 | Run the frozen comparison on sealed data, document regressions and decide which capabilities qualify for release. No checkpoint, threshold or prompt changes using the final test cases. |
 | 12 | Final release, after M17b | Rebuild the installer with approved versions, repeat clean install, upgrade, offline startup, data restore and rollback. Publish measured limits, supported hardware, operating instructions and known gaps. |
 
-If the full archive is delayed, follow the [drive handover plan](../architecture/V2_REVISED_IMPLEMENTATION_PLAN.md#when-the-drive-is-available). Continue local parser, interface, fixture and evaluation-tool work. Keep full-site and final accuracy sign-off open.
+If the full archive is delayed, follow the [drive handover plan](../architecture/archive_platform_implementation_plan.md#when-the-drive-is-available). Continue local parser, interface, fixture and evaluation-tool work. Keep full-site and final accuracy sign-off open.
 
 ## Feature catalogue
 
@@ -121,7 +121,7 @@ If the full archive is delayed, follow the [drive handover plan](../architecture
 
 ## M17 data, calibration and release gates
 
-Use the [fine-tuning guide](V2_CLIP_REID_FINETUNING.md) and [SCOUT data plan](V2_SCOUT_DATA_PLAN.md) as the authoritative partition manifests. Counts below come from the existing audit and must be reverified at handover. Preserve original JPEGs and annotations.
+Use the [fine-tuning guide](scout_clipreid_training_plan.md) and [SCOUT data plan](scout_dataset_split.md) as the authoritative partition manifests. Counts below come from the existing audit and must be reverified at handover. Preserve original JPEGs and annotations.
 
 | Partition | Permitted use |
 |---|---|
@@ -131,9 +131,9 @@ Use the [fine-tuning guide](V2_CLIP_REID_FINETUNING.md) and [SCOUT data plan](V2
 | Sequence 2 timed archive, cameras 0, 2 and 5–24, frames 0–11959 | Verify the 22-camera roster, frame timing and footage integrity. Run capacity and recovery checks without using held-out accuracy outcomes for development. |
 | Sequence 2 frames 0–10499 and 10500–11959 | Reserve reviewed cases from the first interval for independent system evaluation. Use the second interval for rehearsals. Equal numeric IDs across sequences do not establish identity correspondence. |
 
-**Index migration.** Register the selected checkpoint through the [encoder handoff](phase_7_1_encoder_handoff.md). Measure disk headroom before building a second appearance index. Reuse compatible tracking and semantic data. Recompute dependent associations and automatic map suggestions. Never compare embeddings across incompatible fingerprints. Test a small camera subset first, retain the base index and verify rollback before a site-wide switch.
+**Index migration.** Register the selected checkpoint through the [encoder handoff](clipreid_checkpoint_handoff.md). Measure disk headroom before building a second appearance index. Reuse compatible tracking and semantic data. Recompute dependent associations and automatic map suggestions. Never compare embeddings across incompatible fingerprints. Test a small camera subset first, retain the base index and verify rollback before a site-wide switch.
 
-**Pre-register the release criteria.** Before opening held-out cases, record numerical targets for false links per investigation, minimum journey precision and recall, response latency, indexing throughput, storage per camera-hour and playback drift on named hardware. Choose these from operator needs and R14a/R18 measurements. No validated production confidence cutoff exists yet. The [R11e comparison](R11E_RETRIEVAL_CHECK.md) and [R11g checks](R11G_SEARCH_CHECKS.md) are development evidence. A changed ranking or a correct timestamp alone does not prove identity.
+**Pre-register the release criteria.** Before opening held-out cases, record numerical targets for false links per investigation, minimum journey precision and recall, response latency, indexing throughput, storage per camera-hour and playback drift on named hardware. Choose these from operator needs and R14a/R18 measurements. No validated production confidence cutoff exists yet. The [R11e comparison](../../archive/project-history/reports/clothing_retrieval_check.md) and [R11g checks](../../archive/project-history/reports/search_ordering_and_conversation_checks.md) are development evidence. A changed ranking or a correct timestamp alone does not prove identity.
 
 - Compare base and tuned appearance retrieval using Rank-1/5/10, mAP, false matches, missed matches, absent-person queries and camera-pair breakdowns. Report uncertainty and sample sizes.
 - Compare appearance alone and appearance plus topology with the same model, candidate footage, clock mapping and manually published graph. Report wrong-person links, false merges, missed visits, route order and operator corrections. Evaluate text-only and combined searches separately.

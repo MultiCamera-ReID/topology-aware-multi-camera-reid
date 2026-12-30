@@ -22,7 +22,7 @@ def main():
     source = [
         "docker",
         "exec",
-        "scout-m5-preview-postgres-1",
+        "personreid-legacy-on-demand-postgres-1",
         "pg_dump",
         "-U",
         "reid_user",
@@ -35,7 +35,7 @@ def main():
         "docker",
         "exec",
         "-i",
-        "scout-m11-postgres-1",
+        "personreid-legacy-performance-postgres-1",
         "psql",
         "-X",
         "-U",

@@ -1,5 +1,7 @@
 # Topology-Aware Multi-Camera Person Re-Identification
 
+See the [repository layout and release documentation](docs/guides/REPOSITORY_LAYOUT.md).
+
 A research-scale system for detecting and tracking people independently across multiple fixed cameras, generating full-body Re-ID representations, associating observations across cameras, and maintaining anonymous global identities.
 
 ## Start here
@@ -8,21 +10,21 @@ For current PersonReId development, open the [release tracker](docs/architecture
 
 Open the [camera grid](docs/guides/camera_grid.md) for the React frontend, recorded previews and verification steps. Streamlit remains available for search, topology and offline playback.
 
-Follow the [master plan](docs/planning/08_scout_clipreid.md) and [Phase 0 setup and evaluation protocol](docs/planning/phase_0.md). The foundation runs independently of SCOUT. Run the [frozen appearance benchmark](docs/planning/appearance_baseline.md) locally. Member B can follow the [private GPU quick start](docs/guides/clipreid_gpu_walkthrough.md) in parallel. Keep the running application on the frozen baseline.
+Follow the [master plan](archive/project-history/planning/scout_clipreid.md) and [Phase 0 setup and evaluation protocol](archive/project-history/planning/scout_foundation_and_evaluation.md). The foundation runs independently of SCOUT. Run the [frozen appearance benchmark](archive/project-history/planning/appearance_baseline.md) locally. Member B can follow the [private GPU quick start](docs/guides/clipreid_gpu_walkthrough.md) in parallel. Keep the running application on the frozen baseline.
 
-See the [Phase 4 topology evaluation](docs/planning/phase_4_topology.md) for the camera graph, five retrieval variants and local interactive report.
+See the [Phase 4 topology evaluation](archive/project-history/planning/camera_geometry_and_timing.md) for the camera graph, five retrieval variants and local interactive report.
 
-Run the [Phase 5 automatic pipeline](docs/guides/phase_5_processing.md) or review the [eight-camera validation results](docs/planning/phase_5_results.md).
+Run the [Phase 5 automatic pipeline](docs/guides/automatic_camera_processing.md) or review the [eight-camera validation results](archive/project-history/planning/automatic_tracking_results.md).
 
-See the [Phase 5.1 detector comparison](docs/planning/phase_5_1_results.md) for the five validation variants, runtime and descriptor coverage.
+See the [Phase 5.1 detector comparison](archive/project-history/planning/detector_selection_results.md) for the five validation variants, runtime and descriptor coverage.
 
-The [Phase 5.2 full validation](docs/planning/phase_5_2_results.md) covers all 14,400 frames and identifies the Phase 6 inputs and exclusions.
+The [Phase 5.2 full validation](archive/project-history/planning/full_tracking_validation.md) covers all 14,400 frames and identifies the Phase 6 inputs and exclusions.
 
-See [Phase 6 global identity results](docs/planning/phase_6_results.md) for association, private journey review, validation metrics and reproduction.
+See [Phase 6 global identity results](archive/project-history/planning/global_identity_resolution.md) for association, private journey review, validation metrics and reproduction.
 
-See [Phase 6.1 accuracy analysis](docs/planning/phase_6_1_results.md) for the spatial experiments, precision tradeoff and two local journey viewers.
+See [Phase 6.1 accuracy analysis](archive/project-history/planning/identity_accuracy_analysis.md) for the spatial experiments, precision tradeoff and two local journey viewers.
 
-Use the [Phase 7 execution guide](docs/guides/phase_7_api.md) to register a run, start a native worker and inspect results. See the [database and API validation report](docs/planning/phase_7_results.md).
+Use the [Phase 7 execution guide](docs/guides/local_execution_and_api.md) to register a run, start a native worker and inspect results. See the [database and API validation report](archive/project-history/planning/storage_and_api_results.md).
 
 ## Implementation Status
 
@@ -90,7 +92,7 @@ The ML worker initially runs in the native Python environment. PostgreSQL, the b
 
 ## Setup
 
-Use the [tested environment instructions](docs/planning/phase_0.md). Older plans 01?07 describe earlier milestones. The [SRS](docs/requirements/SRS.md), [SDD](docs/requirements/SDD.md) and [model decision](docs/decisions/ADRs/0005-scout-clip-reid.md) define the current direction.
+Use the [tested environment instructions](archive/project-history/planning/scout_foundation_and_evaluation.md). Older plans 01?07 describe earlier milestones. The [SRS](docs/requirements/SRS.md), [SDD](docs/requirements/SDD.md) and [model decision](docs/decisions/ADRs/0005-scout-clip-reid.md) define the current direction.
 
 ## Current API Surface
 

@@ -283,8 +283,7 @@ export function usePhotoPicker(
       />
       {!source && !progress && (
         <small>
-          Paste or drop a photo here, or choose Share image. JPEG, PNG or WebP
-          up to 8 MiB.
+          You can also paste or drop a photo (JPEG, PNG or WebP, up to 8 MiB).
         </small>
       )}
       {progress && <p role="status">{progress}</p>}

@@ -14,7 +14,7 @@ from sqlalchemy import and_, select, text
 from starlette.concurrency import run_in_threadpool
 
 from app.api.runs import SessionDep, fetch
-from app.storage import schema_v1 as db
+from app.storage import legacy_run_schema as db
 from app.topology.revisions import Hash, Revision, overlay, review
 from app.topology.versions import decode
 

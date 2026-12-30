@@ -9,14 +9,14 @@ Open [Upload videos](http://127.0.0.1:5173/sessions) from Cameras. Use only foot
 
 ## Start processing
 
-After [native setup](phase_7_api.md), start Docker Desktop and double-click **Start Cameras.cmd** in the project root. Keep the launcher window open. It starts the web services and a native worker. It uses the existing scout7 environment when artifacts/phase7.env exists, otherwise it uses .env. Docker Compose alone starts only the web services and database.
+After [native setup](local_execution_and_api.md), start Docker Desktop and double-click **Start Cameras.cmd** in the project root. Keep the launcher window open. It starts the web services and a native worker. It uses the existing scout7 environment when artifacts/phase7.env exists, otherwise it uses .env. Docker Compose alone starts only the web services and database.
 
 1. Finish uploading and save any timing or name edits. Select **Start processing** and confirm. This locks the session revision. Repeating the start request returns the same run.
 2. Cameras shows the queue and refreshes about every five seconds. The bar counts completed stages and final database ingestion. Tracking includes person detection and appearance encoding. Association groups tracks. Video jobs skip ground-truth scoring.
 3. **Cancel processing** revokes the lease. **Retry processing** resumes the same run from its last saved stage. A hard worker interruption can take up to five minutes for its lease to expire. Restart the launcher if needed. Inspect artifacts/jobs/&lt;run&gt;/&lt;attempt&gt;/worker.log for stage failures. Restore missing or changed files from backup or create a new session for different footage.
 4. Check media, search and graph readiness separately. **Search people** opens the indexed tracks in the local review console. Empty footage may finish without searchable tracks. The video graph contains uncalibrated cameras. It does not establish physical routes. Use the [synchronized player](continuous_playback.md) to review footage and inspect detections.
 
-The native worker polls only browser jobs. The existing [manual registration and resume commands](phase_7_api.md) remain available. Each uploaded video uses its own frame count and offset. The API uses container frame counts when available and otherwise counts video packets. For unusual containers where packet counts differ from frame counts, remux or convert to constant-frame-rate H.264 MP4 before uploading.
+The native worker polls only browser jobs. The existing [manual registration and resume commands](local_execution_and_api.md) remain available. Each uploaded video uses its own frame count and offset. The API uses container frame counts when available and otherwise counts video packets. For unusual containers where packet counts differ from frame counts, remux or convert to constant-frame-rate H.264 MP4 before uploading.
 
 ## Storage and validation
 
@@ -30,4 +30,4 @@ The native worker polls only browser jobs. The existing [manual registration and
 
 Run web/tests/processing.py on an isolated stack with a running native queue worker. Set SCOUT_TEST_WEB_URL to the test dashboard and SCOUT_TEST_VIDEO_0 and SCOUT_TEST_VIDEO_1 to short approved clips with detectable people. The test leaves a completed run and its private files in that environment. It checks upload, cancellation, retry, persistence, index readiness and cross-camera gallery navigation.
 
-Run tests/integration/test_phase7_database.py with pytest against a disposable migrated PostgreSQL database and RUN_DB_INTEGRATION=1. Run web/tests/sessions.py with the local stack running, PyAV, NumPy, Playwright and Chrome installed. It creates and removes a synthetic two-camera draft.
+Run tests/integration/test_descriptor_database.py with pytest against a disposable migrated PostgreSQL database and RUN_DB_INTEGRATION=1. Run web/tests/sessions.py with the local stack running, PyAV, NumPy, Playwright and Chrome installed. It creates and removes a synthetic two-camera draft.

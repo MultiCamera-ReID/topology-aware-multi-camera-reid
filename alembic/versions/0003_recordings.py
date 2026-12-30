@@ -3,7 +3,7 @@
 import sqlalchemy as sa
 from alembic import op
 from app.storage import recordings as rec
-from app.storage.schema_v1 import runs
+from app.storage.legacy_run_schema import runs
 
 revision = "0003_recordings"
 down_revision = "0002_phase7"

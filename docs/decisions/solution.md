@@ -2,7 +2,7 @@
 
 **Decision for the revised V2 plan, 26 December 2026.** Use pre-indexing exclusively for person search. Prepare a fixed archive for the showcase. Continuously index finalized recordings for a building. A search can encode a new prompt, rank stored observations and retrieve evidence. **A search must create zero video-processing jobs**, even when the requested dates are incomplete.
 
-This supersedes the on-demand fallback suggested in the [initial study](../architecture/SINGLE_SERVER_CAPACITY_STUDY.md), the [R6 decision](R6_capacity_decision.md) and the accompanying review. The seven-day window below is a proposed pilot size. The product decision is pre-indexing. The storage duration and supported camera count depend on measurements.
+This supersedes the on-demand fallback suggested in the [initial study](../architecture/SINGLE_SERVER_CAPACITY_STUDY.md), the [R6 decision](../../archive/project-history/reports/single_server_capacity_decision.md) and the accompanying review. The seven-day window below is a proposed pilot size. The product decision is pre-indexing. The storage duration and supported camera count depend on measurements.
 
 **We can proceed with the offline demo.** Its cost is paid before the presentation. A single analysis server is a reasonable architecture for a building if it can keep up with intake, expiry and queries simultaneously. The supplied kit identifies changes and provides experiments. Continuous 24-camera capacity remains unverified. This document records the design and verification work. The runtime still permits on-demand jobs.
 
@@ -26,7 +26,7 @@ I checked the kit against a working tree based on commit `91d82ff`. Its README t
 | Existing jacket search, request `5220e50d-4523-451c-bc3f-8b31b6d6f20c` | Persisted state cancelled, zero active links. Seven of 24 segments passed all three stages. 1,931 of 5,848 requested camera-seconds were current and complete. | Keep the cancellation. Use a new scheduled test to measure full throughput. |
 | Kit audit with host root `artifacts` | All 3,393 distinct referenced JPEGs decoded, totaling 10,264,508 logical bytes. | Preserve these files. Decoding alone does not verify the correct person or timestamp. |
 | Same audit with `artifacts/r0-preview/artifacts` | All 3,393 returned file-not-found errors. Docker inspection confirmed the nested preview mount at `/app/artifacts/v2_media`. | Resolve the mount mismatch before preparing a larger archive. |
-| Worker patch | `git apply --check docs/decisions/R6_capacity_kit/worker.patch` failed at the worker main loop, hunk near original line 420. The current loop includes archive probes. | Port the two changes manually in an isolated checkout. Preserve probe handling. The supplied patch was not applied. |
+| Worker patch | `git apply --check archive/project-history/decisions/capacity-study-kit/worker.patch` failed at the worker main loop, hunk near original line 420. The current loop includes archive probes. | Port the two changes manually in an isolated checkout. Preserve probe handling. The supplied patch was not applied. |
 | Capacity calculator | At 24 cameras, 7 days, 128 MiB per camera-hour, 100 GiB extra and 25% free, the result was 805.33 GiB usable. | Treat the rate and overhead as sizing inputs. The calculator does not benchmark hardware. |
 
 **First repair.** The [native worker](../../scripts/processing/archive_worker.py) resolves crops relative to its working directory. The preview API has a nested mount that shadows the worker's directory. Give both a single explicit, preview-specific writable media root. Inventory both trees by relative locator and checksum, copy verified missing items into the isolated destination, retain both originals and quarantine conflicting names. Configure worker reads and writes, API responses, accounting and cleanup against that same destination. Never expose another site's data to preview cleanup. Re-run the audit, open actual result images through the API, compare source timestamps and repeat after restart. Accept zero unexplained missing, incorrect or overwritten files.
@@ -48,7 +48,7 @@ Operator -> text encoder -> filtered index lookup -> ranked tracks
          -> selected person's appearance search -> topology review -> playback
 ```
 
-Use the existing [M12 scheduler](../architecture/M12_INDEXING.md), [PostgreSQL and pgvector](ADRs/0002-postgresql-pgvector.md) and managed media volume. A dedicated vector server introduces another copy and synchronization work. Reconsider it only if the measured query requirements exceed this design. An existing recorder may be a separate appliance. If the analysis server must also hold recordings, add the raw storage and reserve recording bandwidth first.
+Use the existing [M12 scheduler](../../archive/project-history/architecture/continuous_archive_indexing.md), [PostgreSQL and pgvector](ADRs/0002-postgresql-pgvector.md) and managed media volume. A dedicated vector server introduces another copy and synchronization work. Reconsider it only if the measured query requirements exceed this design. An existing recorder may be a separate appliance. If the analysis server must also hold recordings, add the raw storage and reserve recording bandwidth first.
 
 ### Indexing and publication
 
@@ -83,7 +83,7 @@ Define **R** as unique, newly completed camera-seconds divided by elapsed wall s
 
 **For a new building, start with the newest material and live intake.** Grow the rolling window forward and show the actual historical boundary. A recorder can overwrite older footage before backfill reaches it. If the full existing month must be searchable on opening day, negotiate an earlier preparation period, temporary offline compute or an approved retained copy. For a rolling window, retire obsolete backlog as it falls outside policy. The fixed-backlog example assumes every old interval must be preserved.
 
-The [M11 measurements](../architecture/M11_PERFORMANCE.md) include 0.62 camera-hours per worker-hour historically and 98.49 seconds for one 120-second Sequence 2 clip in a worker-only test. These imply about 12.9 and 6.6 hours respectively for the demo. Other estimates were 7.0 and 9.6 hours. Reserve a day plus rehearsal. None establishes a guaranteed duration. At 0.62, a 24-camera live feed needs roughly 39 times that throughput just to keep up.
+The [M11 measurements](../../archive/project-history/architecture/performance.md) include 0.62 camera-hours per worker-hour historically and 98.49 seconds for one 120-second Sequence 2 clip in a worker-only test. These imply about 12.9 and 6.6 hours respectively for the demo. Other estimates were 7.0 and 9.6 hours. Reserve a day plus rehearsal. None establishes a guaranteed duration. At 0.62, a 24-camera live feed needs roughly 39 times that throughput just to keep up.
 
 ### Optimization order
 
@@ -148,13 +148,13 @@ The demo can proceed after steps 1–5. A live 24-camera commitment depends on s
 Run from the repository root in PowerShell. These commands reproduce the sizing scenario and the two local evidence checks. The cancelled request is useful for diagnosis only.
 
 ```powershell
-$kit = '.\docs\decisions\R6_capacity_kit'
+$kit = '.\archive\project-history\decisions\capacity-study-kit'
 $python = '.\.venv-worker\Scripts\python.exe'
 $requestId = '5220e50d-4523-451c-bc3f-8b31b6d6f20c'
 & $python -B "$kit\capacity.py" --rate 30 --days 7 --mib 128 --extra 100
-& $python -B "$kit\audit.py" personreid-r0-postgres-1 $requestId --artifacts .\artifacts
-& $python -B "$kit\audit.py" personreid-r0-postgres-1 $requestId --artifacts .\artifacts\r0-preview\artifacts
+& $python -B "$kit\audit.py" personreid-local-postgres-1 $requestId --artifacts .\artifacts
+& $python -B "$kit\audit.py" personreid-local-postgres-1 $requestId --artifacts .\artifacts\r0-preview\artifacts
 git apply --check "$kit\worker.patch"
 ```
 
-Use [capacity.py](R6_capacity_kit/capacity.py) with the actual source directory and volume options for file inventory. Its scenario inputs are independent of the inventory. [audit.py](R6_capacity_kit/audit.py) requires a request UUID and loads locators into memory. Use bounded requests. After porting the [worker changes](R6_capacity_kit/worker.patch), run [synthetic tests](R6_capacity_kit/test_kit.py) and [batch comparisons](R6_capacity_kit/compare_batches.py) on real clips in isolation. The [kit instructions](R6_capacity_kit/README.md) describe role settings for the patched worker. The stock worker does not implement those settings. Use the scheduler for long ingest runs because the search benchmark has a 1,800-second timeout.
+Use [capacity.py](../../archive/project-history/decisions/capacity-study-kit/capacity.py) with the actual source directory and volume options for file inventory. Its scenario inputs are independent of the inventory. [audit.py](../../archive/project-history/decisions/capacity-study-kit/audit.py) requires a request UUID and loads locators into memory. Use bounded requests. After porting the [worker changes](../../archive/project-history/decisions/capacity-study-kit/worker.patch), run [synthetic tests](../../archive/project-history/decisions/capacity-study-kit/test_kit.py) and [batch comparisons](../../archive/project-history/decisions/capacity-study-kit/compare_batches.py) on real clips in isolation. The [kit instructions](../../archive/project-history/decisions/capacity-study-kit/README.md) describe role settings for the patched worker. The stock worker does not implement those settings. Use the scheduler for long ingest runs because the search benchmark has a 1,800-second timeout.

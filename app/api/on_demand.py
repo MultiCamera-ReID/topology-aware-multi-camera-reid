@@ -16,6 +16,7 @@ from pydantic import (
 )
 from sqlalchemy import text
 
+from app.api.registry import require_site
 from app.api.runs import SessionDep
 from app.reid.registry import archive_identity
 from app.storage import archive
