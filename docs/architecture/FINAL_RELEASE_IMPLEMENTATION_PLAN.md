@@ -1,4 +1,74 @@
-# PersonReId implementation tracker through final release
+# PersonReId master roadmap and implementation plan
+
+**You are here · 30 December 2026 · M16 in progress → U1 next.** The first operator review is complete. It identified 11 changes. The most urgent problem is that searching already indexed footage can fail while the same worker is indexing other footage. Further camera map feedback can wait until U6.
+
+**Next session:** Review the uncommitted work on `feature/m16-installation`, including the unapproved shared-time prototype. Preserve it separately from the tested baseline. Reproduce the failed white-shirt search on an isolated copy, measure it, then implement U1. The eight local Sequence 1 cameras are enough. No external drive, fine-tuning or installer build is needed to start.
+
+[Delivery order](#delivery-order) · [Existing product](#existing-product) · [All 20 product features](#all-20-product-features) · [Current improvement checklist](#m16-operator-improvements) · [Handoff](#resume-here) · [Verification history](#progress-log)
+
+## Delivery order
+
+Read down this table for the recommended order. A stage is complete only when its detailed checks below pass. Local verification covers the tested development setup only.
+
+| Order | Stage and status | What the operator gets and what must pass |
+|---|---|---|
+| 1 | M0–M15, R0–R11, H0–H5 and G1–G4 · Baseline delivered | The archive application and local operator workflows are on the V2 baseline merged into main. The V3 handoff is recorded. Full-site testing remains separate. |
+| 2 | M16 I1–I3 · Partly verified | Offline development package and access checks passed locally. Backup, restore and rollback passed on one host. A second operator still needs to install, investigate and restore independently. |
+| **3** | **U1 · Next · EDIT-065** | Keep text, photo and combined searches responsive during indexing. Test pause, retry and worker failure. Capture connection and indexing timings before the fix for comparison in U3. |
+| 4 | U2 → U3 · Planned · EDIT-059–061 | Choose the actual recording folder, detect cameras and times, enter one shared start for synchronized clips and register together. Reduce the wait and show connection, indexing and first searchable footage separately. |
+| 5 | U4 · Planned · EDIT-063–064 | Correct invalid dates inline, offer searchable times and show exactly which cameras and intervals will be searched before submitting. |
+| 6 | U5 · Planned · EDIT-066, EDIT-069 | Rank by query match, distinguish detection confidence and hide weak sightings behind an optional control. Test cutoff behaviour now. Validate the final model threshold at A5. |
+| 7 | U6 → U7 · Planned · EDIT-067–068 | Compare numbered thumbnails with the locked person, enlarge and select several, then print the reviewed journey and operator map together. Gather remaining map feedback and repeat the complete workflow without coaching. |
+| 8 | D1 → D2 → D3 and I4 · Open | D1 can start in parallel when the drive is available. Verify inputs, pilot the base model and repeat full-site tests on the updated build. Sign off M16 only after independent I3, U1–U7 and D1–D3 pass. |
+| 9 | R12 → R13 · L1–L4 · Planned | Improve English interpretation, compare an optional local language model, then add camera questions, navigation, follow-ups and authorized commands. |
+| 10 | R14a → M17a → R14b · A1–A5 · Planned | Measure the current model, test grouping and corrections, fine-tune CLIP-ReID, compare against the base model, select an encoder and calibrate thresholds. R14a can start alongside R12 after M16. |
+| 11 | R15 → R16 → R17 · J1–J4 · Planned | After L4 and A5, propose routes, play synchronized journeys, overlay floor plans and save cases with versioned reports and permitted evidence. |
+| 12 | R18 → R19 · O1–O4 · Planned | Verify single-server capacity and supported sources, finish the interface and freeze the candidate and evaluation criteria. Capacity measurements can begin after M16. |
+| 13 | M17b · F1 → final review → F2 · Planned | Evaluate the frozen build on reserved data. Review errors, optional features and the final UI. Approve or hold the release before packaging. |
+| 14 | F3a–F3e → F4 · Planned · EDIT-062 | Build Windows, macOS and Linux installers last. Verify guided administrator creation, upgrades, offline use, recovery and rollback on each supported platform before release. |
+
+**Data needed at each point.** Use the local eight-camera archive for U1–U7. For D1–D3 the current plan specifies 22 Sequence 2 cameras (0, 2 and 5–24). Use the rehearsal interval for development and keep independent cases sealed. M17a uses Sequence 1 identities split into 301 training, 42 validation and 48 held out. F1 uses the held-out retrieval lists and reserved Sequence 2 cases. Do not tune on either final test set.
+
+## Existing product
+
+These capabilities are available in the development baseline. Later rows refine earlier decisions. For example, the normal search path now uses prepared footage and does not start indexing on demand.
+
+| Earlier work | Features already available | Remaining checks or improvements |
+|---|---|---|
+| M0–M15 | Archive catalogue, video processing, tracking, appearance and text indexes, camera relationships, search and investigation foundations | M16 operational readiness and M17 model evidence remain open. |
+| R0–R6 · EDIT-001–011 | PersonReId navigation, archive registration, camera names and locations, synchronized playback, Coverage, Search, History, visual map editing, optional map suggestions, storage controls, locking and journey export | U1–U6 address problems found during everyday use. |
+| R7a–R7e | Conversion tools, archive checks, indexing measurements, investigation rehearsal and reporting on local footage | D1–D3 qualify the larger archive. |
+| R8 · EDIT-012–019 | Preserve work between tabs, automatic indexing, per-camera controls, safe rebuilds, separate map saving and search activation, suggestion history and journey review | Repeat at 22-camera scale. |
+| R9 and follow-up · EDIT-020–027 | Text, image and combined search, simpler Setup and Storage, map tools, photo timeout recovery, clearer coverage and indexing status | U1 covers the newly observed shared-worker failure. |
+| R10 · EDIT-028–040 | Search from paused playback, saved reviews, history lookup, camera grid, map editing guidance, navigation, accessible feedback and storage cleanup | U4–U7 revisit the search and investigation experience. |
+| R11 · EDIT-041–058 | Browser storage recovery, site classification, playback, crop selection, time and camera parsing, exclusions, garment descriptions, unsupported requests, ordering and follow-up corrections | English patterns have limits. L1–L4 extend interpretation and actions. |
+
+## All 20 product features
+
+Each row connects the current capability to its remaining implementation. “Available” means the named part exists. It does not imply that the full feature has passed release testing. The [feature catalogue](../guides/FINAL_PRODUCT_FEATURES.md#feature-catalogue) contains the scenarios and detailed acceptance criteria.
+
+| Feature | Available today | Remaining work and stage |
+|---|---|---|
+| FP-001 · English understanding | Rules, clarifications and time and location parsing | L1–L2 compare a local LLM fallback on unfamiliar prompts. Retain offline rules if it fails quality or resource checks. |
+| FP-002 · Best match and route | Ranked observations and manual lock | U5 verifies ordering. A5 and J1 suggest a reference and provisional journey only with sufficient evidence. |
+| FP-003 · Universal search and control | Separate task screens | L3–L4 answer “Which cameras are near the library?”, list cameras with sightings, open views and confirm actions like starting indexing. |
+| FP-004 · Follow-up investigation | Scope inheritance and corrections | L3–L4 and J3 handle “lock the second one”, undo, branching and safe resume. |
+| FP-005 · Person groups | Individual tracks and associations | A2–A5 group repeated sightings into person cards and allow correction of wrong merges or splits. |
+| FP-006 · Operator feedback | Accept and reject journey sightings | U6 and A2–A5 add rapid review, uncertain decisions, undo and investigation-specific reranking. |
+| FP-007 · Multiple reference photos | Single photo with optional text | A2–A5 combine angles and warn about inconsistent or poor references. |
+| FP-008 · Journey playback | Synchronized cameras and individual evidence playback | J2 adds continuous journey playback, visit controls, speed and surrounding footage. |
+| FP-009 · Camera relationships | Operator graph and topology-aware ranking | J1 compares map on and off, travel times, overlaps, floors, blind spots and alternate routes. |
+| FP-010 · Floor plans | Camera graph layout | U6 reuses the graph. J2 adds actual floor plans, multiple floors, camera direction and coverage overlays. |
+| FP-011 · Match explanations | Similarity and detector details | U5, A5 and J1 explain competing matches, quality, route evidence and uncertainty. |
+| FP-012 · Cases | History and saved journey reviews | J3 links searches, people, notes, bookmarks and branches into reopenable cases. |
+| FP-013 · Evidence export | Reviewed journey reports and map output | U6 prints both maps. J4 adds versioned reports, structured exports, permitted clips and journey video. |
+| FP-014 · Search guidance | Scope clarification and coverage warnings | U4, L3 and A5 explain weak results and offer a better photo, adjusted time range or nearby cameras. |
+| FP-015 · System health | Indexing status, coverage and storage controls | U1–U3 and O1 measure delays and add diagnostics, prioritization, resource estimates and missing or corrupt footage warnings. |
+| FP-016 · Model management | Versioned processing and model configuration | A1–A5 compare, import, activate and roll back encoders with a separate compatible index. |
+| FP-017 · Access and recovery | Local roles, permissions, access logs and tested single-host restore | I3–I4, L4, J4 and F3 verify recovery, command and export permissions, retention and first-run security. |
+| FP-018 · Everyday interface | Seven main tabs and preserved work | U2–U7 improve the existing screens. O3 adds overview, assistant, cases, health, themes, shortcuts, full screen and recent work. F3 completes onboarding. |
+| FP-019 · Recording sources | Mounted recording folders | U2 and O2 qualify external drives and NAS. RTSP, ONVIF and vendor connectors are optional extensions requiring authorized access and separate tests. |
+| FP-020 · Evaluation | Local fixtures, timings and regression reports | A1, O1, O4 and F1 measure retrieval, topology, language, latency and capacity under documented conditions. |
 
 Use this file first on any machine. It owns **sequence, progress and handoff** across `projectV2`, `main` and `projectV3`. The [feature catalogue](../guides/FINAL_PRODUCT_FEATURES.md) owns FP-001–020 behaviour and acceptance criteria. The [revised roadmap](archive_platform_implementation_plan.md) retains earlier decisions and technical detail. If older documents disagree about order, use this tracker.
 
@@ -6,11 +76,11 @@ Use this file first on any machine. It owns **sequence, progress and handoff** a
 
 | Field | Last recorded state · 30 December 2026 |
 |---|---|
-| Last committed implementation checked | `59306b8` on `main` and `origin/main`. The merge tree matches the accepted `projectV2` commit `5a9a1c7`. |
-| Current work | V2 is merged. The local annotated tag `v2.0.0-rc.1` and the `projectV3` branch start at `59306b8`. |
-| First action | Publish the tag and branch, then verify their GitHub refs. |
-| Next implementation | M16 I1 packaging and offline startup. Full-site qualification still requires D1-D3 with the external drive. |
-| Open gates | G3 and G4 publication, D1-D3, and M16 acceptance. |
+| Last committed implementation checked | `origin/projectV3` at `165dda1`, based on `59306b8` (`v2.0.0-rc.1`). |
+| Current work | M16 on `feature/m16-installation`. I3 technical checks passed locally. The owner finished initial operator testing. Independent I3 and post-fix U7 acceptance are still open. |
+| First action | Review and preserve outstanding local work before implementation. Capture U1 failures and pre-change timings for U3 on a disposable copy. Record later findings in the [edit log](../guides/EDIT.md#m16-operator-findings), starting at EDIT-070. |
+| Next implementation | [U1 · Search during indexing](#m16-operator-improvements) on the eight-camera development archive. Independent I3 acceptance and D1 inventory can proceed in parallel. |
+| Open gates | Independent I3, U1–U7 and D1–D3 before I4. Full-site verification needs the external drive. |
 | Protect | Leave the primary deployment (`personreid_r0`), original recordings, working indexes and reserved evaluation data intact. Use isolated copies for tests and migrations. |
 
 ### How to keep the plan current
@@ -18,6 +88,7 @@ Use this file first on any machine. It owns **sequence, progress and handoff** a
 Each checkbox is an independently resumable task. Use its bold ID in commits, issues and test reports. Check it only when the stated evidence exists. For partial work record the last passing case and exact next command or action below. A blocked task stays unchecked. Record an optional feature as deferred with a reason and a tested fallback.
 
 1. At the start, read **Resume here**, the latest log entry and the relevant linked stage. Check Git before editing. Preserve unrelated changes.
+   Keep the opening status, delivery order and affected feature rows consistent with the checklist. Move verified capabilities into the current column and retain outstanding acceptance checks in the remaining work column.
 2. After each meaningful update, including interruptions, update the checklist, resume table and append a log entry. Record failures and outstanding manual checks. Link a tracked, sanitized report for substantial runs. Keep failed attempts in the history.
 3. Commit the implementation with its tests and tracking changes when authorized. Refer to the tested parent and task ID until the resulting hash is available. Record that hash at the next update. A documentation-only change can point to the exact tested application revision.
 4. Before switching machines, verify the receiving machine can retrieve all required commits. Local commits and untracked files do not travel with a clone. Use an authorized remote or a private Git bundle. Transfer required data and configuration separately.
@@ -45,10 +116,10 @@ Finish H0-H5 and the pre-merge repository cleanup on `projectV2`. This checkpoin
 
 - [x] **G1 - Freeze V2.** Resolve local blockers, commit the reviewed R11h fixes and acceptance evidence, and confirm a clean working tree. Fetch the remote branches and tags. Compare `origin/main` and `origin/projectV2` with the accepted revision. Reconcile unexpected changes and repeat affected checks. Push any remaining approved V2 commits and verify the remote head.
 - [x] **G2 - Integrate into main.** Open a pull request from `projectV2` into `main`. Include H1-H5 evidence, outstanding full-site checks and the previous main revision for rollback. Review the diff and require passing CI. Merge with history preserved. Fetch again, confirm the accepted revision is an ancestor of `origin/main` and verify the merged build. Record the PR, CI result and merge revision.
-- [ ] **G3 - Mark the baseline.** Create and publish an annotated tag on the verified main revision. Use `v2.0.0-rc.1` while full-site qualification is pending, or the next unused RC number. Reserve `v2.0.0` for the exact qualified V2 revision. Verify the remote tag target. Keep `projectV2` for history and never move an existing release tag.
-- [ ] **G4 - Start V3.** Create `projectV3` from that verified main revision, publish it with upstream tracking and verify the remote starting hash. If the branch already exists, inspect its history before resuming. Update **Resume here** with the active branch, tag, hashes and next task I1. Verify a clean checkout can retrieve the handoff.
+- [x] **G3 - Mark the baseline.** Create and publish an annotated tag on the verified main revision. Use `v2.0.0-rc.1` while full-site qualification is pending, or the next unused RC number. Reserve `v2.0.0` for the exact qualified V2 revision. Verify the remote tag target. Keep `projectV2` for history and never move an existing release tag.
+- [x] **G4 - Start V3.** Create `projectV3` from that verified main revision, publish it with upstream tracking and verify the remote starting hash. If the branch already exists, inspect its history before resuming. Update **Resume here** with the active branch, tag, hashes and next task I1. Verify a clean checkout can retrieve the handoff.
 
-**Handoff record.** `origin/projectV2` is at `5a9a1c7` and `origin/main` is at merge `59306b8` (previous main `a34c15a`). The owner published the direct merge. A pull request and hosted CI result were not verified. The accepted V2 tree passed local verification before the merge. The annotated tag and V3 branch were created locally. G3 and G4 remain open until their GitHub refs are verified.
+**Handoff record.** `origin/projectV2` is at `5a9a1c7` and `origin/main` is at merge `59306b8` (previous main `a34c15a`). The owner published the direct merge. A pull request and hosted CI result were not verified. The accepted V2 tree passed local verification before the merge. GitHub and a clean clone confirmed that the annotated tag resolves to `59306b8` and that `projectV3` starts there with the handoff commit `165dda1`.
 
 **During V3.** Use short-lived branches from `projectV3` for significant changes, for example `feature/m16-installation` or `fix/search-retry`. Review and test each change before merging into `projectV3`. Commit and push reviewed checkpoints when authorized. Periodically integrate verified milestones into `main` via PR and sync the result back into `projectV3`. Keep incomplete features isolated. Never force-push shared branches.
 
@@ -56,10 +127,29 @@ Finish H0-H5 and the pre-merge repository cleanup on `projectV2`. This checkpoin
 
 Start on `projectV3` after H0-H5 and G1-G4 pass. Use the [M16 requirements](archive_platform_implementation_plan.md#m16--installation-access-and-recovery).
 
-- [ ] **I1 · Package.** Pin dependencies, model fingerprints, migrations and worker startup. Check disk, archive access and service health. Demonstrate clean offline startup with installed assets and an upgrade preserving existing sites and configuration.
-- [ ] **I2 · Access.** Enforce roles, site and camera restrictions in UI and API, including workers, exports, storage and map changes. Verify direct denials, audit records, sign-out and temporary photo expiry.
+- [x] **I1 · Package.** Pin dependencies, model fingerprints, migrations and worker startup. Check disk, archive access and service health. Demonstrate clean offline startup with installed assets and an upgrade preserving existing sites and configuration.
+- [x] **I2 · Access.** Enforce roles, site and camera restrictions in UI and API, including workers, exports, storage and map changes. Verify direct denials, audit records, sign-out and temporary photo expiry.
 - [ ] **I3 · Recovery.** Restore an isolated backup including layouts, settings, evidence and reviews. Reconcile external recordings. Rehearse interrupted indexing, missing drive, low disk and rollback. A second operator must install, investigate and restore from the guide. Record the local candidate and recovery times.
-- [ ] **I4 · Full-site sign-off.** Require I1–I3 and D1–D3 on the qualified version. Record the exact supported configuration and remaining limits. Repeat affected checks after fixes.
+  - Local backup, restore, interrupted job retry and rollback passed. See [recovery results](../guides/local_recovery.md#local-rehearsal). Keep open for independent acceptance.
+- [ ] **I4 · Full-site sign-off.** Require I1–I3, U1–U7 and D1–D3 on the qualified version. Record the exact supported configuration and remaining limits. Repeat affected checks after fixes.
+
+M16 ends at I4. Keep the development launcher and portability checks during feature work. No installer builds are required for M16, R12 onwards or M17. Build distributable setup files only in F3.
+
+#### M16 operator improvements
+
+Use [EDIT-059 through EDIT-069](../guides/EDIT.md#m16-operator-findings) as the acceptance criteria for this batch. This is planned work. Use isolated Sequence 1 cameras 0–7 for local testing. Keep production indexes, reviews and reserved evaluation footage intact. The U stages do not require the full dataset, a trained model or distributable installers.
+
+- [ ] **U1 · Search during indexing · EDIT-065.** Reproduce the five-second pickup failure with the white-shirt query while each indexing stage runs and during pause. Measure time to pickup, time to results, memory and indexing throughput before and after the fix. Compare a dedicated query worker with bounded indexing work. Require successful text, photo and combined results during indexing, no missed pickups in the repeat test, continued indexing progress and clear offline recovery. Record the tested load.
+- [ ] **U2 · Connect cameras together · EDIT-059, EDIT-060.** After the baseline, verify folder discovery, host path mapping and restricted browsing. Check detected, shared and conflicting times. Review the local prototype before reuse. Register eight synchronized recordings with one time entry and one confirmed import. Verify overrides, exclusions, rescans and no duplicate indexing.
+- [ ] **U3 · Connection and readiness · EDIT-061.** After U1 and U2, compare the same eight files against the original timings. Measure full connection, first searchable segment and full indexing separately. Verify partial search, progress after leaving Setup, pause and resume, stalled worker recovery and no premature readiness.
+- [ ] **U4 · Search form and review · EDIT-063, EDIT-064.** After U1 and U3, reproduce midnight to midnight, correct to 00:00–00:05 and run the search. Check zero, partial and full coverage, explicit camera choices, scope preservation and visible errors on desktop and mobile.
+- [ ] **U5 · Ranking and candidate controls · EDIT-066, EDIT-069.** After U4, compare API and visible ordering across cameras and pages. Separate match score from detection confidence. Test the reversible cutoff with fixtures, including three qualifying sightings out of 30, none and more than 30. Keep weaker candidates accessible. Use a provisional default only with validation evidence. Defer final calibration to A5.
+- [ ] **U6 · Review and print journeys · EDIT-067, EDIT-068.** After U5, time a 30-sighting grid review with zoom, multi-select and undo. Check saved decisions against the chronological diagram and the operator's saved map, including repeat visits, gaps and missing layouts. Verify both maps in print and PDF. Repeat with integrated journeys at J1–J4.
+- [ ] **U7 · Local operator acceptance.** After U1–U6, have a first-time operator connect, search while indexing, lock, review, save and print without coaching. Record assistance, errors, timings and the tested revision. Repeat affected I3 recovery checks. Carry the same scenarios into D3 before I4.
+
+For independent I3 acceptance, a second operator follows the [installation](../guides/local_installation.md) and [recovery](../guides/local_recovery.md) guides offline on another supported Windows machine. Keep this separate from U7. Record elapsed times, errors and assistance.
+
+New findings start at EDIT-070. Assign each to a stage and update Resume here if it changes the next task. Reopen only affected checks. Keep installer onboarding at F3 and model-specific acceptance at A5.
 
 #### Drive lane · start inventory whenever the archive arrives
 
@@ -67,7 +157,7 @@ Start on `projectV3` after H0-H5 and G1-G4 pass. Use the [M16 requirements](arch
 - [ ] **D2 · R7 full.** On a separate site, use the base model and a limited pilot before scaling. Measure processing time and derived bytes per camera-minute, temporary storage and rollback space. Complete [capacity checks](../../archive/project-history/architecture/scout_indexing_capacity.md) and [R7 rehearsal](../../archive/project-history/architecture/scout_showcase_rehearsal.md). Separate operational measurements from accuracy review.
 - [ ] **D3 · Full regression.** Complete R8h-full and R9/R10/R11 full-site checks on the candidate. Measure real simultaneous playback, indexing, search under load, map and journey review, exports, disconnect and restore. Record actual channels, hardware, coverage and failures.
 
-If the drive is late, continue through I3. Prepare parser fixtures, interface prototypes, evaluation scripts and capacity tooling locally. Keep I4, training and final evaluation open. Simulated cameras establish layout behaviour only.
+If the drive is late, continue I3 and U1–U7 locally. Prepare parser fixtures, interface prototypes, evaluation scripts and capacity tooling locally. Keep I4, training and final evaluation open. Simulated cameras establish layout behaviour only.
 
 ### 3. R12 and R13 · language and universal search
 
@@ -86,7 +176,11 @@ After M16, use the [assistant contract and benchmark](../guides/FINAL_PRODUCT_FE
 - [ ] **A4 · M17a integration.** Import and reload the candidate. Pilot a separate appearance index within disk budget. Recompute dependent associations and suggestions, reject incompatible vectors and demonstrate rollback to the base index. Retain the base if tuning fails qualification.
 - [ ] **A5 · R14b calibration · FP-002, FP-005, FP-006, FP-007, FP-011, FP-014.** Freeze operating points for the selected model on development evidence. Test strongest-first order, weak or tied matches, rejection, conflicting photos, undo and explanation provenance. Keep uncertain matches review-only. Never display similarity as identity probability.
 
+  - [ ] **EDIT-066 and EDIT-069.** Calibrate the chosen encoder using validation data. Record the model fingerprint, threshold, false matches, missed sightings and review volume. Repeat strongest-first ordering checks.
+
 ### 5. R15–R17 · investigation and evidence
+
+At J1–J4 repeat EDIT-067 and EDIT-068 against saved revisions and exported evidence.
 
 - [ ] **J1 · R15 proposed journeys · FP-002, FP-009, FP-011.** Require L4 and A5. Compare appearance alone with the opted-in published graph on identical tracks. Test clocks, blind spots, overlaps, bad edges and alternate routes. Require operator review, visible gaps and a reproducible map-off baseline.
 - [ ] **J2 · R16 playback · FP-008, FP-010.** After J1, synchronize timeline, graph, floor plans and footage. Verify visit navigation, multi-floor positions, full journey playback, measured drift, missing video and fallback without a floor plan.
@@ -103,8 +197,32 @@ After M16, use the [assistant contract and benchmark](../guides/FINAL_PRODUCT_FE
 ### 7. M17b and final release
 
 - [ ] **F1 · Independent evaluation.** After O4, run the [sealed protocol](../guides/FINAL_PRODUCT_FEATURES.md#m17-data-calibration-and-release-gates). Compare frozen base and tuned retrieval on identical Sequence 1 lists and system behaviour on reserved Sequence 2 cases. Report Rank-1/5/10, mAP, errors by camera, topology gains and losses, journey corrections, latency and resource costs with denominators.
+- [ ] **Final feature and UI review.** After M17b, walk through the complete operator workflow, resolve outstanding feature, usability and performance issues, repeat affected regressions and independent evaluation, then freeze the candidate for packaging.
 - [ ] **F2 · Release decision.** Record pass, disable or defer for each FP-001–020 with evidence. Block release if the authorized offline workflow fails. Keep optional automation off when unqualified. Changes informed by test outcomes require fresh independent evidence for a new accuracy claim.
-- [ ] **F3 · Package and verify.** Build the approved installer, record checksums, versions and rollback target. Repeat clean install, upgrade, offline startup, permissions, restore and rollback on the distributable. Verify archive → coverage → indexed search → lock → reviewed journey → export. Reopen affected gates for behavioural changes.
+- [ ] **F3 · Package and verify.** After F2 approval, build the Windows, macOS and Linux installers. For each platform record checksums, versions and rollback target. Repeat clean install, upgrade, offline startup, permissions, restore and rollback on the distributable. Verify archive → coverage → indexed search → lock → reviewed journey → export. Reopen affected gates for behavioural changes.
+  - [ ] **EDIT-062 · Administrator onboarding.** Verify offline first-account creation without a terminal or manual code, interrupted setup recovery, normal login and preservation of existing accounts on upgrade and restore across all three platforms.
+
+#### Cross-platform installer acceptance
+
+The user downloads one setup file for their operating system, opens it, approves the installation and launches PersonReId from the application menu. The launcher opens the local browser UI. A shared first-run wizard checks service readiness, walks through setup and returns to the last completed step if interrupted.
+
+- [ ] **F3a - Shared runtime.** Retain one application and data schema. Replace the Windows-only worker lock in deployment/local.py with tested platform adapters. Package the required runtimes, model assets and dependencies or provision them through the installer with consent. Include an offline installation path. Require no source checkout, terminal, manual Python environment or manual Docker configuration. Verify CPU inference on each supported architecture.
+- [ ] **F3b - Windows.** Signed PersonReId-Setup.exe, Start menu entry and managed startup.
+- [ ] **F3c - macOS.** Signed and notarized PersonReId.pkg, Applications launcher and managed startup. Test Apple silicon first. Qualify Intel separately before advertising support.
+- [ ] **F3d - Linux.** Signed packages with graphical installation and desktop launcher. Target Ubuntu LTS with a .deb first. Qualify .rpm distributions separately. Document exact supported distributions and versions.
+- [ ] **F3e - Platform verification.** Record OS version, architecture, runtime, package hash, signing status and evidence for each build. Require a passing target on every OS family. Keep untested combinations explicitly unsupported.
+
+Apply the following checks independently to each supported target.
+
+
+- Supply a versioned, signed installer with an integrity manifest, prerequisite and licence checks, and clear guidance for missing assets, insufficient disk and reboot requirements.
+- Guide a first-time operator through installation directory, evidence storage limit, administrator creation, time zone, recording folder, camera discovery and indexing confirmation. Show how to open the local browser UI.
+- Configure managed startup of the database, API, web UI and worker after reboot. Verify service health, offline startup with installed assets and recovery after a failed launch.
+- On a clean supported machine, a second operator must install and run a search without terminal commands. Exercise upgrade, failed upgrade rollback, repair and uninstall. Preserve original recordings and keep application data by default. Verify the retained installation can be restored.
+
+
+### Final distribution
+
 - [ ] **F4 · Release.** Integrate the approved `projectV3` candidate into `main` through a reviewed PR. Verify CI and that the distributed build matches the approved main revision. Repeat affected checks if the merge changed the candidate. Publish and verify the annotated `v3.0.0` tag on that revision. Record approval, PR, hash, version, tag and artifact location. Deliver the installation, operator and recovery guides, supported sources and hardware, measured limits, known issues, release notes and evaluation report. Verify a second machine can reproduce the documented setup. Archive the final checklist and start a maintenance log.
 
 ## Resume on a different machine
@@ -140,3 +258,11 @@ Append one row per handoff. Include the exact reproduction command or link to a 
 | 2026-12-29 | Final H2 pass above `fcd2388` | Watch disclosure, photo instructions, request-ID matching and [corrected totals](../../archive/project-history/reports/search_and_operator_regression_report.md). 67 unique retrievals, 4/4 additional photo conversations and 12/12 warm trials. | One concurrent paused-frame retest timed out and passed alone. Monitor resources during acceptance. | Owner review and commit, then H4 and H5 against that revision. |
 | 2026-12-30 | `H4` (`R9h`) & `H5` (`R10k`) technical acceptance (`cac43ff` + `DEF-H4H5-01` fix) | Fixed `DEF-H4H5-01` (`app/api/on_demand.py` missing `require_site` import). Passed post-fix build (`1.52 s`), `333` unit + `16` DB integration tests, `186/186` perf (`1.97 s` text / `2.01 s` img / `3.01 s` comb warm med), `24/24` D-01, 8-cam `0.0 s` sync @ `120 s`, 14-step map rev A→B, 3-mode E2E + PNG/PDF, 22/25-cam sim (`0 px` overflow), `0029↔0030` & `123.2 s` rebuild (`48 s` + `20` hits), unchanged checksums. Recorded in [LOCAL_RELEASE_ACCEPTANCE.md](LOCAL_RELEASE_ACCEPTANCE.md). | Independent human operator trial (§23) and owner review checklist (§24) remain **PENDING** before `G1`–`G4`; changes uncommitted for owner review. | Run human trial on `http://127.0.0.1:5180`, sign off §24, commit, then start `G1`. |
 | 2026-12-30 | Owner approval and pre-merge cleanup | Owner confirmed H4/H5 UI and operator testing and approved the candidate. Renamed active tooling and Docker containers, archived historical material, and passed post-cleanup regression checks. See [repository layout](../guides/REPOSITORY_LAYOUT.md). | Changes ready for owner commit. | Start G1 after owner commit. |
+| 2026-12-30 | G3, G4 and I1 | Verified remote tag and branch in a clean clone. Exercised local installation with installed images and models, isolated 0029 to 0030 upgrade and CPU worker polling. See [installation evidence](../guides/local_installation.md). | Second-machine acceptance and recovery pending I3. | Review I1 and proceed to I2. |
+| 2026-12-30 | I2 started, installers later moved to F3 | Packaged administrator setup and worker credentials. Edge verified first sign-in, logout, stale cookie rejection and re-login on a disposable installation. | Operator permissions and full audit checks pending. | Continue I2 before recovery testing. |
+| 2026-12-30 | I2 camera grants and F3 sequencing | Edge on isolated SCOUT cameras 0 and 1 verified assigned playback (206), unassigned stream denial (403), blocked site and account APIs, and session revocation (401). Unit suite 348 passed, 3 optional skips. | Operator playback only. Installers deferred until after final review. | Extend authorized coverage and search, then check exports, temporary photos and audit records. |
+| 2026-12-30 | D1 started alongside I2 | Added [external source inventory and corrected timing](../guides/scout_frames_to_video.md#d1-full-source-check). Eight local samples provide 9,600 of 263,120 timed images. Camera 0 sample passed the decoded timing audit. | Full source drive unavailable during local check. | Verify the full inventory, disk budget, conversion, checksums and independent backup before sign-off. |
+| 2026-12-30 | I2 local access verification | Schema 0033. Assigned coverage, opt-in search, owner checks, permission revocation, photo isolation and admin access log. See [roles and verification](../guides/local_installation.md#search-and-access-checks-schema-0033). 382 unit tests passed, 3 optional skips. | Local trusted host only. Restricted accounts cannot access journeys or exports. Full-site and restore checks remain open. | I3 isolated backup and restore. |
+| 2026-12-30 | I3 local recovery on feature/m16-installation | [Schema 0033 rehearsal](../guides/local_recovery.md#local-rehearsal) took 11.4 s for backup and 31.5 s for restore. 391 tests passed, 3 optional skips. | Small fixture only. Independent acceptance pending. | Repeat with a second operator and record the outcome. |
+| 2026-12-30 | M16 operator review | Scheduled EDIT-059 through EDIT-069 across U1–U7, calibration, journey regression and F3. | Planning only. Independent I3 and full-site checks remain open. | Capture the original timings and reproduce EDIT-065 before U1 changes. |
+| 2026-12-30 | Initial operator testing concluded | Consolidated earlier revisions, all 20 feature targets and the remaining implementation sequence at the top of this file. | Documentation only. Additional camera map feedback can be collected at U6. | Preserve the working tree and start the U1 baseline. |

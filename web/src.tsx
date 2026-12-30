@@ -1,3 +1,4 @@
+import { AccessGate } from "./access";
 import { readStorage, writeStorage } from "./browser-storage";
 import { RecordingPicker } from "./recording-picker";
 import { get, runs } from "./recordings";
@@ -625,8 +626,8 @@ function ReviewRoute() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(
-  archivePage ? (
+function Application() {
+  return archivePage ? (
     <Archive />
   ) : location.pathname === "/release" ? (
     <Release />
@@ -636,5 +637,6 @@ createRoot(document.getElementById("root")!).render(
     <ReviewRoute />
   ) : (
     <App />
-  ),
-);
+  );
+}
+createRoot(document.getElementById("root")!).render(<AccessGate><Application /></AccessGate>);

@@ -99,7 +99,8 @@ def session_key(request):
     key = request.headers.get("x-photo-session", "")
     if not re.fullmatch(r"[a-zA-Z0-9_-]{32,128}", key):
         raise HTTPException(422, "Provide a random photo session key.")
-    return key
+    digest = getattr(getattr(request, "state", None), "session_digest", None)
+    return f"{digest}.{key}" if digest else key
 
 
 def selected_photo(site, request, previous=None):

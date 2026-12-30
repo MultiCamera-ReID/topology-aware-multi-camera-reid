@@ -285,6 +285,7 @@ function ProcessingEstimate({
 }
 
 export function SearchPlan({
+  assigned,
   initial,
   resume,
   capture,
@@ -294,6 +295,7 @@ export function SearchPlan({
   reloaded = false,
   setRequestUrl,
 }: {
+  assigned?: {site:Site; cameras:Camera[]; locations:Location[]};
   initial: string;
   capture?: FrameDraft;
   resume: string;
@@ -520,10 +522,10 @@ export function SearchPlan({
   const latest = dates?.[0];
   const fits = latest && latest.within_limit && Date.parse(latest.last) - Date.parse(latest.earliest) <= 31 * 86400000;
   const available = <div className="indexed-times">
-    <strong>Searchable times across the site</strong>
-    {datesFailed ? <a href={`/coverage?site=${siteId}`}>Check available times in Coverage</a>
+    <strong>{assigned ? "Searchable times on assigned cameras" : "Searchable times across the site"}</strong>
+    {datesFailed ? <a href={assigned ? "#assigned-coverage" : `/coverage?site=${siteId}`}>Check available times in Coverage</a>
       : !dates ? <span>Checking dates...</span>
-      : !latest ? <a href={`/registry?site=${siteId}#indexing`}>No indexed times yet. Check indexing</a>
+      : !latest ? <a href={assigned ? "#assigned-coverage" : `/registry?site=${siteId}#indexing`}>No indexed times yet. Check indexing</a>
       : <>
         {fits && <button type="button" disabled={busy} onClick={() => selectWindow(latest.earliest, latest.last)}>All searchable footage</button>}
         <label>Recent dates
@@ -765,6 +767,7 @@ export function SearchPlan({
 
   useEffect(() => {
     let live = true;
+    if (assigned) { setSites([assigned.site]); return; }
     api<Site[]>("/v2/sites")
       .then((items) => {
         if (live) setSites(items);
@@ -775,6 +778,14 @@ export function SearchPlan({
   useEffect(() => {
     if (!siteId || !workspaceActive) return;
     let live = true;
+    if (assigned) {
+      setCameras(assigned.cameras);
+      setLocations(assigned.locations);
+      api<{capabilities:Capability[]}>("/v2/sites/"+siteId+"/search-plans/capabilities")
+        .then(value => {if (live) setCapabilities(value.capabilities);})
+        .catch(reason => {if (live) setError(String(reason));});
+      return () => {live=false;};
+    }
     Promise.all([
       api<{ cameras: Camera[]; locations: Location[] }>(`/v2/sites/${siteId}`),
       api<{ edges: unknown[]; revision: number }>(
@@ -1134,7 +1145,7 @@ export function SearchPlan({
     <div className={"search-plan-page" + (journeyOpen && locked && indexedOnly ? " investigation-page" : "")}>
       <div hidden={journeyOpen && !!locked && indexedOnly}>
       <header className="search-plan-header">
-        <a href={"/?site=" + siteId}>
+        <a href={assigned ? "#my-recordings" : "/?site=" + siteId}>
           {" "}
           <ArrowLeft size={17} /> Cameras
         </a>
@@ -1276,7 +1287,7 @@ export function SearchPlan({
             <Search size={17} />
             {busy ? "Preparing review..." : "Review search"}
           </button>
-          <a href={`/coverage?site=${siteId}`}>Check searchable coverage</a>
+          <a href={assigned ? "#assigned-coverage" : `/coverage?site=${siteId}`}>Check searchable coverage</a>
         </div>
         <details className="capability-list">
           <summary>Available search capabilities</summary>
@@ -1695,8 +1706,8 @@ export function SearchPlan({
                     {result.processing.segment_count
                       ? "Resolve overlapping recordings in Setup before searching."
                       : "No searchable footage. Choose another interval or check indexing in Setup."}{" "}
-                    <a href={`/registry?site=${siteId}#indexing`}>
-                      Open background indexing
+                    <a href={assigned ? "#assigned-coverage" : `/registry?site=${siteId}#indexing`}>
+                      {assigned ? "Review assigned coverage" : "Open background indexing"}
                     </a>
                   </p>
                     {panel !== "time" && available}
@@ -1998,7 +2009,7 @@ export function SearchPlan({
                 scope. Check coverage gaps and processing status.
               </p>
             )}
-          {indexedOnly && !journeyOpen && (
+          {!assigned && indexedOnly && !journeyOpen && (
             <SavedJourneys
               site={siteId}
               request={requestId}
@@ -2017,7 +2028,7 @@ export function SearchPlan({
               });
             }}>Resume locked journey</button>
           )}
-          {!journeyOpen && indexedOnly && !!searchResults?.results.length &&
+          {!assigned && !journeyOpen && indexedOnly && !!searchResults?.results.length &&
             searchResults.status !== "processing" && !locked && (
               <div className="journey-start">
                 <h3>Follow a person across cameras</h3>
@@ -2058,7 +2069,7 @@ export function SearchPlan({
                   label={match.camera}
                   zone={site?.timezone || "UTC"}
                 />
-                {indexedOnly && searchResults.status !== "processing" && (
+                {!assigned && indexedOnly && searchResults.status !== "processing" && (
                   <button
                     className="watch journey-primary"
                     type="button"

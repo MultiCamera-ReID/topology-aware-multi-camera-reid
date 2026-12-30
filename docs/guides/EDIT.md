@@ -1,6 +1,8 @@
 # Project V2 product revision log
 
-**Latest review · 28 December 2026** — [Operator review before M16](#operator-review-before-m16) consolidates both walkthroughs in EDIT-028 through EDIT-040. The owner reviewed these entries for the [R10 implementation plan](../../archive/project-history/architecture/operator_experience_revision_plan.md). EDIT-025 through EDIT-027 record the preceding fixes.
+**Current review · 30 December 2026** — [M16 operator findings](#m16-operator-findings) cover EDIT-059 through EDIT-069. The [release tracker](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#m16-operator-improvements) defines implementation order and sign-off. This log holds the detailed acceptance criteria.
+
+**Earlier review · 28 December 2026** — [Operator review before M16](#operator-review-before-m16) consolidates both walkthroughs in EDIT-028 through EDIT-040. The owner reviewed these entries for the [R10 implementation plan](../../archive/project-history/architecture/operator_experience_revision_plan.md). EDIT-025 through EDIT-027 record the preceding fixes.
 
 [First-time use and image search](#first-time-use-and-image-search) covers EDIT-020 through EDIT-024. The new Setup layout replaces the shortcut instructions in EDIT-013. The new search inputs extend EDIT-007. The underlying indexing, map approval, storage and journey controls remain in scope.
 
@@ -953,3 +955,174 @@ Add new items below as the product review continues. Use `Proposed` until the us
 - **Pre-R10k baseline preserved:** `EDIT-001`–`EDIT-058` descriptions remain unchanged for comparison. Initial R11h (`H1`, `H3` incl. manual 200% zoom) was committed at `fcd2388`.
 - **H2 corrective resolutions (`SEARCH-013, 029, 035, 043, 052, 055, 097, 101, 104, 109, 113, 115, 117, 160`, `UNSEEN-015, 019`, `CONV-008, 019`):** Gated unsupported accessories (`glasses`, `sunglasses`, `watch`, `gloves`) & mixed negative-carry/group counts (`no backpack`, `without a bag`, `not carrying anything`, `three people wearing white shirts`) behind `needs_approval`; resolved spelled camera numbers (`camera four`), clothing typos/plurals/compounds (`blak`, `shirts`, `hardhat`, `polo`, `crimson`, `dark denim`, `navy blue`, `black and white striped shirt`, trailing `in <color>`), and contradictory same-garment colours; guided route/lock clarifications (`between..and`, `Follow person`, `Where did this person go next?`); preserved `CONV-008` Camera 7 scope across photo removal; fixed `CONV-019` `Update proposal` replanning & live map-change detection; and generalized unambiguous/ambiguous anaphoric place references.
 - **Closure evidence:** Strengthened browser harness (`11` negative unit tests) replayed `165` standalone (`162 PASS / 1 PARTIAL / 2 FAIL` — only 3 documented expectation/model-limit boundaries), `20` conversations (`19 PASS / 1 FAIL` — `CONV-017` frozen `expected_camera_final`), `32/32` unseen, `26/26` fresh generalization cases, `12 OBS` probes, isolated Map-ON/unavailable lifecycle, and `12/12` post-fix warm D-01 trials ([search_and_operator_regression_report.md](../../archive/project-history/reports/search_and_operator_regression_report.md)). Remaining limitations: future model capabilities (fine accessories, carried objects, negative bags, activity/events, unique counting, M17 accuracy) and Sequence 2 `D1`–`D3`.
+
+## M16 operator findings
+
+These 11 entries are the current testing batch. None is accepted as complete. See the [implementation checklist](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#m16-operator-improvements) for dependencies and later release checks.
+
+| Work | Findings | Planned stage |
+|---|---|---|
+| Search while indexing | EDIT-065 | U1 |
+| Folder recognition and synchronized registration | EDIT-059, EDIT-060 | U2 |
+| Connection speed and visible progress | EDIT-061 | U3 |
+| Time selection and search review | EDIT-063, EDIT-064 | U4 |
+| Strongest matches first and weaker sightings hidden | EDIT-066, EDIT-069 | U5, then A1–A5 for model calibration |
+| Photo grid and both printable maps | EDIT-067, EDIT-068 | U6, then J1–J4 regression |
+| First administrator setup | EDIT-062 | F3 |
+
+Add new independent findings starting at **EDIT-070**. Include the observed behaviour, reproduction steps, impact, expected result and acceptance checks. Link each to the tracker. Append new evidence to an existing issue when the same problem recurs. Keep completed stage IDs stable and reopen affected checks when behaviour changes.
+
+### EDIT-059 - Archive setup rejects the configured Windows folder
+
+**Open | High priority | M16 operator setup | 2026-12-30**
+
+First-time administrators cannot discover cameras without knowing the internal Docker path.
+
+**Reproduce** - Configure a Windows recordings folder such as `D:\Recordings` mounted read-only at `/archive`. In Setup, enter that Windows path and click **Scan folder**. The UI reports "Configure an absolute local or mounted archive root".
+
+The Linux backend in `app/storage/discovery.py` checks whether the path is absolute before resolving it. A Windows drive path fails this check. The backend on the local preview could read all eight camera folders and MP4s under /archive.
+
+**Workaround** - Enter `/archive` and click **Scan folder**.
+
+**Acceptance criteria**
+
+- [ ] Show the configured host folder to authorized administrators and let them scan it without typing a path.
+- [ ] Resolve the configured Windows path and valid subfolders to their server paths. Preserve existing mounted paths.
+- [ ] Offer **Browse folder** within the allowed server root. Explain how to change the configured root.
+- [ ] Keep read-only access and permissions. Reject unrelated folders, traversal and symlink escapes.
+- [ ] Give specific recovery steps for disconnected drives, out-of-scope folders and empty folders.
+- [ ] Verify the default action and Windows path produce the same eight-camera preview. Preserve review before connection and avoid duplicates or reindexing on repeat scans.
+
+### EDIT-060 - Shared start time and bulk camera registration
+
+**Planned | M16 operator setup | 2026-12-30**
+
+For synchronized footage with one undated clip per camera, enter a single start in the site timezone. The form selects the group for one reviewed import. Individual timestamps take precedence. Clear the shared time to undo the group assignment before connecting.
+
+Automatic detection checks supported filename clocks, including camera-prefixed dates and compact timestamps, against dated folders. Do not infer recording time from conversion or modification dates. Inspect conflicts, changed recordings, paginated scans and multiple clips per camera separately. Sharing a start assigns a timeline and does not correct clock drift.
+
+An uncommitted prototype was checked with an intercepted Edge request. It is not deployed or accepted. Archive path handling remains separate under EDIT-059.
+
+### EDIT-061 - Slow camera connection and unclear wait for the first searchable footage
+
+**Open | High priority | M16 operator setup | 2026-12-30**
+
+After connecting eight SCOUT Sequence 1 videos, the operator saw 0% searchable for several minutes and could not tell whether to wait, retry or move on. At 7 min 24 s the local database showed 5 of 8 imports done, no recorded import failures, one tracking job complete, one appearance job leased and 13 jobs pending. No text job had completed. This is an interim observation, not a full-run benchmark or proof of a stall.
+
+**Acceptance criteria**
+
+- [ ] Measure scan to connection, registration time per file, queue delays, time to first searchable segment and full indexing time on the same eight videos and hardware. Identify and reduce the delay. Check whether indexing competes with registration and compare before and after without skipping validation or duplicating work.
+- [ ] Show separate live counts for videos connected and footage ready to search. Show the current camera, stage, elapsed time and last progress. Distinguish waiting, working, paused, failed and worker offline. Never count unfinished work as searchable.
+- [ ] While coverage is zero, explain what is happening and which actions can continue. Let operators leave Setup and return without restarting work. Give an estimated wait only when measured data supports it.
+- [ ] As soon as an interval is ready, offer Search for that camera and time. Keep incomplete coverage visible. Test partial readiness, a slow first segment, a stopped worker, recovery and completion without manually refreshing.
+
+### EDIT-062 - Simplified first-time installation and administrator onboarding
+
+**Planned | F3 installer packaging and verification**
+
+The current first-run screen asks for an installation code that the administrator must retrieve from a terminal. Keep this development flow until F3. In the final installers, guide the person installing PersonReId through setup without asking them to find or copy a code.
+
+**Acceptance criteria**
+
+- [ ] On a fresh installation, guide the user through site name, recording folder, time zone and storage preferences. Explain which settings can be changed later.
+- [ ] Ask for an administrator username, password and password confirmation. Explain password requirements before submission and flag mismatches inline.
+- [ ] Handle first-account authorization securely inside the installer. Never expose the installation code in the browser, URLs or logs. Prevent another client from claiming the first account.
+- [ ] Open the normal sign-in screen after account creation. Only an authorized administrator can create additional administrator or operator accounts.
+- [ ] Verify on Windows, macOS and Linux that first-time setup works offline without terminal commands. Test interrupted setup and ensure relaunch, upgrade and restore preserve existing accounts and never reopen first-account registration when accounts exist.
+
+### EDIT-063 - Make invalid search times easy to spot and correct
+
+**Open | High priority | Search**
+
+An operator selected 30 Dec 2026, midnight to midnight on the same date. Review search appeared unresponsive. The form correctly stopped a zero-length request, but displayed a generic warning below the panel, away from the collapsed time controls.
+
+- [ ] Show Start, End and duration together. For equal times, show “Start and end are the same. Choose a later end time.” next to End immediately. Explain reversed times and excessive ranges separately.
+- [ ] Keep the time editor visible or reopen it and focus End on invalid submission. Announce the error and preserve the prompt, photo and camera choices.
+- [ ] Offer a one-click option to use an actual searchable interval with its camera, date and duration. Never silently expand the search.
+- [ ] Make the two steps clear. Review shows the proposed scope, then Search runs it. Bring the review into view and distinguish partial coverage from invalid dates.
+- [ ] Test equal times, midnight to 00:05, overnight, full day and partial coverage on desktop and mobile. Verify invalid input sends no request and correction opens the review.
+
+### EDIT-064 - Make the search review clear to a first-time operator
+
+**Open | High priority | Search review**
+
+The white-shirt search showed “8 cameras”, “12% searchable” and gaps on seven cameras. The operator had to open several panels to understand what would actually be searched. The heading repeated the action label and the button was below the main summary.
+
+**Acceptance criteria**
+
+- [ ] Lead with “Review your search”. Show the description or photo once, a compact local date and time range, duration and an Edit option. Make clear the search has not run yet.
+- [ ] Name the cameras that can be searched now. Separate full, partial and unavailable coverage for the requested interval. Show the actual available times for partial cameras. Never infer camera counts or reasons from the percentage alone.
+- [ ] Put a specific primary action beside the summary, such as “Search Camera 0” when only that camera is available. Keep “Change cameras” and “Edit time” easy to find. If nothing is available, explain why and offer a way to choose searchable footage.
+- [ ] Combine duplicate coverage panels into one camera breakdown. Keep the conversation, result limits and technical details secondary. Surface map restrictions when they affect the search.
+- [ ] Test full, partial and zero coverage on desktop and mobile. Before submitting, a first-time operator should be able to name the cameras and times included, identify omissions and start or edit the search without coaching.
+
+### EDIT-065 - Keep search responsive during background indexing
+
+**Open | High priority | Search availability**
+
+The operator submitted the white-shirt search against available footage while indexing continued. Both result requests returned HTTP 503 at 10:53:55 and 10:54:07 UTC on 30 December 2026. “Review unavailable” instructed the operator to start a worker that was already running.
+
+The installed launcher runs one combined worker. It checks for interactive requests between jobs. Logs showed consecutive polls at 10:46:01, 10:49:17 and 10:53:19 UTC, followed by another processing claim. The API discards unclaimed requests after five seconds. Search can therefore fail even with fully prepared footage.
+
+- [ ] Give interactive requests reliable processing capacity during long indexing jobs. Evaluate a dedicated query worker or bounded indexing batches under the supported CPU and memory limits.
+- [ ] Distinguish busy, offline and failed states. Show waiting progress, cancellation and a retry that preserves the original scope without duplicating work. Reserve restart guidance for verified outages.
+- [ ] Run text, photo and combined searches repeatedly during tracking, appearance and semantic indexing. Record pickup and completion times, memory and indexing progress. Confirm no missed requests on the supported workload, including during model startup.
+- [ ] Test a stopped worker and recovery separately. Keep partial coverage visible and distinguish service failures from zero matches.
+
+**Follow-up evidence.** Pause all succeeded while the current text indexing job continued. Three more result requests returned 503 before polling resumed. Show “Pausing after the current job” separately from “Paused”. Retest the transition with a real search. Resumed polling alone does not prove successful results.
+
+### EDIT-066 - Show the strongest person matches first
+
+**Open | High priority | Search results**
+
+The operator reported that the most confident matches did not appear first. Verify the displayed order against the returned scores. The backend relevance key uses descending similarity. Detection confidence measures how sure the detector is that a person is present, not how closely that person matches the search.
+
+**Acceptance criteria**
+
+- [ ] Default to “Best match first” for text, photo and combined searches. Across all selected cameras, display the highest final query match score first and the rest in descending order. Rank before applying result limits and preserve order across pages and refreshes.
+- [ ] Show the ranking score on each card and label the active sort. Keep detection confidence separately labelled under “Why this result?”. Do not present uncalibrated similarity as an identity probability.
+- [ ] Keep explicit earliest/latest requests and journey timelines chronological. For equal match scores, use a stable time and track ID tie-breaker.
+- [ ] Test conflicting scores across cameras. A 0.90 match with 0.75 detection confidence must precede a 0.70 match with 0.99 detection confidence under Best match. Verify the first visible card and every adjacent pair against API scores, including ties, grouped results and partial coverage.
+
+### EDIT-067 - Review possible sightings in a numbered photo grid
+
+**Open | High priority | Lock person → Possible sightings**
+
+With 30 possible sightings, opening each item to compare it with the locked person is slow. Let the operator scan the photos together and pick matching sightings in seconds. Keep the existing timeline and footage views for closer checks.
+
+**Acceptance criteria**
+
+- [ ] Open Possible sightings in a responsive grid with the locked reference photo visible for comparison. Give each candidate a stable number, a clear person crop, camera and local time. Put numbers and selection marks outside the person's image.
+- [ ] Enlarge the unobstructed crop beside the reference on hover or keyboard focus. Provide a separate tap-to-preview control on touchscreens. Previewing never selects a sighting. Allow opening the source footage and returning to the same grid position.
+- [ ] One click, tap or Space toggles a match without opening a dialog. Allow multiple selections, show a live count and make deselection easy. Preserve choices across sorting, filters, tabs and view switches. Keep unselected sightings undecided unless explicitly rejected.
+- [ ] Immediately update both draft maps in EDIT-068 as matches are selected or removed. Keep the locked starting sighting. Show a single “Save review” action for the batch, with a visible unsaved state and recovery on save failure.
+- [ ] Test with 30 candidates across multiple cameras. Select several nonadjacent matches without opening individual detail pages, undo one, switch views, save and reopen. Verify the exact selections and measure time and clicks against the existing list.
+
+### EDIT-068 - Show and print the reviewed journey on the operator's camera map
+
+**Open | High priority | Journey maps and reports | Uses EDIT-067 selections**
+
+Keep the existing journey diagram. Add a second view that traces the same person's reviewed sightings directly on the camera map the operator configured. The existing diagram can use saved camera positions, but showing visited points alone loses the surrounding camera network.
+
+**Acceptance criteria**
+
+- [ ] Provide “Journey” and “On camera map” views. Preserve the operator's saved layout, camera names, locations, connections and arrow directions. Dim the background network and highlight the reviewed route. Never modify the saved map or silently enable its use for search.
+- [ ] Order visits by recording time regardless of click order or match score. Mark start, end, direction, repeated visits and local times. Link each chronological stop to its stable grid number and footage. Selecting a stop highlights the corresponding sighting.
+- [ ] Draw only the locked reference and operator-confirmed sightings as observed stops. Distinguish draft selections from saved decisions. Mark gaps and inferred travel clearly. Never present an intermediate camera as a confirmed sighting solely because it lies on a route.
+- [ ] Include **both maps by default** in print preview, printed reports and PDF. Offer separate image exports for each. Use the same saved review and map revision for both, with readable labels, a legend, time window and numbered visit list. Prompt to save pending changes before printing the updated route.
+- [ ] If no saved map is available, retain the journey diagram and explain how to configure a map. List unplaced cameras explicitly. Distinguish a missing layout from a layout disabled for search.
+- [ ] Test a route A → B → A with an unobserved connecting camera, a coverage gap and an excluded sighting. Verify both maps, the saved review, print preview and PDF agree after reopening, including after a later map edit.
+
+### EDIT-069 - Show only strong matches after locking a person
+
+**Open | High priority | Possible sightings | Related to EDIT-066 and EDIT-067**
+
+One camera and five minutes produced 30 candidates. The current journey endpoint caps the ranked list at 30. A high rank alone does not establish that the candidate resembles the locked person closely enough to warrant review.
+
+**Acceptance criteria**
+
+- [ ] Apply a minimum similarity to the locked person's appearance before ranking and limiting the review list. Never use person detection confidence for this cutoff. Camera topology may reorder qualifying matches but must not promote a weak visual match past the cutoff.
+- [ ] Calibrate the default threshold per model on labelled validation data, including same-camera and cross-camera cases. Measure false matches, missed sightings and review volume. Revalidate after fine-tuning and keep final evaluation data separate.
+- [ ] Show the strongest qualifying sightings first in the numbered grid. Never fill unused slots with weaker candidates. If none qualify, say “No strong matches found” and offer an explicit option to review weaker matches within the same permitted scope.
+- [ ] For long searches, group near-duplicate observations of one continuous visit, preserve distinct returns and load additional qualifying sightings in manageable batches. Explain when more results exist. Keep prior selections and saved decisions intact when filters change.
+- [ ] Test the reported single-camera five-minute window, a long multi-camera window, scores below, at and above the cutoff, zero matches and more than 30 qualifying matches. If only three of 30 qualify, show exactly three by default. Require operator confirmation before adding any candidate to the reviewed route.

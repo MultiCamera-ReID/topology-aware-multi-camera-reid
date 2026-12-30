@@ -35,7 +35,28 @@ Repeat `--camera cam_N` to select specific cameras. Omitting every `--camera` co
 
 To resume after an interruption, run the same command again. It skips a camera only after checking the source signature and validating the output. A failed or partial camera is not entered as complete in the top-level manifest.
 
-## Verified local sample
+## D1 full-source check
+
+For a separate drive, point --images at the folder directly containing cam_0, cam_2 and cam_5 through cam_24. Keep --dataset pointed at the local metadata tree. Replace the example drive letters below. Use an empty output location outside the source tree with sufficient space. The camera 0 pilot extrapolates to about 29 GB across 22 cameras. Other scenes can be larger. Allow headroom and reserve additional space for indexing.
+
+    $python = '.\.venv-main\Scripts\python.exe'
+    $meta = 'C:\Users\fayas\SCOUT_local'
+    $images = 'G:\SCOUT\images\sequence_2'
+    $out = 'H:\SCOUT_MP4'
+    & $python -m scripts.data.check_scout_sources --dataset $meta --images $images
+    if ($LASTEXITCODE -ne 0) { throw 'Review incomplete source inventory' }
+    & $python -m scripts.data.convert_scout_video --dataset $meta --images $images --sequence sequence_2 --output $out
+    if ($LASTEXITCODE -ne 0) { throw 'Conversion incomplete' }
+    & $python -m scripts.data.audit_scout_archive "$out\sequence_2" --full
+    if ($LASTEXITCODE -ne 0) { throw 'Review archive audit' }
+
+The inventory checks names, nonempty files, timed coverage and clock order. It does not decode images or verify a backup. Review unexpected folders and untimed frames separately. The converter hashes timed JPEGs and validates decoded MP4s. Preserve the original archive, timestamps, calibration, annotations, manifest, state files and frame maps. Verify the backup independently before considering storage cleanup.
+
+## Corrected timing pilot
+
+The original JPEG demuxer used 25 Hz clock ticks. Setting each JPEG input to the requested playback rate removed 20 ms rounding errors. A fresh camera 0 run on source frames 10500 through 11699 produced 1,200 frames, 120.000 seconds, 1920 by 1080, 10 fps and zero maximum playback timestamp error. Seven repeated capture timestamps and one clock jump remain in the source mapping. This is sample evidence only. Older files are rebuilt when the encoding profile changes. Use a separate destination to retain earlier previews.
+
+## Earlier local sample
 
 The converter was run on the locally available `SCOUT_local\images\sequence_2\cam_0` frames `10500`–`11699`:
 

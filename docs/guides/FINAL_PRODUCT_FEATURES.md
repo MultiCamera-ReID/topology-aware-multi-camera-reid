@@ -1,8 +1,8 @@
 ﻿# PersonReId final product features and delivery plan
 
-Use the [release tracker](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md) for progress and handoff.
+Use the [master roadmap](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md) for the current stage and next task. Its [feature status table](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#all-20-product-features) shows what exists and what remains for each feature.
 
-**Planning baseline** — 29 December 2026, projectV2 through the local R11g working tree. This is a product specification. The status column describes current capabilities. The other columns describe proposed work and tests.
+**Planning baseline** — 29 December 2026, projectV2 through the local R11g working tree. The status column describes that historical baseline. The other columns describe proposed work and tests.
 
 ## Decision on fine-tuning
 
@@ -39,7 +39,7 @@ This refines the [main roadmap](../architecture/archive_platform_implementation_
 | 9 | R18 — Operations and archive integrations, after M16 | Test storage limits, throughput, monitoring, recovery and the supported source adapters under concurrent search and indexing. Begin capacity work early. Vendor-specific connectors have independent release gates. |
 | 10 | R19 — Product usability and integration, after R12–R18 | Test the complete package with new operators, keyboard navigation, desktop, narrow screens, 200% zoom and both colour themes. Resolve blockers and freeze the release candidate. |
 | 11 | M17b — Independent evaluation, after R19 | Run the frozen comparison on sealed data, document regressions and decide which capabilities qualify for release. No checkpoint, threshold or prompt changes using the final test cases. |
-| 12 | Final release, after M17b | Rebuild the installer with approved versions, repeat clean install, upgrade, offline startup, data restore and rollback. Publish measured limits, supported hardware, operating instructions and known gaps. |
+| 12 | Final release, after M17b | Complete the final feature, UI and performance review and freeze the candidate. Only then build the Windows, macOS and Linux installers with approved versions. On each supported target repeat clean install, upgrade, offline startup, data restore and rollback. Publish measured limits, supported hardware, operating instructions and known gaps. |
 
 If the full archive is delayed, follow the [drive handover plan](../architecture/archive_platform_implementation_plan.md#when-the-drive-is-available). Continue local parser, interface, fixture and evaluation-tool work. Keep full-site and final accuracy sign-off open.
 

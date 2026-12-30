@@ -217,6 +217,15 @@ def _site_context(db, site):
     )
     preference = search_preference(db, site)
     require_available(preference)
+    allowed = db.info.get("operator_cameras")
+    if allowed is not None:
+        cameras = [camera for camera in cameras if camera["id"] in allowed]
+        places = {camera["location_id"] for camera in cameras}
+        locations = [dict(place, parent_id=None) for place in locations if place["id"] in places]
+        if preference:
+            from app.api.access import visible_edges
+
+            preference = dict(preference, edges=visible_edges(preference["edges"] or [], allowed))
     return (
         row["timezone"],
         [dict(item) for item in locations],
@@ -641,6 +650,9 @@ def _review(site, db, parsed, prompt, conversation, *, approved=False):
         ends_at=times["ends_at"],
         features=search_features(parsed),
     )
+    allowed = db.info.get("operator_cameras")
+    if allowed is not None and not set(request.camera_ids) <= allowed:
+        raise HTTPException(403, "Review the assigned cameras again")
     preview = reviewed_preview(make_indexed_plan(site, request, db), parsed)
     if pending:
         parsed["status"] = "needs_approval"
@@ -668,12 +680,13 @@ def _review(site, db, parsed, prompt, conversation, *, approved=False):
         )
     db.execute(
         text("""UPDATE archive_processing_plans
-        SET original_prompt=:prompt, interpretation=CAST(:data AS jsonb),
+        SET local_owner=:owner, original_prompt=:prompt, interpretation=CAST(:data AS jsonb),
             topology_revision=:revision, prompt_turns=CAST(:turns AS jsonb)
         WHERE site_id=:site AND id=:plan"""),
         dict(
             site=site,
             plan=preview["id"],
+            owner=db.info.get("operator_name"),
             prompt=prompt or None,
             data=json.dumps(
                 parsed,

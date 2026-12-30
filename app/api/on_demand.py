@@ -552,6 +552,13 @@ def cancel_request(site: UUID, request: UUID, db: SessionDep):
     return _set_subscriber_state(site, request, db, "cancelled")
 
 
+@router.get("/processing/health")
+def processing_health():
+    from app.storage.indexing_health import worker_health
+
+    return worker_health()
+
+
 @router.post("/processing/claim")
 def claim_work(body: ClaimRequest, db: SessionDep):
     note_contact(body.worker_id)

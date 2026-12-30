@@ -6,11 +6,13 @@ A research-scale system for detecting and tracking people independently across m
 
 ## Start here
 
-For current PersonReId development, open the [release tracker](docs/architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md) first. It records the next task, verification gates and machine handoff. See the [feature catalogue](docs/guides/FINAL_PRODUCT_FEATURES.md) for product requirements.
+**[Open the PersonReId master roadmap and implementation plan](docs/architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md)** for the current stage, next action and complete delivery order through release.
+
+[What works today](docs/architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#existing-product) · [All 20 features](docs/architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#all-20-product-features) · [Current improvement checklist](docs/architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#m16-operator-improvements) · [Detailed requirements](docs/guides/FINAL_PRODUCT_FEATURES.md)
 
 Open the [camera grid](docs/guides/camera_grid.md) for the React frontend, recorded previews and verification steps. Streamlit remains available for search, topology and offline playback.
 
-Follow the [master plan](archive/project-history/planning/scout_clipreid.md) and [Phase 0 setup and evaluation protocol](archive/project-history/planning/scout_foundation_and_evaluation.md). The foundation runs independently of SCOUT. Run the [frozen appearance benchmark](archive/project-history/planning/appearance_baseline.md) locally. Member B can follow the [private GPU quick start](docs/guides/clipreid_gpu_walkthrough.md) in parallel. Keep the running application on the frozen baseline.
+For historical research context, see the [archived SCOUT plan](archive/project-history/planning/scout_clipreid.md) and [Phase 0 setup and evaluation protocol](archive/project-history/planning/scout_foundation_and_evaluation.md). The foundation runs independently of SCOUT. Run the [frozen appearance benchmark](archive/project-history/planning/appearance_baseline.md) locally. Member B can follow the [private GPU quick start](docs/guides/clipreid_gpu_walkthrough.md) in parallel. Keep the running application on the frozen baseline.
 
 See the [Phase 4 topology evaluation](archive/project-history/planning/camera_geometry_and_timing.md) for the camera graph, five retrieval variants and local interactive report.
 

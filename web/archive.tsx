@@ -1,3 +1,4 @@
+import { Operators, SignOut } from "./access";
 import { IndexFeedProvider, IndexIndicator } from "./indexing-panel";
 import { FindPerson, FrameSearch, usePresentation, type FrameDraft } from "./paused-frame";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
@@ -668,6 +669,8 @@ function ArchiveWorkspaces({
           </div>
           {site && <IndexIndicator site={site} />}
           <span>{current?.timezone}</span>
+          <Operators />
+          <SignOut />
           {current&&<button className="siteAdminButton" aria-label="Site administration" title="Site administration"
             onClick={()=>{setCreateSite(false);admin.current?.showModal();}}><Settings2/></button>}
           <button aria-label="Refresh" onClick={() => {

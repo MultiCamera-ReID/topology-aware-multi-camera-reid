@@ -296,6 +296,14 @@ async def search_results(site: UUID, request: UUID, db: SessionDep, http: Reques
         .scalars()
         .all()
     )
+    allowed = db.info.get("operator_cameras")
+    if allowed is not None:
+        from app.api.access import visible_edges
+
+        camera_ids = list(map(str, allowed))
+        topology_edges = visible_edges(topology_edges, allowed)
+        if any(str(row["camera_id"]) not in camera_ids for row in rows):
+            raise HTTPException(403, "Review the assigned cameras again")
     rows, association = associate_results(
         rows,
         camera_ids,

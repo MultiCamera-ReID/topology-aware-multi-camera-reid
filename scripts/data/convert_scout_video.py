@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -25,6 +26,7 @@ FORMAT = "scout-timestamped-mp4-v1"
 DEFAULT_FPS = 10.0
 ENCODING_PROFILE = {
     "codec": "libx264",
+    "input_timebase": "playback-fps",
     "preset": "medium",
     "crf": 18,
     "pixel_format": "yuv420p",
@@ -86,8 +88,10 @@ def timestamp_map(dataset: Path, sequence: str, camera: str) -> dict[int, float]
     return result
 
 
-def discover(dataset: Path, sequence: str, camera: str) -> list[FrameEntry]:
-    folder = dataset / "images" / sequence / camera
+def discover(
+    dataset: Path, sequence: str, camera: str, images: Path | None = None
+) -> list[FrameEntry]:
+    folder = (images or dataset / "images" / sequence) / camera
     if not folder.is_dir():
         raise FileNotFoundError(f"Camera image folder does not exist: {folder}")
     times = timestamp_map(dataset, sequence, camera)
@@ -147,10 +151,12 @@ def write_concat(
     for index, entry in enumerate(entries):
         frame = folder / f"image_{entry.frame}.jpg"
         lines.append(f"file '{ffconcat_quote(frame)}'")
+        # JPEG demuxers default to 25 fps, rounding 100 ms to 120 ms.
+        lines.append(f"option framerate {fps:.12g}")
         if index + 1 < len(entries):
             duration = (entries[index + 1].frame - entry.frame) / fps
         else:
-            duration = (entry.frame - entries[-2].frame) / fps
+            duration = 1 / fps
         lines.append(f"duration {duration:.9f}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -186,7 +192,7 @@ def verify_video(executable: str, probe: str, video: Path, expected: int) -> dic
         text=True,
         check=False,
     )
-    if result.returncode:
+    if result.returncode or result.stderr.strip():
         detail = result.stderr[-1000:]
         raise ValueError(f"FFmpeg could not decode {video.name}: {detail}")
     probed = subprocess.run(
@@ -232,8 +238,9 @@ def convert_camera(
     executable: str,
     probe: str,
     fps: float,
+    images: Path | None = None,
 ) -> dict:
-    entries = discover(dataset, sequence, camera)
+    entries = discover(dataset, sequence, camera, images)
     signature = source_signature(entries)
     video = output / sequence / f"{camera}.mp4"
     state_path = output / sequence / f".{camera}.state.json"
@@ -290,13 +297,16 @@ def convert_camera(
             delete=False,
         ) as handle:
             concat = Path(handle.name)
-        write_concat(concat, dataset / "images" / sequence / camera, entries, fps)
+        write_concat(
+            concat, (images or dataset / "images" / sequence) / camera, entries, fps
+        )
         completed = subprocess.run(
             [
                 executable,
                 "-hide_banner",
                 "-loglevel",
                 "error",
+                "-xerror",
                 "-y",
                 "-safe",
                 "0",
@@ -352,9 +362,13 @@ def convert(
     executable: str,
     probe: str,
     fps: float,
+    images: Path | None = None,
 ) -> dict:
     dataset = dataset.expanduser().resolve(strict=True)
     output = output.expanduser().resolve()
+    images = (images or dataset / "images" / sequence).resolve(strict=True)
+    if output.is_relative_to(dataset / "images") or output.is_relative_to(images):
+        raise ValueError("Keep converted videos outside the source image tree")
     results = []
     old = read_manifest(manifest_path(output, sequence))
     report = {
@@ -367,7 +381,7 @@ def convert(
         if not CAMERA.fullmatch(camera):
             raise ValueError(f"Invalid camera folder name: {camera}")
         result = convert_camera(
-            dataset, output, sequence, camera, executable, probe, fps
+            dataset, output, sequence, camera, executable, probe, fps, images
         )
         report["cameras"][camera] = result
         write_manifest(manifest_path(output, sequence), report)
@@ -388,6 +402,9 @@ def main() -> None:
     parser.add_argument("--camera", action="append", dest="cameras")
     parser.add_argument("--ffmpeg")
     parser.add_argument(
+        "--images", type=Path, help="Sequence folder containing cam_N directories"
+    )
+    parser.add_argument(
         "--fps",
         type=float,
         default=DEFAULT_FPS,
@@ -396,17 +413,25 @@ def main() -> None:
     args = parser.parse_args()
     executable = ffmpeg_path(args.ffmpeg)
     probe = ffprobe_path(executable)
+    images = args.images or args.dataset / "images" / args.sequence
     cameras = args.cameras or [
         f"cam_{camera}"
         for camera in CAMERAS[args.sequence]
-        if (args.dataset / "images" / args.sequence / f"cam_{camera}").is_dir()
+        if (images / f"cam_{camera}").is_dir()
     ]
     if not cameras:
         raise SystemExit("No camera folders found for this sequence.")
-    if args.fps <= 0:
+    if not math.isfinite(args.fps) or args.fps <= 0:
         parser.error("--fps must be greater than zero")
     convert(
-        args.dataset, args.output, args.sequence, cameras, executable, probe, args.fps
+        args.dataset,
+        args.output,
+        args.sequence,
+        cameras,
+        executable,
+        probe,
+        args.fps,
+        images,
     )
 
 

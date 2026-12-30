@@ -14,6 +14,43 @@ for table in original.metadata.sorted_tables:
 C = sa.Column
 T = sa.Text
 
+local_accounts = sa.Table(
+    "local_accounts",
+    metadata,
+    C("username", T, primary_key=True),
+    C("password_hash", T, nullable=False),
+    C("role", T, nullable=False),
+    C("can_search", sa.Boolean, nullable=False, server_default=sa.false()),
+    C("enabled", sa.Boolean, nullable=False, server_default=sa.true()),
+    sa.CheckConstraint("role IN ('admin','operator')"),
+)
+local_sessions = sa.Table(
+    "local_sessions",
+    metadata,
+    C("digest", T, primary_key=True),
+    C(
+        "username",
+        T,
+        sa.ForeignKey("local_accounts.username", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    C("expires_at", sa.DateTime(timezone=True), nullable=False),
+)
+local_access_events = sa.Table(
+    "local_access_events",
+    metadata,
+    C("id", sa.BigInteger, primary_key=True),
+    C(
+        "occurred_at",
+        sa.DateTime(timezone=True),
+        nullable=False,
+        server_default=sa.func.now(),
+    ),
+    C("actor", T, nullable=False),
+    C("action", T, nullable=False),
+    C("outcome", T, nullable=False),
+)
+
 sessions = sa.Table(
     "recording_sessions",
     metadata,

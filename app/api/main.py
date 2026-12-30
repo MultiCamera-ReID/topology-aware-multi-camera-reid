@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, Request
 
+from app.api.access import authorize, router as access
 from app.api.archive_imports import import_loop
 from app.api.archive_imports import router as archive_imports
 from app.api.archive_journey import router as archive_journey
@@ -105,7 +106,7 @@ app = FastAPI(
     title="Topology-Aware Multi-Camera Re-ID API",
     version="0.1.0",
     lifespan=lifespan,
-    dependencies=[Depends(enforce_site_access)],
+    dependencies=[Depends(authorize), Depends(enforce_site_access)],
 )
 
 
@@ -115,6 +116,7 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": "backend"}
 
 
+app.include_router(access)
 app.include_router(router)
 app.include_router(registry)
 app.include_router(discovery)

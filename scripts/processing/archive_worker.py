@@ -46,6 +46,8 @@ class Api:
             headers={"Content-Type": "application/json"},
             method=method,
         )
+        if key := os.getenv("PERSONREID_WORKER_KEY"):
+            request.add_header("Authorization", "Bearer " + key)
         try:
             with self.opener.open(request, timeout=timeout) as response:
                 raw = response.read()

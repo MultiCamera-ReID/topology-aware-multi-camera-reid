@@ -329,10 +329,12 @@ def search_times(site: UUID, db: SessionDep, image_only: bool = False):
             FROM eligible e JOIN ready USING(id)
             JOIN archive_sites s ON s.id=:site
             WHERE e.ends_at > e.starts_at
+              AND (:restricted=false OR e.camera_id=ANY(CAST(:assigned AS uuid[])))
         )
         SELECT day, min(starts_at) AS first, max(ends_at) AS last,
                min(min(starts_at)) OVER () AS earliest,
-               (SELECT count(*) FROM eligible) <= :limit AS within_limit
+               (SELECT count(*) FROM eligible WHERE :restricted=false OR
+                camera_id=ANY(CAST(:assigned AS uuid[]))) <= :limit AS within_limit
         FROM days GROUP BY day ORDER BY day DESC LIMIT 31
         """),
         {
@@ -340,6 +342,8 @@ def search_times(site: UUID, db: SessionDep, image_only: bool = False):
             "features": json.dumps(features),
             "required_stages": len(features) - 1,
             "limit": MAX_SEGMENTS,
+            "restricted": "operator_cameras" in db.info,
+            "assigned": list(db.info.get("operator_cameras", ())),
         },
     ).mappings().all()
     return {"dates": [dict(row) for row in rows]}
@@ -396,6 +400,12 @@ def searchable_coverage(site: UUID, db: SessionDep):
         """),
         {"site": site, "features": json.dumps(_features()), "required_stages": 2},
     ).mappings().all()
+    allowed = db.info.get("operator_cameras")
+    if allowed is not None:
+        fields = ("camera_id", "name", "eligible_seconds", "searchable_seconds",
+                  "gap_seconds", "latest_searchable")
+        return {"cameras": [{key: row[key] for key in fields}
+                            for row in rows if row["camera_id"] in allowed]}
     return {"cameras": [dict(row) for row in rows]}
 
 
