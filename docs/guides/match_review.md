@@ -45,7 +45,7 @@ From the repository root with the main environment active, run
 python -m scripts.evaluation.calibrate_links --data artifacts/scout
 ```
 
-The [recorded report](step12_metrics.json) identifies the frozen graph, feature
+The [recorded report](../../archive/project-history/reports/scout_product_review_metrics.json) identifies the frozen graph, feature
 cache, identity split, coefficients and timings. This exploratory experiment
 uses annotated SCOUT validation views as development data. It uses no sealed
 test footage. Hash-sort the 42 identities and alternate them between fitting

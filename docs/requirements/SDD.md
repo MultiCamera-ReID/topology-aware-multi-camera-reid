@@ -24,7 +24,7 @@ PostgreSQL runs with pgvector through Compose. Backend and UI startup depend on 
 
 ## Design constraints
 
-The design must not couple package imports to model loading, database connectivity, or UI startup. Keep topology switchable for controlled experiments. See [contracts and failure handling](../planning/phase_0.md).
+The design must not couple package imports to model loading, database connectivity, or UI startup. Keep topology switchable for controlled experiments. See [contracts and failure handling](../../archive/project-history/planning/scout_foundation_and_evaluation.md).
 
 ```mermaid
 flowchart LR

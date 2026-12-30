@@ -83,8 +83,8 @@ case "$action" in
         run preflight python scripts/setup/check_training.py
         run loaders python scripts/training/check_loaders.py
         grep -F 'queries, classes, cameras:' logs/loaders.txt | tail -1 | grep -Fx 'queries, classes, cameras: 187 301 8'
-        run synthetic python scripts/training/stage2.py
-        run smoke python scripts/training/stage1.py
+        run synthetic python scripts/training/finetune_image_encoder.py
+        run smoke python scripts/training/learn_prompts.py
         sha256sum scripts/training/*.py app/datasets/scout.py app/reid/metrics.py requirements-training.lock configs/models.yaml artifacts/scout/development.csv > logs/checked.sha256
         ;;
     stage1|stage2)

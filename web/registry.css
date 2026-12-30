@@ -1,0 +1,215 @@
+.registryPage {
+  margin: 0 auto;
+  max-width: 1080px;
+  padding: clamp(20px, 4vw, 56px);
+  color: #172d34;
+  background: #f4f7f7;
+  min-height: 100vh;
+}
+.registryPage fieldset { border: 0; padding: 0; min-width: 0 }
+.registryPage h1 { font-size: 32px; font-weight: 700; margin: 18px 0 }
+.registryPage h2 { font-size: 19px; font-weight: 650; margin: 20px 0 12px }
+.registryPage label, .registryPage form { display: grid; gap: 8px; font-size: 14px }
+.registryPage form { gap: 14px; margin-bottom: 16px }
+.registryPage input, .registryPage select, .registryPage textarea, .registryPage section {
+  border: 1px solid #cbd6d8;
+  border-radius: 8px;
+  background: white;
+  padding: 10px;
+  min-width: 0;
+  width: 100%;
+}
+.registryPage textarea { font: inherit; min-height: 72px; resize: vertical }
+.discoveryResults { display: grid; gap: 10px; margin-top: 14px }
+.topologyEdge { display: grid; gap: 6px; margin: 10px 0; padding: 12px;
+  border: 1px solid #dde5e6; border-radius: 8px; background: #fff }
+.topologyBounds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px }
+.discoveryResults form { border: 1px solid #dde5e6; border-radius: 8px; padding: 12px }
+.candidatePreview { display: grid; gap: 6px; justify-items: start }
+.candidatePreview img { max-width: min(480px, 100%); height: auto; border-radius: 6px; background: #172d34 }
+.registryPage section { padding: 0 20px 20px }
+.registryPage a, .registryPage button, .registryBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.registryPage button {
+  background: #09675f;
+  color: white;
+  padding: 10px 14px;
+  border-radius: 7px;
+  font-size: 14px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.registryPage button:disabled { opacity: .6; cursor: wait }
+.registryBar { margin-bottom: 22px; align-items: end; flex-wrap: wrap }
+.registryGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px }
+.registryPage .registryRow {
+  background: white;
+  color: #172d34;
+  width: 100%;
+  margin-top: 8px;
+  text-align: left;
+  border: 1px solid #dde5e6;
+}
+.registryRow span { margin-left: auto }
+.registryPage .registryRow[aria-pressed=true] { background: #ddf4ef; border-color: #09675f }
+.registryPage [role=alert] { color: #9f241c; padding: 12px 0 }
+.guidedArchive { margin-bottom: 20px }
+.guidedArchive h3 { margin: 0; font-weight: 650 }
+.guidedArchive strong { overflow-wrap: anywhere }
+.archiveSteps {
+  display: flex;
+  flex-wrap: wrap;
+  list-style: none;
+  gap: 8px;
+  padding: 0;
+  margin: 16px 0;
+}
+.archiveSteps li {
+  border: 1px solid #cbd6d8;
+  padding: 6px 12px;
+  border-radius: 16px;
+  font-size: 14px;
+}
+.archiveSteps li[aria-current=step] {
+  background: #ddf4ef;
+  border-color: #09675f;
+  color: #144c47;
+  font-weight: 650;
+}
+.archiveFolderForm { max-width: 660px }
+.setupFolderBrowser {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #cbd6d8;
+  border-radius: 8px;
+  padding: 12px;
+}
+.setupFolderBrowser ul { max-height: 14rem; overflow: auto; list-style: none; margin: 0; padding: 0 }
+.setupFolderBrowser li + li { margin-top: 5px }
+.setupCameraRow { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px }
+.setupBulk { margin: 12px 0; padding: 12px; border: 1px solid #cbd6d8; border-radius: 8px }
+.setupCameraPreview { display: block; width: 100%; margin: 8px 0; background: #172d34; border-radius: 8px }
+.setupHelp { padding: 8px 0 }
+.setupHelp summary { color: #155b54; cursor: pointer; font-weight: 600 }
+.setupHelp p { margin: 8px 0 }
+.setupActions, .archiveScanSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.archiveScanSummary span {
+  padding: 7px 12px;
+  background: #f0f6f5;
+  border-radius: 6px;
+}
+.registryPage button.setupSecondary {
+  color: #155b54;
+  background: #fff;
+  border: 1px solid #a8c7c1;
+  width: fit-content;
+}
+.guidedMappings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px }
+.guidedFiles { max-height: 28rem; overflow: auto }
+.registryPage .guidedCheck { display: flex; align-items: center; gap: 8px; margin: 8px 0 }
+.registryPage .guidedCheck input { width: auto }
+@media(max-width: 700px) {
+  .registryGrid { grid-template-columns: minmax(0,1fr) }
+  .topologyBounds { grid-template-columns: minmax(0,1fr) }
+}
+/* Keep the everyday path short, with recorder details below the summary. */
+.registryPage {padding:clamp(12px,2.5vw,30px); max-width:1160px}
+.registryPage h1 {margin:0 0 16px}
+.registryPage .guidedArchive,.registryPage .firstSite {padding:18px 22px;border-radius:16px;border-color:#d1e2df;margin-bottom:14px}
+.folderHeading,.folderRow,.adminModes {display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between}
+.registryPage .folderHeading h2,.registryPage .archive-ops h2 {margin:0}
+.folderRow {padding:12px 0 6px}
+.folderRow>div {display:grid;gap:4px;min-width:0;flex:1 1 175px}
+.folderRow small,.registryPage .guidedArchive small {color:#476467;line-height:1.5}
+.folderBadge {color:#116354;background:#ddf6ec;border-radius:18px;padding:5px 11px;font-weight:600;font-size:13px}
+.folderBadge::before {content:"";display:inline-block;border-radius:50%;background:#179974;width:8px;height:8px;margin-right:7px}
+.folderDetails>summary {cursor:pointer;color:#17655e;font-weight:600;font-size:14px;padding:8px 0 2px}
+.registryPage .archiveFolderForm {margin:12px 0;max-width:760px}
+.registryPage .archiveFolderForm button,.registryPage .guidedArchive form>button {width:fit-content}
+.connectionProgress {display:grid;gap:6px;padding:10px 0}
+.connectionProgress progress {width:100%;accent-color:#117469}
+.registryPage .archive-ops {padding:16px 20px;margin:0 0 16px;border-radius:16px;border-color:#d1e2df}
+.registryPage .indexStatus {font-weight:650;color:#17645e}
+.indexRecovery {padding:10px 14px;background:#fff7e7;color:#624915;border-radius:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.indexRecovery p {flex:1 1 240px;margin:0}
+.registryPage .index-camera .cameraEdit {font-size:13px;background:white;color:#11665f;padding:5px 0;width:fit-content}
+.siteAdmin {width:min(440px,94vw);margin:auto;padding:22px;background:white;color:#183837;border:1px solid #d2e4df;border-radius:18px}
+.siteAdmin::backdrop {background:#092b3080}
+.siteAdmin button,.siteForm button {padding:10px 14px;border-radius:9px;background:#e8f5f1;color:#14594f;font-weight:600;cursor:pointer}
+.siteForm button,.adminModes button[aria-pressed=true] {background:#106b62;color:white}
+.siteForm button:disabled {opacity:.5;cursor:default}
+.adminModes {justify-content:flex-start;margin:16px auto}
+.siteForm,.siteForm label {display:grid;gap:8px}
+.siteForm {gap:16px;margin-top:16px}
+.siteForm input {padding:10px;border:1px solid #b9cdca;border-radius:8px;width:100%;min-width:0}
+.siteForm .zoneConfirm,.registryPage .zoneConfirm {display:flex;align-items:center;gap:10px}
+.siteForm .zoneConfirm input {width:18px;height:18px;accent-color:#106b62}
+.siteForm [role=alert]{color:#913322}
+@media(max-width:700px){
+  .registryPage h1 {font-size:23px;margin-bottom:10px}
+  .registryPage .guidedArchive,.registryPage .archive-ops {padding:12px}
+  .registryPage .folderHeading h2 {font-size:17px}
+  .registryPage .folderHeading button {padding:8px}
+  .registryPage .archive-ops>.ops-line>a {font-size:13px}
+  .registryPage .index-overview {padding:10px}
+  .folderRow {font-size:14px}
+  .folderRow small {font-size:12px}
+  .arc .desk .bar {gap:8px;padding:9px 12px}
+  .arc .desk .bar select {max-width:calc(100% - 95px);text-overflow:ellipsis}
+  .arc .desk .bar > span {order:5;font-size:12px}
+}
+
+.registryPage .index-camera:not(.selecting) { grid-template-columns: minmax(0, 1fr) auto; }
+.registryPage .setup-management {
+  margin-block: 18px;
+  border: 1px solid #d1dfdf;
+  border-radius: 12px;
+  padding: 14px;
+  background: white;
+}
+.registryPage .setup-management > summary,
+.registryPage .camera-timing > summary,
+.registryPage .index-live summary,
+.registryPage .index-extra summary {
+  cursor: pointer;
+  color: #10665e;
+  font-weight: 650;
+}
+.registryPage .setup-management > summary small { display: inline-block; margin-inline-start: 8px; }
+.registryPage .registryGrid { margin-top: 12px; }
+.registryPage .index-overview small,
+.registryPage .camera-timing small { display: block; }
+.registryPage .index-camera .camera-timing { margin-top: 4px; min-width: 0; }
+.registryPage .index-camera .camera-timing[open] { padding: 10px; background: #f4f9f8; border-radius: 10px; }
+.registryPage .camera-timing[open] summary,
+.registryPage .index-live-steps[open] summary { margin-bottom: 8px; }
+.registryPage .index-live-steps { width: 100%; min-width: 0; }
+.stage-times { list-style: none; padding: 0; margin: 8px 0; }
+.stage-times li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid #d3e4e0;
+}
+.stage-times li b { color: #135c54; font-variant-numeric: tabular-nums; }
+.registryPage .camera-tools { gap: 8px; }
+.registryPage .camera-tools h3 { margin-right: auto; }
+.registryPage .camera-tools button { background: white; color: #11665f; border: 1px solid #b1d1c9; }
+.registryPage .camera-tools button[aria-pressed=true] { background: #deefea; }
+@media(max-width: 600px) {
+  .registryPage .stage-times li > div { width: 100%; }
+  .registryPage .index-camera .ops-line { align-items: start; }
+  .registryPage .camera-tools h3 { flex-basis: 100%; }
+  .registryPage .index-camera .index-switch { align-self: start; }
+}

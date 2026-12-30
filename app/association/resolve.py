@@ -47,6 +47,8 @@ def incompatible(graph, a, b):
     span = min(a.end, b.end) - max(a.start, b.start)
     if a.camera == b.camera:
         return span >= 0
+    if graph is None:
+        return False
     first, second = sorted((a, b), key=lambda v: (v.start + v.end, v.camera))
     edit = graph.get_edge_data(first.camera, second.camera, {}).get("override")
     if edit:

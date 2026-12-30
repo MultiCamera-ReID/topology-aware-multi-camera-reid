@@ -110,11 +110,11 @@ The outer archive contains four inner ZIPs, the launcher, both guides and SHA256
 | `app/datasets/scout.py` | SCOUT dataset adapter |
 | `scripts/setup/check_training.py` | CUDA availability and gradient check |
 | `scripts/training/check_loaders.py` | Data loaders, shapes and sampling |
-| `scripts/training/stage1.py` | Prompt learning |
-| `scripts/training/stage2.py` | Visual fine-tuning, validation and best-checkpoint selection |
+| `scripts/training/learn_prompts.py` | Prompt learning |
+| `scripts/training/finetune_image_encoder.py` | Visual fine-tuning, validation and best-checkpoint selection |
 | `scripts/training/scout_gpu.sh` | Launcher copied next to the ZIPs |
 | `scripts/processing/import_encoder.py` | Inference checkpoint importer on the application workstation |
-| `docs/guides/phase_7_1_encoder_handoff.md` | Integration and comparison instructions |
+| `docs/guides/clipreid_checkpoint_handoff.md` | Integration and comparison instructions |
 
 ## 5. Operator quick reference
 
@@ -169,7 +169,7 @@ The loader checks batches shaped `[16, 3, 256, 128]` and four identities with fo
 
 ## 6. Stage 1 — Prompt learning
 
-Run `bash scout_gpu.sh stage1 16`. The underlying training command inside the prepared environment is `python scripts/training/stage1.py --train --batch 16`. Use the launcher consistently so it records the prompt checksum required for Stage 2.
+Run `bash scout_gpu.sh stage1 16`. The underlying training command inside the prepared environment is `python scripts/training/learn_prompts.py --train --batch 16`. Use the launcher consistently so it records the prompt checksum required for Stage 2.
 
 The image and text encoders remain frozen. The trainer caches image features and learns continuous context vectors in the prompt template “A photo of a X X X X person.” Each X represents a learned vector. A bidirectional image-text objective aligns the features with prompts for the same identity.
 
@@ -188,7 +188,7 @@ Outputs under `scout-run/artifacts/scout/stage1/` include `features.pt` for cach
 
 ## 7. Stage 2 — Visual encoder fine-tuning
 
-Run `bash scout_gpu.sh stage2 16`. The underlying command is `python scripts/training/stage2.py --train --batch 16`.
+Run `bash scout_gpu.sh stage2 16`. The underlying command is `python scripts/training/finetune_image_encoder.py --train --batch 16`.
 
 The trainer verifies the completed Stage 1 checkpoint, prompt shape, label map, data manifest, source revision and base weights. It creates frozen text prototypes, then updates the visual encoder and identity heads using smoothed identity classification, batch-hard triplet loss and image-to-text classification.
 
@@ -260,7 +260,7 @@ The archive contains logs, both training histories, frozen validation metrics, m
 
 1. Verify the result checksum before extracting the trusted archive. On Linux, run `sha256sum -c clipreid-result-<timestamp>.tar.gz.sha256` in the directory containing both files, substituting the actual filename.
 2. Copy the extracted `best_visual.pt` and `reload.json` from `artifacts/scout/stage2/` into the application's private `artifacts/incoming/` directory. Leave the original ViT-B/16 weights intact.
-3. Follow `docs/guides/phase_7_1_encoder_handoff.md` to register the new model. Verify fresh-process reload and equivalent embeddings on fixed validation crops within a documented tolerance.
+3. Follow `docs/guides/clipreid_checkpoint_handoff.md` to register the new model. Verify fresh-process reload and equivalent embeddings on fixed validation crops within a documented tolerance.
 4. Re-encode a small saved validation run first. Then evaluate all eight validation cameras using the same detections, tracks and crops. Keep each model's embeddings in its own run. Connect the SCOUT SSD for scoring.
 5. Compare retrieval results, association metrics, false merges, splits, journeys and runtime. Preserve the frozen application until both members review the evidence. Keep the sealed test closed until the final evaluation protocol is locked.
 

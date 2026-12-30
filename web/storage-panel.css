@@ -1,0 +1,143 @@
+.storage-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 14px 24px;
+  margin: 6px 0;
+}
+.storage-metrics dt { margin-bottom: 4px; }
+.storage-metrics dd { margin: 0; }
+.storage-metrics progress {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  accent-color: #0e665c;
+}
+.storage-overview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+.storage-limit-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #e3f5ef;
+  color: #0e5a50;
+}
+.storage-limit-pill[data-state="disk"] {
+  background: #fde8e8;
+  color: #8b2528;
+}
+.storage-limit-pill[data-state="site"] {
+  background: #fff1d8;
+  color: #7d4e14;
+}
+.storage-limit-pill[data-state="unknown"] {
+  background: #edf1f2;
+  color: #3f555c;
+}
+.storage-primary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+  margin: 12px 0;
+}
+.storage-area {
+  border: 1px solid #d6e4e4;
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #f9fdfc;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.storage-area h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #132f36;
+}
+.storage-area p {
+  margin: 0;
+}
+.storage-area progress {
+  width: 100%;
+  accent-color: #0e665c;
+}
+.storage-breakdown {
+  display: grid;
+  gap: 6px;
+  margin-top: 2px;
+}
+.storage-stack-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #dfe9e9;
+}
+.storage-bar-features {
+  background: #0e665c;
+}
+.storage-bar-thumbs {
+  background: #2f8cb8;
+}
+.storage-stack-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12px;
+  color: #3e5860;
+}
+.storage-stack-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.storage-stack-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.storage-warning-inline {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff4df;
+  color: #7c4d12;
+  font-size: 13px;
+  font-weight: 600;
+}
+.storage-preview-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 10px 18px;
+  margin: 10px 0;
+}
+.storage-preview-summary dt {
+  font-size: 12px;
+  font-weight: 700;
+  color: #486168;
+}
+.storage-preview-summary dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+.storage-disclosure {
+  min-width: 0;
+  border: 1px solid #cfdfdf;
+  border-radius: 10px;
+  background: #f8fcfb;
+  padding: 12px;
+}
+.storage-disclosure > summary { font-weight: 700; }
+.storage-disclosure[open] > summary { margin-bottom: 12px; }
+.storage-disclosure > .ops-card + .ops-card { margin-top: 12px; }
+.storage-disclosure select,
+.storage-disclosure input { max-width: 100%; }

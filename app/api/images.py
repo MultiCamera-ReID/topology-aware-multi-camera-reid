@@ -13,10 +13,11 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.contracts import Search
 from app.api.runs import SessionDep, fetch, history
-from app.storage import schema_v1 as db
+from app.storage import legacy_run_schema as db
 
 router = APIRouter(prefix="/v1")
 pending = {}
+ARCHIVE_CLAIM_SECONDS = 5
 
 
 @router.post("/image-worker/poll")
@@ -25,13 +26,26 @@ async def poll():
 
 
 @router.post("/semantic-worker/poll")
-async def semantic_poll():
-    return claim(True)
+async def semantic_poll(
+    photos: bool = False, appearance: bool = False, text_jobs: bool = True
+):
+    return claim(True, photos, appearance, text_jobs)
 
 
-def claim(semantic):
+def claim(semantic, photos=False, appearance=False, text_jobs=True):
     for token, (job, future) in pending.items():
-        if job and (job["action"] == "text") == semantic and not future.done():
+        if not job or future.done():
+            continue
+        archive_photo = (
+            job["action"] == "detect" and job["model_id"] == "archive-person"
+        )
+        if job["action"] == "archive-appearance":
+            eligible = appearance
+        elif job["action"] == "text":
+            eligible = semantic and text_jobs
+        else:
+            eligible = not semantic or (photos and archive_photo)
+        if eligible:
             pending[token] = (None, future)
             return dict(token=token, **job)
 
@@ -43,7 +57,7 @@ async def finish(token: UUID, result: dict):
         future.set_result(result)
 
 
-async def infer(image, model_id, action):
+async def infer(image, model_id, action, *, archive_query=False):
     worker = "Text" if action == "text" else "Image"
     if len(pending) >= 3:
         raise HTTPException(429, f"{worker} worker busy. Try again shortly.")
@@ -54,6 +68,20 @@ async def infer(image, model_id, action):
         future,
     )
     try:
+        if (
+            archive_query
+            or action == "archive-appearance"
+            or model_id == "archive-person"
+        ):
+            # Keep the original future alive if a worker has claimed it and is
+            # still loading a model or calculating the result.
+            await asyncio.wait({future}, timeout=ARCHIVE_CLAIM_SECONDS)
+            if not future.done() and pending[token][0] is not None:
+                raise HTTPException(
+                    503,
+                    "The archive search worker did not pick up this request. "
+                    "Start the archive search worker for this server and retry.",
+                )
         result = await asyncio.wait_for(future, 120)
     except TimeoutError as exc:
         raise HTTPException(

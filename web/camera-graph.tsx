@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { readStorage } from "./browser-storage";
 import { useData } from "./evidence";
 import { RecordingPicker } from "./recording-picker";
 import { runs } from "./recordings";
@@ -57,7 +58,7 @@ export function CameraGraph({ requested }: { requested: string | null }) {
   }, []);
   const current =
     list?.find(
-      (j) => j.id === (requested || localStorage.getItem("scout.run")),
+      (j) => j.id === (requested || readStorage("local", "scout.run")),
     ) ??
     list?.find((j) => j.payload.mode === "saved") ??
     list?.[0];

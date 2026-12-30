@@ -1,9 +1,11 @@
+import { readStorage, writeStorage } from "./browser-storage";
 import { RecordingPicker } from "./recording-picker";
 import { get, runs } from "./recordings";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Navigation, Preview, previewPage } from "./preview";
 import { Sessions } from "./sessions";
+import { Archive, archivePage } from "./archive";
 import {
   ChevronLeft,
   ChevronRight,
@@ -25,6 +27,7 @@ import {
   Grid3X3,
   Clock3,
   Film,
+  Search,
 } from "lucide-react";
 import "@fontsource-variable/inter";
 import "./style.css";
@@ -441,7 +444,7 @@ function App() {
   const [error, setError] = useState(false);
   const [attempt, retry] = useState(0);
   const [id, select] = useState(
-    params.get("run") || localStorage.getItem("scout.run") || "",
+    params.get("run") || readStorage("local", "scout.run") || "",
   );
   const run =
     list?.find((r) => r.id === id) ??
@@ -470,7 +473,7 @@ function App() {
   }, [list, busy, error]);
   useEffect(() => {
     if (run) {
-      localStorage.setItem("scout.run", run.id);
+      writeStorage("local", "scout.run", run.id);
       if (new URLSearchParams(location.search).get("run") !== run.id)
         history.replaceState(null, "", "?run=" + run.id);
     }
@@ -495,11 +498,16 @@ function App() {
           </div>
           {run && !error && (
             <div className="flex flex-wrap gap-3">
+              <a className="solid" href="/investigate">
+                <Search />
+                Search archive
+              </a>
               <a className="solid" href="/sessions">
                 <UploadCloud />
                 Upload videos
               </a>
               <RecordingPicker list={list ?? []} run={run} choose={select} />
+              <a href="/registry">Camera registry</a>
             </div>
           )}
         </div>
@@ -515,11 +523,16 @@ function App() {
           />
         ) : !run ? (
           <Notice icon={<UploadCloud />} title="Add your camera footage">
-            <p>Create a recording session and review your camera videos.</p>
+            <p>Search a configured camera archive, or use the legacy upload workflow.</p>
+            <a className="solid" href="/investigate">
+              <Search />
+              Search archive
+            </a>
             <a className="solid" href="/sessions">
               <UploadCloud />
               Upload videos
             </a>
+            <a href="/registry">Camera registry</a>
             <button onClick={() => retry(attempt + 1)}>
               <RefreshCw />
               Check for recordings
@@ -613,7 +626,9 @@ function ReviewRoute() {
   );
 }
 createRoot(document.getElementById("root")!).render(
-  location.pathname === "/release" ? (
+  archivePage ? (
+    <Archive />
+  ) : location.pathname === "/release" ? (
     <Release />
   ) : location.pathname === "/sessions" ? (
     <Sessions leave={() => location.assign("/")} />

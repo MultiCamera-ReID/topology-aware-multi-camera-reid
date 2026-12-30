@@ -12,7 +12,7 @@ assignees: ""
 
 ## V1 phase
 
-<!-- Which phase or milestone in docs/planning/07_v1_incremental_implementation_plan.md does this belong to? -->
+<!-- Which phase or milestone in archive/project-history/planning/incremental_implementation_plan.md does this belong to? -->
 
 ## Scope
 

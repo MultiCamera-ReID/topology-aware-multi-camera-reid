@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app.api.contracts import Camera
 from app.api.runs import SessionDep, fetch
 from app.storage import recordings as rec
-from app.storage import schema_v1 as db
+from app.storage import legacy_run_schema as db
 
 router = APIRouter(prefix="/v1/runs/{rid}/playback")
 ROOT = Path("artifacts/playback")

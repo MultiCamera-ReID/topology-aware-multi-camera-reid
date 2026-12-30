@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.pipeline.reuse import check_parent, crop_digest
 from app.pipeline.verify import lines, verify
 from app.reid.registry import fingerprint, resolve
-from app.storage import schema_v1 as db
+from app.storage import legacy_run_schema as db
 from app.topology.geometry import digest
 from app.topology.versions import CALIBRATED, MANUAL, check_run, decode, version
 

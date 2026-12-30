@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.api.maps import result, revision
 from app.api.runs import Limit, Offset, SessionDep, fetch, topology
 from app.association.resolve import MARGIN, MIN_SCORE, VARIANTS, link_barrier
-from app.storage import schema_v1 as db
+from app.storage import legacy_run_schema as db
 from app.topology.revisions import Hash, overlay
 from app.topology.scoring import View, score
 from app.topology.versions import decode

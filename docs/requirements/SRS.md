@@ -27,7 +27,7 @@ The system shall provide an offline-first baseline for associating people observ
 
 ## Research deliverable
 
-Use SCOUT for evaluation only. Build the full application with frozen CLIP first. Defer adaptation to the final development step using independent training data. Compare frozen CLIP, fine-tuned appearance, time, directed camera adjacency and combined scoring. Support simultaneous views and unseen routes. Show ranked results and explainable journeys on reserved faculty footage. See the [protocol](../planning/phase_0.md).
+Use SCOUT for evaluation only. Build the full application with frozen CLIP first. Defer adaptation to the final development step using independent training data. Compare frozen CLIP, fine-tuned appearance, time, directed camera adjacency and combined scoring. Support simultaneous views and unseen routes. Show ranked results and explainable journeys on reserved faculty footage. See the [protocol](../../archive/project-history/planning/scout_foundation_and_evaluation.md).
 
 ## Explicit exclusions
 

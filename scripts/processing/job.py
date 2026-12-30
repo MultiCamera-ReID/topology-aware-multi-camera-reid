@@ -159,7 +159,7 @@ def execute(client, rid, settings, *, queued=False):
                     *args,
                     *(["--model-id", request.encoder_id] if request.encoder_id else []),
                     "--config",
-                    "configs/pipeline_phase51.yaml",
+                    "configs/pipeline_scout_tracking.yaml",
                     "--output",
                     track.parent,
                     "--run-id",
