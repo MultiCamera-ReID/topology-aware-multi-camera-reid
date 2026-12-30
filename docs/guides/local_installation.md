@@ -1,6 +1,15 @@
 # Local installation and offline startup
 
-This Windows CPU package runs the archive UI and API on loopback, PostgreSQL in Docker and one foreground worker. Use a trusted local account for this candidate. Multi-user permissions belong to M16 I2.
+This Windows CPU package runs the archive UI and API on loopback, PostgreSQL in Docker and one foreground worker. Use a trusted local account for this candidate.
+
+## Searching during indexing
+
+The normal launcher starts one process with separate loops for interactive queries and indexing. Keep its terminal open. Search already prepared intervals while new footage is being indexed. A first query may wait for models to load. The loops share frozen models to avoid duplicating weights. Camera evidence, coverage and permissions still limit results.
+
+- **Pausing after the current job** means the worker can finish its current stage. Search stays available. **Resume all** restarts scheduling.
+- **Stop waiting** closes the current review request. An inference already running may finish. Retry the review to reuse the submitted search.
+- **Search is busy** means the service is handling other work or recently checked in. Wait briefly and retry. **No recent contact** means the API has not seen a compatible poll recently. Verify the foreground terminal and server address. A services-only start does not start a worker.
+- For diagnostics, the API logs pickup time in milliseconds by action without logging query text or image data. A recent indexing heartbeat alone does not prove that interactive polling works.
 
 ## Prepare the package
 

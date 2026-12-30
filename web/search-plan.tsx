@@ -186,9 +186,11 @@ const api = async <T,>(
   method = "GET",
   body?: object,
   headers: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<T> => {
   const response = await fetch(path, {
     method,
+    signal,
     headers: { "Content-Type": "application/json", ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -448,7 +450,8 @@ export function SearchPlan({
   }
   const [searchResults, setSearchResults] = useState<SearchResults>();
   const key = useRef({plan:"",value:""});
-  const liveResults = useRef<{request:string; promise:Promise<SearchResults>} | undefined>(undefined);
+  const liveResults = useRef<{request:string; promise:Promise<SearchResults>; controller:AbortController} | undefined>(undefined);
+  const [waitingFor, setWaitingFor] = useState("");
   const submitted = useRef({request:"",headers:{} as Record<string,string>});
   const [needsPhoto, requirePhoto] = useState(false);
   const [showOrigin, setShowOrigin] = useState(Boolean(capture));
@@ -1107,13 +1110,19 @@ export function SearchPlan({
         }
         // Share in-flight ranking across workspace changes. Later visits replay the saved IDs.
         if (liveResults.current?.request !== requestId) {
+          const controller = new AbortController();
           const promise = api<SearchResults>(
             `/v2/sites/${siteId}/search-requests/${requestId}/results`,
             "GET", undefined, submitted.current.request === requestId ? submitted.current.headers : {},
+            controller.signal,
           ).finally(() => {
-            if (liveResults.current?.request === requestId) liveResults.current = undefined;
+            if (liveResults.current?.controller === controller) {
+              liveResults.current = undefined;
+              setWaitingFor("");
+            }
           });
-          liveResults.current = {request:requestId,promise};
+          liveResults.current = {request:requestId,promise,controller};
+          setWaitingFor(requestId);
         }
         const completed = await liveResults.current.promise;
         if (!stopped) {
@@ -1126,7 +1135,9 @@ export function SearchPlan({
       } catch (reason) {
         finished = true;
         if (!stopped) {
-          setResultIssue(String(reason).replace(/^Error: /,""));
+          setResultIssue(reason instanceof DOMException && reason.name === "AbortError"
+            ? "Stopped waiting. Retry to reopen this search."
+            : String(reason).replace(/^Error: /,""));
           setSearchResults(undefined);
         }
       } finally {
@@ -1794,6 +1805,7 @@ export function SearchPlan({
               <h2>
                 {journeyOpen && activeLock?.journeyId ? "Saved journey"
                   : resultIssue ? (/expired/i.test(resultIssue) ? "Expired" : "Review unavailable")
+                  : waitingFor === requestId ? "Searching indexed footage"
                   : searchResults?.status === "completed" && !searchResults.results.length ? "No matches"
                   : !phase && !searchResults ? "Loading review"
                   : reviewStatus(phase, phase === "expired", searchResults?.status === "partial_results",
@@ -1802,6 +1814,12 @@ export function SearchPlan({
             </div>
             <span className="status-pill">{inputLabel(saved?.input_mode)}</span>
           </div>
+          {waitingFor && waitingFor === requestId && <div className="plan-note" role="status">
+            Checking matches. The first search may take longer while models load.{" "}
+            <button className="watch" onClick={() => {
+              if (liveResults.current?.request === requestId) liveResults.current.controller.abort();
+            }}>Stop waiting</button>
+          </div>}
           {resultIssue && <div role="alert" className="plan-note">{resultIssue}{" "}
             {!/expired/i.test(resultIssue) && <button className="watch" onClick={()=>{setResultIssue("");setPhase("");refreshNow(n=>n+1);}}>Retry review</button>}
           </div>}

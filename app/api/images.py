@@ -1,6 +1,8 @@
 """Ephemeral handoff to the trusted loopback worker. One API process."""
 
 import asyncio
+import logging
+import time
 from base64 import b64encode
 from collections import defaultdict
 from typing import Literal
@@ -18,6 +20,10 @@ from app.storage import legacy_run_schema as db
 router = APIRouter(prefix="/v1")
 pending = {}
 ARCHIVE_CLAIM_SECONDS = 5
+ARCHIVE_BUSY_SECONDS = 20
+last_poll = {}
+queued_at = {}
+log = logging.getLogger("uvicorn.error")
 
 
 @router.post("/image-worker/poll")
@@ -29,6 +35,13 @@ async def poll():
 async def semantic_poll(
     photos: bool = False, appearance: bool = False, text_jobs: bool = True
 ):
+    for action, supported in (
+        ("text", text_jobs),
+        ("detect", photos),
+        ("archive-appearance", appearance),
+    ):
+        if supported:
+            last_poll[action] = time.monotonic()
     return claim(True, photos, appearance, text_jobs)
 
 
@@ -47,6 +60,12 @@ def claim(semantic, photos=False, appearance=False, text_jobs=True):
             eligible = not semantic or (photos and archive_photo)
         if eligible:
             pending[token] = (None, future)
+            if token in queued_at:
+                log.info(
+                    "Search pickup action=%s wait_ms=%.1f",
+                    job["action"],
+                    (time.monotonic() - queued_at[token]) * 1000,
+                )
             return dict(token=token, **job)
 
 
@@ -57,7 +76,7 @@ async def finish(token: UUID, result: dict):
         future.set_result(result)
 
 
-async def infer(image, model_id, action, *, archive_query=False):
+async def infer(image, model_id, action, *, archive_query=False, request=None):
     worker = "Text" if action == "text" else "Image"
     if len(pending) >= 3:
         raise HTTPException(429, f"{worker} worker busy. Try again shortly.")
@@ -73,15 +92,29 @@ async def infer(image, model_id, action, *, archive_query=False):
             or action == "archive-appearance"
             or model_id == "archive-person"
         ):
-            # Keep the original future alive if a worker has claimed it and is
-            # still loading a model or calculating the result.
-            await asyncio.wait({future}, timeout=ARCHIVE_CLAIM_SECONDS)
-            if not future.done() and pending[token][0] is not None:
-                raise HTTPException(
-                    503,
-                    "The archive search worker did not pick up this request. "
-                    "Start the archive search worker for this server and retry.",
-                )
+            queued_at[token] = time.monotonic()
+            while not future.done():
+                elapsed = time.monotonic() - queued_at[token]
+                if request is not None and await request.is_disconnected():
+                    raise HTTPException(499, "Search review closed.")
+                if pending[token][0] is not None and elapsed >= ARCHIVE_CLAIM_SECONDS:
+                    busy = any(
+                        job is None and not f.done() for job, f in pending.values()
+                    )
+                    if not busy or elapsed >= ARCHIVE_BUSY_SECONDS:
+                        recent = (
+                            time.monotonic() - last_poll.get(action, float("-inf")) < 10
+                        )
+                        message = (
+                            "Search is busy. Retry this review shortly."
+                            if busy or recent
+                            else "The search worker did not pick up this request. "
+                            "No recent contact. Check the local worker and retry."
+                        )
+                        raise HTTPException(503, message)
+                if elapsed >= 50:
+                    raise HTTPException(503, "Search took too long. Retry this review.")
+                await asyncio.wait({future}, timeout=min(0.25, ARCHIVE_CLAIM_SECONDS))
         result = await asyncio.wait_for(future, 120)
     except TimeoutError as exc:
         raise HTTPException(
@@ -89,6 +122,9 @@ async def infer(image, model_id, action, *, archive_query=False):
         ) from exc
     finally:
         pending.pop(token, None)
+        queued_at.pop(token, None)
+        if not future.done():
+            future.cancel()
     if result.get("error"):
         raise HTTPException(503, result["error"])
     if result.get("model_id") != model_id:

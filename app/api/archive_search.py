@@ -142,7 +142,9 @@ async def query_vectors(site, http, parsed, photo, appearance_model):
         async with asyncio.timeout(50 if photo else None):
             if photo:
                 crop = await run_in_threadpool(encode_crop, photo)
-                encoded = await infer(crop, appearance_model[0], "archive-appearance")
+                encoded = await infer(
+                    crop, appearance_model[0], "archive-appearance", request=http
+                )
                 if encoded.get("preprocessing") != appearance_model[1]:
                     raise HTTPException(
                         409, "Appearance preprocessing changed. Check the worker."
@@ -155,6 +157,7 @@ async def query_vectors(site, http, parsed, photo, appearance_model):
                     MODEL,
                     "text",
                     archive_query=True,
+                    request=http,
                 )
                 vector = checked_vector(query, 512)
     except TimeoutError as error:

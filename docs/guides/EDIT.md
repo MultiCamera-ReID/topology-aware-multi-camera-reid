@@ -958,11 +958,11 @@ Add new items below as the product review continues. Use `Proposed` until the us
 
 ## M16 operator findings
 
-These 11 entries are the current testing batch. None is accepted as complete. See the [implementation checklist](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#m16-operator-improvements) for dependencies and later release checks.
+These 11 entries are the current testing batch. U1 passed local verification for EDIT-065. All other entries remain open. See the [implementation checklist](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#m16-operator-improvements) for dependencies and later release checks.
 
 | Work | Findings | Planned stage |
 |---|---|---|
-| Search while indexing | EDIT-065 | U1 |
+| Search while indexing | EDIT-065 | U1 verified locally |
 | Folder recognition and synchronized registration | EDIT-059, EDIT-060 | U2 |
 | Connection speed and visible progress | EDIT-061 | U3 |
 | Time selection and search review | EDIT-063, EDIT-064 | U4 |
@@ -1058,16 +1058,16 @@ The white-shirt search showed “8 cameras”, “12% searchable” and gaps on 
 
 ### EDIT-065 - Keep search responsive during background indexing
 
-**Open | High priority | Search availability**
+**Locally verified | U1 | [Evidence and limits](search_during_indexing.md)**
 
 The operator submitted the white-shirt search against available footage while indexing continued. Both result requests returned HTTP 503 at 10:53:55 and 10:54:07 UTC on 30 December 2026. “Review unavailable” instructed the operator to start a worker that was already running.
 
 The installed launcher runs one combined worker. It checks for interactive requests between jobs. Logs showed consecutive polls at 10:46:01, 10:49:17 and 10:53:19 UTC, followed by another processing claim. The API discards unclaimed requests after five seconds. Search can therefore fail even with fully prepared footage.
 
-- [ ] Give interactive requests reliable processing capacity during long indexing jobs. Evaluate a dedicated query worker or bounded indexing batches under the supported CPU and memory limits.
-- [ ] Distinguish busy, offline and failed states. Show waiting progress, cancellation and a retry that preserves the original scope without duplicating work. Reserve restart guidance for verified outages.
-- [ ] Run text, photo and combined searches repeatedly during tracking, appearance and semantic indexing. Record pickup and completion times, memory and indexing progress. Confirm no missed requests on the supported workload, including during model startup.
-- [ ] Test a stopped worker and recovery separately. Keep partial coverage visible and distinguish service failures from zero matches.
+- [x] Give interactive requests reliable processing capacity during long indexing jobs. Evaluate a dedicated query worker or bounded indexing batches under the supported CPU and memory limits.
+- [x] Distinguish busy, offline and failed states. Show waiting progress, cancellation and a retry that preserves the original scope without duplicating work. Reserve restart guidance for verified outages.
+- [x] Run text, photo and combined searches repeatedly during tracking, appearance and semantic indexing. Record pickup and completion times, memory and indexing progress. Confirm no missed requests on the supported workload, including during model startup.
+- [x] Test a stopped worker and recovery separately. Keep partial coverage visible and distinguish service failures from zero matches.
 
 **Follow-up evidence.** Pause all succeeded while the current text indexing job continued. Three more result requests returned 503 before polling resumed. Show “Pausing after the current job” separately from “Paused”. Retest the transition with a real search. Resumed polling alone does not prove successful results.
 

@@ -1,8 +1,8 @@
 # PersonReId master roadmap and implementation plan
 
-**You are here · 30 December 2026 · M16 in progress → U1 next.** The first operator review is complete. It identified 11 changes. The most urgent problem is that searching already indexed footage can fail while the same worker is indexing other footage. Further camera map feedback can wait until U6.
+**You are here - 30 December 2026 - M16 in progress, U2 next.** U1 passed the [local search and indexing checks](../guides/search_during_indexing.md). Repeat at full site scale during D3. Further camera map feedback can wait until U6.
 
-**Next session:** Review the uncommitted work on `feature/m16-installation`, including the unapproved shared-time prototype. Preserve it separately from the tested baseline. Reproduce the failed white-shirt search on an isolated copy, measure it, then implement U1. The eight local Sequence 1 cameras are enough. No external drive, fine-tuning or installer build is needed to start.
+**Next session** - Start U2 on an isolated development archive. Review the EDIT-060 prototype saved locally in Git stash 572fb75 before integrating shared times and safe folder selection. This stash is local to the development machine. The original eight-camera preview is still on the earlier package.
 
 [Delivery order](#delivery-order) · [Existing product](#existing-product) · [All 20 product features](#all-20-product-features) · [Current improvement checklist](#m16-operator-improvements) · [Handoff](#resume-here) · [Verification history](#progress-log)
 
@@ -14,8 +14,8 @@ Read down this table for the recommended order. A stage is complete only when it
 |---|---|---|
 | 1 | M0–M15, R0–R11, H0–H5 and G1–G4 · Baseline delivered | The archive application and local operator workflows are on the V2 baseline merged into main. The V3 handoff is recorded. Full-site testing remains separate. |
 | 2 | M16 I1–I3 · Partly verified | Offline development package and access checks passed locally. Backup, restore and rollback passed on one host. A second operator still needs to install, investigate and restore independently. |
-| **3** | **U1 · Next · EDIT-065** | Keep text, photo and combined searches responsive during indexing. Test pause, retry and worker failure. Capture connection and indexing timings before the fix for comparison in U3. |
-| 4 | U2 → U3 · Planned · EDIT-059–061 | Choose the actual recording folder, detect cameras and times, enter one shared start for synchronized clips and register together. Reduce the wait and show connection, indexing and first searchable footage separately. |
+| 3 | U1 - Locally verified - EDIT-065 | Dedicated interactive polling. All 18 search trials returned sightings while indexing. See the [measurement report](../guides/search_during_indexing.md). |
+| **4** | **U2 next**, then U3 - EDIT-059 to EDIT-061 | Choose the recording folder, detect cameras and times, enter a shared start for synchronized clips and register together. Reduce the wait and show connection, indexing and first searchable footage separately. |
 | 5 | U4 · Planned · EDIT-063–064 | Correct invalid dates inline, offer searchable times and show exactly which cameras and intervals will be searched before submitting. |
 | 6 | U5 · Planned · EDIT-066, EDIT-069 | Rank by query match, distinguish detection confidence and hide weak sightings behind an optional control. Test cutoff behaviour now. Validate the final model threshold at A5. |
 | 7 | U6 → U7 · Planned · EDIT-067–068 | Compare numbered thumbnails with the locked person, enlarge and select several, then print the reviewed journey and operator map together. Gather remaining map feedback and repeat the complete workflow without coaching. |
@@ -63,7 +63,7 @@ Each row connects the current capability to its remaining implementation. “Ava
 | FP-012 · Cases | History and saved journey reviews | J3 links searches, people, notes, bookmarks and branches into reopenable cases. |
 | FP-013 · Evidence export | Reviewed journey reports and map output | U6 prints both maps. J4 adds versioned reports, structured exports, permitted clips and journey video. |
 | FP-014 · Search guidance | Scope clarification and coverage warnings | U4, L3 and A5 explain weak results and offer a better photo, adjusted time range or nearby cameras. |
-| FP-015 · System health | Indexing status, coverage and storage controls | U1–U3 and O1 measure delays and add diagnostics, prioritization, resource estimates and missing or corrupt footage warnings. |
+| FP-015 · System health | Separate search polling, indexing status, coverage and storage controls | U3 and O1 measure delays and add diagnostics, prioritization, resource estimates and missing or corrupt footage warnings. |
 | FP-016 · Model management | Versioned processing and model configuration | A1–A5 compare, import, activate and roll back encoders with a separate compatible index. |
 | FP-017 · Access and recovery | Local roles, permissions, access logs and tested single-host restore | I3–I4, L4, J4 and F3 verify recovery, command and export permissions, retention and first-run security. |
 | FP-018 · Everyday interface | Seven main tabs and preserved work | U2–U7 improve the existing screens. O3 adds overview, assistant, cases, health, themes, shortcuts, full screen and recent work. F3 completes onboarding. |
@@ -76,11 +76,11 @@ Use this file first on any machine. It owns **sequence, progress and handoff** a
 
 | Field | Last recorded state · 30 December 2026 |
 |---|---|
-| Last committed implementation checked | `origin/projectV3` at `165dda1`, based on `59306b8` (`v2.0.0-rc.1`). |
-| Current work | M16 on `feature/m16-installation`. I3 technical checks passed locally. The owner finished initial operator testing. Independent I3 and post-fix U7 acceptance are still open. |
-| First action | Review and preserve outstanding local work before implementation. Capture U1 failures and pre-change timings for U3 on a disposable copy. Record later findings in the [edit log](../guides/EDIT.md#m16-operator-findings), starting at EDIT-070. |
-| Next implementation | [U1 · Search during indexing](#m16-operator-improvements) on the eight-camera development archive. Independent I3 acceptance and D1 inventory can proceed in parallel. |
-| Open gates | Independent I3, U1–U7 and D1–D3 before I4. Full-site verification needs the external drive. |
+| Last committed implementation checked | M16 checkpoint 908cf4d on feature/m16-installation, based on projectV3 at 165dda1. |
+| Current work | U1 verified locally. Independent I3 and post-fix U7 acceptance remain open. |
+| First action | Inspect the separate shared-time prototype and review EDIT-059 and EDIT-060 before U2. Preserve the operator site. |
+| Next implementation | [U2 - Connect cameras together](#m16-operator-improvements). Independent I3 acceptance and D1 inventory can proceed in parallel. |
+| Open gates | Independent I3, U2 through U7 and D1 through D3 before I4. Full-site verification needs the external drive. |
 | Protect | Leave the primary deployment (`personreid_r0`), original recordings, working indexes and reserved evaluation data intact. Use isolated copies for tests and migrations. |
 
 ### How to keep the plan current
@@ -139,7 +139,7 @@ M16 ends at I4. Keep the development launcher and portability checks during feat
 
 Use [EDIT-059 through EDIT-069](../guides/EDIT.md#m16-operator-findings) as the acceptance criteria for this batch. This is planned work. Use isolated Sequence 1 cameras 0–7 for local testing. Keep production indexes, reviews and reserved evaluation footage intact. The U stages do not require the full dataset, a trained model or distributable installers.
 
-- [ ] **U1 · Search during indexing · EDIT-065.** Reproduce the five-second pickup failure with the white-shirt query while each indexing stage runs and during pause. Measure time to pickup, time to results, memory and indexing throughput before and after the fix. Compare a dedicated query worker with bounded indexing work. Require successful text, photo and combined results during indexing, no missed pickups in the repeat test, continued indexing progress and clear offline recovery. Record the tested load.
+- [x] **U1 · Search during indexing · EDIT-065.** Reproduce the five-second pickup failure with the white-shirt query while each indexing stage runs and during pause. Measure time to pickup, time to results, memory and indexing throughput before and after the fix. Compare a dedicated query worker with bounded indexing work. Require successful text, photo and combined results during indexing, no missed pickups in the repeat test, continued indexing progress and clear offline recovery. Record the tested load. See [local evidence](../guides/search_during_indexing.md).
 - [ ] **U2 · Connect cameras together · EDIT-059, EDIT-060.** After the baseline, verify folder discovery, host path mapping and restricted browsing. Check detected, shared and conflicting times. Review the local prototype before reuse. Register eight synchronized recordings with one time entry and one confirmed import. Verify overrides, exclusions, rescans and no duplicate indexing.
 - [ ] **U3 · Connection and readiness · EDIT-061.** After U1 and U2, compare the same eight files against the original timings. Measure full connection, first searchable segment and full indexing separately. Verify partial search, progress after leaving Setup, pause and resume, stalled worker recovery and no premature readiness.
 - [ ] **U4 · Search form and review · EDIT-063, EDIT-064.** After U1 and U3, reproduce midnight to midnight, correct to 00:00–00:05 and run the search. Check zero, partial and full coverage, explicit camera choices, scope preservation and visible errors on desktop and mobile.
@@ -266,3 +266,4 @@ Append one row per handoff. Include the exact reproduction command or link to a 
 | 2026-12-30 | I3 local recovery on feature/m16-installation | [Schema 0033 rehearsal](../guides/local_recovery.md#local-rehearsal) took 11.4 s for backup and 31.5 s for restore. 391 tests passed, 3 optional skips. | Small fixture only. Independent acceptance pending. | Repeat with a second operator and record the outcome. |
 | 2026-12-30 | M16 operator review | Scheduled EDIT-059 through EDIT-069 across U1–U7, calibration, journey regression and F3. | Planning only. Independent I3 and full-site checks remain open. | Capture the original timings and reproduce EDIT-065 before U1 changes. |
 | 2026-12-30 | Initial operator testing concluded | Consolidated earlier revisions, all 20 feature targets and the remaining implementation sequence at the top of this file. | Documentation only. Additional camera map feedback can be collected at U6. | Preserve the working tree and start the U1 baseline. |
+| 2026-12-30 | U1 local verification | [18 mixed-mode trials, pause, offline recovery and Edge retry](../guides/search_during_indexing.md). 396 unit tests passed, 3 optional skips. | Two short clips on CPU. Eight-camera site unchanged. Repeat at scale in D3. | U2 folder selection and shared registration. |

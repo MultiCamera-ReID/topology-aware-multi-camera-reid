@@ -11,7 +11,7 @@ import socket
 import time
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
@@ -31,6 +31,9 @@ LOG = logging.getLogger("scout.archive_worker")
 DETECTORS = {}
 ENCODER = None
 REID_ENCODER = None
+# Share frozen, eval-only encoders. Serialize cold loads to bound peak RAM,
+# but never make the interactive poller wait for a whole recording segment.
+MODEL_LOAD = Lock()
 
 
 class Api:
@@ -276,22 +279,24 @@ def semantic_inputs(api, work):
 
 def load_encoder():
     global ENCODER
-    if ENCODER is None:
-        from app.reid.semantic_encoder import SemanticEncoder
+    with MODEL_LOAD:
+        if ENCODER is None:
+            from app.reid.semantic_encoder import SemanticEncoder
 
-        ENCODER = SemanticEncoder(device=processing_device())
-    return ENCODER
+            ENCODER = SemanticEncoder(device=processing_device())
+        return ENCODER
 
 
 def load_reid_encoder(model_id):
     global REID_ENCODER
-    if REID_ENCODER is None or REID_ENCODER[0] != model_id:
-        from app.reid.registry import build, resolve
+    with MODEL_LOAD:
+        if REID_ENCODER is None or REID_ENCODER[0] != model_id:
+            from app.reid.registry import build, resolve
 
-        REID_ENCODER = None
-        encoder = build(resolve(model_id), device=processing_device())
-        REID_ENCODER = (model_id, encoder)
-    return REID_ENCODER[1]
+            REID_ENCODER = None
+            encoder = build(resolve(model_id), device=processing_device())
+            REID_ENCODER = (model_id, encoder)
+        return REID_ENCODER[1]
 
 
 def _appearance_items(tracks, encoder, batch_size):
@@ -507,6 +512,17 @@ def answer_archive_probe(api):
     )
 
 
+def serve_queries(api, stopped, *, appearance_only=False):
+    """One interactive consumer with its own HTTP client and bounded retry."""
+    while not stopped.is_set():
+        try:
+            if not text_query(api, appearance_only=appearance_only):
+                stopped.wait(0.2)
+        except Exception:
+            LOG.exception("Interactive query poll failed")
+            stopped.wait(1)
+
+
 def main():
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
@@ -519,24 +535,35 @@ def main():
     if not 0 <= batch_size <= 128:
         raise ValueError("ARCHIVE_APPEARANCE_BATCH must be between 0 and 128")
     LOG.info("Archive worker role=%s device=%s", role, processing_device())
-    if role == "text":
-        load_encoder().text(["a person"])
     api = Api(os.getenv("API_BASE_URL", "http://127.0.0.1:8000") + "/")
     LOG.info("Polling archive API at %s", api.url)
+    if role in {"text", "appearance"}:
+        return serve_queries(api, Event(), appearance_only=role == "appearance")
+    if role == "ingest":
+        return serve_indexing(api)
+    stopped = Event()
+    queries = Thread(
+        name="interactive-search",
+        target=serve_queries,
+        args=(Api(api.url), stopped),
+        daemon=True,
+    )
+    queries.start()
+    try:
+        serve_indexing(api)
+    finally:
+        stopped.set()
+        queries.join(timeout=5)
+
+
+def serve_indexing(api):
     worker_id = f"archive-{socket.gethostname()}-{os.getpid()}"
     probe_after = 0
     while True:
         try:
-            if role not in {"text", "appearance"} and time.monotonic() >= probe_after:
+            if time.monotonic() >= probe_after:
                 probe_after = time.monotonic() + 5
                 answer_archive_probe(api)
-            if role != "ingest" and text_query(
-                api, appearance_only=role == "appearance"
-            ):
-                continue
-            if role in {"text", "appearance"}:
-                time.sleep(0.1)
-                continue
             if v1_semantic_batch(api):
                 continue
             response = api.request(

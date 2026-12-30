@@ -210,7 +210,8 @@ type Snapshot = {
 function describeIndex({workspace, rows, coverage, pollError}: Snapshot) {
   if (pollError) return workspace ? "Status stale. Reconnecting" : "Status unreachable. Retrying";
   if (!workspace) return "Checking indexing";
-  if (workspace.paused) return "Paused for this site";
+  if (workspace.paused) return rows.some(row => row.running > 0)
+    ? "Pausing after the current job" : "Paused for this site";
   if (workspace.volume.paused) return "Waiting for disk space";
   if (rows.some(row => row.state === "failed")) return "Indexing needs attention";
   const waiting = coverage?.filter(camera => camera.eligible_seconds > camera.searchable_seconds);
