@@ -6,11 +6,11 @@ Use this file first on any machine. It owns **sequence, progress and handoff** a
 
 | Field | Last recorded state · 30 December 2026 |
 |---|---|
-| Last committed implementation checked | `cac43ff` (`projectV2`; R11h complete and pushed; primary `personreid_r0` upgrade to `0030` intentionally deferred). |
-| Current work | H4 and H5 accepted by the owner after the Setup and Search UI revisions. Pre-merge restructuring and regression verification are complete. |
-| First action | Review and commit the accepted candidate and the restructuring changes. See the [repository cleanup record](../guides/REPOSITORY_LAYOUT.md). |
-| Next implementation | Complete the [Git handoff G1-G4](#git-handoff-before-m16), then resume M16. The external drive is needed for D1-D3. |
-| Open gates | [Git handoff G1-G4](#git-handoff-before-m16), D1-D3 and M16 acceptance. |
+| Last committed implementation checked | `59306b8` on `main` and `origin/main`. The merge tree matches the accepted `projectV2` commit `5a9a1c7`. |
+| Current work | V2 is merged. The local annotated tag `v2.0.0-rc.1` and the `projectV3` branch start at `59306b8`. |
+| First action | Publish the tag and branch, then verify their GitHub refs. |
+| Next implementation | M16 I1 packaging and offline startup. Full-site qualification still requires D1-D3 with the external drive. |
+| Open gates | G3 and G4 publication, D1-D3, and M16 acceptance. |
 | Protect | Leave the primary deployment (`personreid_r0`), original recordings, working indexes and reserved evaluation data intact. Use isolated copies for tests and migrations. |
 
 ### How to keep the plan current
@@ -43,10 +43,12 @@ Baseline records cover M0–M15 and R0–R8 including [R8h-local](../../archive/
 
 Finish H0-H5 and the pre-merge repository cleanup on `projectV2`. This checkpoint requires repository access. The external drive is only needed for the separate full-site checks. Record each step in the progress log so another machine can pick up a partial handoff.
 
-- [ ] **G1 - Freeze V2.** Resolve local blockers, commit the reviewed R11h fixes and acceptance evidence, and confirm a clean working tree. Fetch the remote branches and tags. Compare `origin/main` and `origin/projectV2` with the accepted revision. Reconcile unexpected changes and repeat affected checks. Push any remaining approved V2 commits and verify the remote head.
-- [ ] **G2 - Integrate into main.** Open a pull request from `projectV2` into `main`. Include H1-H5 evidence, outstanding full-site checks and the previous main revision for rollback. Review the diff and require passing CI. Merge with history preserved. Fetch again, confirm the accepted revision is an ancestor of `origin/main` and verify the merged build. Record the PR, CI result and merge revision.
+- [x] **G1 - Freeze V2.** Resolve local blockers, commit the reviewed R11h fixes and acceptance evidence, and confirm a clean working tree. Fetch the remote branches and tags. Compare `origin/main` and `origin/projectV2` with the accepted revision. Reconcile unexpected changes and repeat affected checks. Push any remaining approved V2 commits and verify the remote head.
+- [x] **G2 - Integrate into main.** Open a pull request from `projectV2` into `main`. Include H1-H5 evidence, outstanding full-site checks and the previous main revision for rollback. Review the diff and require passing CI. Merge with history preserved. Fetch again, confirm the accepted revision is an ancestor of `origin/main` and verify the merged build. Record the PR, CI result and merge revision.
 - [ ] **G3 - Mark the baseline.** Create and publish an annotated tag on the verified main revision. Use `v2.0.0-rc.1` while full-site qualification is pending, or the next unused RC number. Reserve `v2.0.0` for the exact qualified V2 revision. Verify the remote tag target. Keep `projectV2` for history and never move an existing release tag.
 - [ ] **G4 - Start V3.** Create `projectV3` from that verified main revision, publish it with upstream tracking and verify the remote starting hash. If the branch already exists, inspect its history before resuming. Update **Resume here** with the active branch, tag, hashes and next task I1. Verify a clean checkout can retrieve the handoff.
+
+**Handoff record.** `origin/projectV2` is at `5a9a1c7` and `origin/main` is at merge `59306b8` (previous main `a34c15a`). The owner published the direct merge. A pull request and hosted CI result were not verified. The accepted V2 tree passed local verification before the merge. The annotated tag and V3 branch were created locally. G3 and G4 remain open until their GitHub refs are verified.
 
 **During V3.** Use short-lived branches from `projectV3` for significant changes, for example `feature/m16-installation` or `fix/search-retry`. Review and test each change before merging into `projectV3`. Commit and push reviewed checkpoints when authorized. Periodically integrate verified milestones into `main` via PR and sync the result back into `projectV3`. Keep incomplete features isolated. Never force-push shared branches.
 
