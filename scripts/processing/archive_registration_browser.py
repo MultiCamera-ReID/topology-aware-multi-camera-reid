@@ -42,7 +42,7 @@ def run(page, base, name, growing, expect_automatic):
     folder = page.get_by_label("Folder path on the PersonReId server")
     browse = page.request.get(setup + "/folders", params={"path": "/etc"})
     assert browse.status == 422
-    click("Choose folder")
+    click("Browse folder")
     click(name)
     click("one")
     click("Use this folder")

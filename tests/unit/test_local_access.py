@@ -219,6 +219,9 @@ def test_signout_only_forgets_current_session_photos(monkeypatch):
         ),
         ("POST", "/v2/access/operators"),
         ("GET", "/v2/access/events"),
+        ("GET", "/v2/sites/{site}/archive-setup/mount"),
+        ("GET", "/v2/sites/{site}/archive-setup/folders"),
+        ("POST", "/v2/sites/{site}/archive-setup/scan"),
     ],
 )
 def test_search_access_never_grants_administration_or_exports(

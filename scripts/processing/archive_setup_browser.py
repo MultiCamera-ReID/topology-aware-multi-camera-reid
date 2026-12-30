@@ -61,7 +61,7 @@ with sync_playwright() as pw:
         page.wait_for_url("**/registry?site=*")
         api = args.url + "/v2/sites/" + page.url.split("site=")[1]
         print("Site", api)
-        click("Choose folder")
+        click("Browse folder")
         click(name)
         click("Use this folder")
         click("Scan folder")

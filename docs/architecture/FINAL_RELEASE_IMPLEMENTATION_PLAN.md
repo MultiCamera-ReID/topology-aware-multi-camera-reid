@@ -1,8 +1,8 @@
 # PersonReId master roadmap and implementation plan
 
-**You are here - 30 December 2026 - M16 in progress, U2 next.** U1 passed the [local search and indexing checks](../guides/search_during_indexing.md). Repeat at full site scale during D3. Further camera map feedback can wait until U6.
+**You are here - 30 December 2026 - M16 in progress, U3 next.** U1 and [U2](../guides/local_installation.md#connect-synchronized-recordings) passed local checks. Repeat at full site scale during D3. Further camera map feedback can wait until U6.
 
-**Next session** - Start U2 on an isolated development archive. Review the EDIT-060 prototype saved locally in Git stash 572fb75 before integrating shared times and safe folder selection. This stash is local to the development machine. The original eight-camera preview is still on the earlier package.
+**Next session** - Start U3 on a disposable installation. Compare the original eight full clips with the baseline, keeping the operator site untouched. The short U2 clips verify registration only.
 
 [Delivery order](#delivery-order) · [Existing product](#existing-product) · [All 20 product features](#all-20-product-features) · [Current improvement checklist](#m16-operator-improvements) · [Handoff](#resume-here) · [Verification history](#progress-log)
 
@@ -15,7 +15,7 @@ Read down this table for the recommended order. A stage is complete only when it
 | 1 | M0–M15, R0–R11, H0–H5 and G1–G4 · Baseline delivered | The archive application and local operator workflows are on the V2 baseline merged into main. The V3 handoff is recorded. Full-site testing remains separate. |
 | 2 | M16 I1–I3 · Partly verified | Offline development package and access checks passed locally. Backup, restore and rollback passed on one host. A second operator still needs to install, investigate and restore independently. |
 | 3 | U1 - Locally verified - EDIT-065 | Dedicated interactive polling. All 18 search trials returned sightings while indexing. See the [measurement report](../guides/search_during_indexing.md). |
-| **4** | **U2 next**, then U3 - EDIT-059 to EDIT-061 | Choose the recording folder, detect cameras and times, enter a shared start for synchronized clips and register together. Reduce the wait and show connection, indexing and first searchable footage separately. |
+| **4** | U2 verified locally, **U3 next** - EDIT-059 to EDIT-061 | Choose the recording folder, detect cameras and times, enter a shared start for synchronized clips and register together. Reduce the wait and show connection, indexing and first searchable footage separately. |
 | 5 | U4 · Planned · EDIT-063–064 | Correct invalid dates inline, offer searchable times and show exactly which cameras and intervals will be searched before submitting. |
 | 6 | U5 · Planned · EDIT-066, EDIT-069 | Rank by query match, distinguish detection confidence and hide weak sightings behind an optional control. Test cutoff behaviour now. Validate the final model threshold at A5. |
 | 7 | U6 → U7 · Planned · EDIT-067–068 | Compare numbered thumbnails with the locked person, enlarge and select several, then print the reviewed journey and operator map together. Gather remaining map feedback and repeat the complete workflow without coaching. |
@@ -76,11 +76,11 @@ Use this file first on any machine. It owns **sequence, progress and handoff** a
 
 | Field | Last recorded state · 30 December 2026 |
 |---|---|
-| Last committed implementation checked | M16 checkpoint 908cf4d on feature/m16-installation, based on projectV3 at 165dda1. |
-| Current work | U1 verified locally. Independent I3 and post-fix U7 acceptance remain open. |
-| First action | Inspect the separate shared-time prototype and review EDIT-059 and EDIT-060 before U2. Preserve the operator site. |
-| Next implementation | [U2 - Connect cameras together](#m16-operator-improvements). Independent I3 acceptance and D1 inventory can proceed in parallel. |
-| Open gates | Independent I3, U2 through U7 and D1 through D3 before I4. Full-site verification needs the external drive. |
+| Last committed implementation checked | U1 0cf7ee0 on feature/m16-installation. See the progress log for U2 verification. |
+| Current work | U1 and U2 verified locally. Independent I3 and post-fix U7 acceptance remain open. |
+| First action | Reproduce EDIT-061 with the same eight full recordings and capture registration and indexing timings separately. |
+| Next implementation | [U3 - Connection and readiness](#m16-operator-improvements). Independent I3 acceptance and D1 inventory can proceed in parallel. |
+| Open gates | Independent I3, U3 through U7 and D1 through D3 before I4. Full-site verification needs the external drive. |
 | Protect | Leave the primary deployment (`personreid_r0`), original recordings, working indexes and reserved evaluation data intact. Use isolated copies for tests and migrations. |
 
 ### How to keep the plan current
@@ -140,7 +140,7 @@ M16 ends at I4. Keep the development launcher and portability checks during feat
 Use [EDIT-059 through EDIT-069](../guides/EDIT.md#m16-operator-findings) as the acceptance criteria for this batch. This is planned work. Use isolated Sequence 1 cameras 0–7 for local testing. Keep production indexes, reviews and reserved evaluation footage intact. The U stages do not require the full dataset, a trained model or distributable installers.
 
 - [x] **U1 · Search during indexing · EDIT-065.** Reproduce the five-second pickup failure with the white-shirt query while each indexing stage runs and during pause. Measure time to pickup, time to results, memory and indexing throughput before and after the fix. Compare a dedicated query worker with bounded indexing work. Require successful text, photo and combined results during indexing, no missed pickups in the repeat test, continued indexing progress and clear offline recovery. Record the tested load. See [local evidence](../guides/search_during_indexing.md).
-- [ ] **U2 · Connect cameras together · EDIT-059, EDIT-060.** After the baseline, verify folder discovery, host path mapping and restricted browsing. Check detected, shared and conflicting times. Review the local prototype before reuse. Register eight synchronized recordings with one time entry and one confirmed import. Verify overrides, exclusions, rescans and no duplicate indexing.
+- [x] **U2 · Connect cameras together · EDIT-059, EDIT-060.** [Verified locally](../guides/local_installation.md#connect-synchronized-recordings) with restricted folder selection, shared and individual times, exclusions, one eight-camera import and a duplicate-free rescan.
 - [ ] **U3 · Connection and readiness · EDIT-061.** After U1 and U2, compare the same eight files against the original timings. Measure full connection, first searchable segment and full indexing separately. Verify partial search, progress after leaving Setup, pause and resume, stalled worker recovery and no premature readiness.
 - [ ] **U4 · Search form and review · EDIT-063, EDIT-064.** After U1 and U3, reproduce midnight to midnight, correct to 00:00–00:05 and run the search. Check zero, partial and full coverage, explicit camera choices, scope preservation and visible errors on desktop and mobile.
 - [ ] **U5 · Ranking and candidate controls · EDIT-066, EDIT-069.** After U4, compare API and visible ordering across cameras and pages. Separate match score from detection confidence. Test the reversible cutoff with fixtures, including three qualifying sightings out of 30, none and more than 30. Keep weaker candidates accessible. Use a provisional default only with validation evidence. Defer final calibration to A5.
@@ -267,3 +267,4 @@ Append one row per handoff. Include the exact reproduction command or link to a 
 | 2026-12-30 | M16 operator review | Scheduled EDIT-059 through EDIT-069 across U1–U7, calibration, journey regression and F3. | Planning only. Independent I3 and full-site checks remain open. | Capture the original timings and reproduce EDIT-065 before U1 changes. |
 | 2026-12-30 | Initial operator testing concluded | Consolidated earlier revisions, all 20 feature targets and the remaining implementation sequence at the top of this file. | Documentation only. Additional camera map feedback can be collected at U6. | Preserve the working tree and start the U1 baseline. |
 | 2026-12-30 | U1 local verification | [18 mixed-mode trials, pause, offline recovery and Edge retry](../guides/search_during_indexing.md). 396 unit tests passed, 3 optional skips. | Two short clips on CPU. Eight-camera site unchanged. Repeat at scale in D3. | U2 folder selection and shared registration. |
+| 2026-12-30 | U2 local verification | Windows and mounted paths matched. Eight clips registered once. Edge desktop, narrow layout and mixed selection checks passed. 410 unit tests passed, 3 optional skips. | Short clips, isolated services. Full indexing timing remains open. | U3 connection and readiness. |

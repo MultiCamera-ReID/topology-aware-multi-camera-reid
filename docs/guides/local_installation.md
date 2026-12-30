@@ -34,7 +34,7 @@ Run the launcher from a working directory containing these assets. Keep the rele
 - Python 3.11 Windows CPU worker environment with all distributions pinned in the packaged `requirements-worker.lock`. Prepare the environment before going offline. For a local wheelhouse use `python -m pip install --no-index --find-links wheelhouse -r artifacts/release/requirements-worker.lock` in the target worker environment.
 - `models/yolov8n.pt`, `models/ViT-B-16.pt`, and the matching `configs/pipeline.yaml` from the package.
 - Git checkout at `artifacts/clip_reference` with revision `eb1898b72c882875f478bebfc6d41644eece0a5d` including the tokenizer vocabulary.
-- A readable recordings folder shared with Docker Desktop. The folder appears at `/archive` in Setup. Keep state outside the recordings tree. Reserve at least 1 GiB on the evidence drive and check Docker Desktop disk usage separately.
+- A readable recordings folder shared with Docker Desktop. Setup displays the configured host folder. Docker mounts it read-only at /archive. Keep state outside the recordings tree. Reserve at least 1 GiB on the evidence drive and check Docker Desktop disk usage separately.
 
 ## First run
 
@@ -55,7 +55,7 @@ In a second PowerShell window, set the same three variables and run the followin
 
 Open [PersonReId](http://127.0.0.1:5193/) using the configured web port and the exact 127.0.0.1 address. Enter the installation code, a username and a password of at least 12 characters. The code only works before the first account exists. It cannot reset a password. Keep the password safe. The local package supports one administrator and operators with individual camera assignments. Sessions last up to eight hours. Use Sign out in the header when finished.
 
-Create a site, choose its time zone and connect `/archive` in Setup. Keep the worker terminal open. The launcher checks image identities, locked packages, model files, source revision, disk reserve, mount access and service readiness. The first readiness check runs before the worker starts. In a second terminal use the same variables and run `& $worker -B $launcher status --state $state`. Allow the worker to start, then look for one worker seen within the last two minutes. This indicates contact, not indexing completion.
+Create a site, choose its time zone and choose **Scan folder** in Setup and review the cameras before connecting. Keep the worker terminal open. The launcher checks image identities, locked packages, model files, source revision, disk reserve, mount access and service readiness. The first readiness check runs before the worker starts. In a second terminal use the same variables and run `& $worker -B $launcher status --state $state`. Allow the worker to start, then look for one worker seen within the last two minutes. This indicates contact, not indexing completion.
 
 Keep `installation.json` private. It contains the installation identity, port settings, source location, reserve and generated database password. Media and videos reside alongside it. The database lives in a separate external Docker volume. Preserve all three when backing up.
 
@@ -110,3 +110,16 @@ This preview uses PowerShell. The [F3 installers after final review](../architec
 - Registered a six-second copy from Sequence 1 Camera 0 in a separate clean installation. The CPU worker completed tracking, appearance and semantic indexing. Text, image and combined searches each returned 20 candidates from the assigned camera. The photo used an existing result crop. This checks retrieval and permissions, not identification accuracy.
 - An operator with identical grants could not read another operator's request, results or evidence image. Direct map publication, cache updates, cleanup, indexing changes and journey access were denied. A browser session could not claim worker jobs. Reusing a photo reference after logout and re-login failed. Unit tests also exercise idle and absolute photo expiry.
 - The full unit run passed 382 tests. Three optional tests skipped because local CLIP weights, TrackEval and Ultralytics were unavailable to that test environment. Recheck permissions after backup restoration in I3 and again with the full site in I4.
+
+## Connect synchronized recordings
+
+1. In Setup, confirm the displayed recording folder. Use **Scan folder** directly, **Browse folder** for a subfolder or **Paste path** for a path inside the configured folder. The internal /archive path still works. If the drive is offline, reconnect it and check Docker sharing and read access.
+2. Review camera names and recording dates. Use **Shared start time** only when the cameras started together. Enter the first frame's local time in the site timezone. This sets the timeline without adjusting drift or changing the files.
+3. Open **Choose individual videos** to correct one start or exclude a recording. **Clear shared time** removes the group assignment. Check the selection before **Connect and start indexing**. A connected camera becomes searchable only as indexing finishes.
+4. If the shared option is absent, check for a partial scan, multiple clips per camera, detected times, conflicting dates or files still being written. Resolve these separately. File modification and conversion dates are unreliable recording times.
+
+### Local verification on 30 December 2026
+
+On an isolated Windows package, eight six-second Sequence 1 extracts in separate camera folders produced identical previews from the Windows path and /archive. Edge tested the empty subfolder, group selection, clearing, individual overrides and exclusions. One confirmed import created eight cameras and eight recording revisions with zero failures. A rescan offered no duplicate import. The 390-pixel viewport had no horizontal overflow.
+
+A separate simulated scan mixed a known timestamp, a conflict, a settling file, a changed file and two clips from one camera with three eligible cameras. Only those three received the group time. Clearing it kept the known selection. The registration check used services only. U3 measures full recording connection and worker readiness separately.

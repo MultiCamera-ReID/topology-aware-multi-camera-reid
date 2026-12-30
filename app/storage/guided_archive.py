@@ -11,6 +11,8 @@ from app.storage.discovery import VIDEO_EXTENSIONS, DiscoveryError, parse_filena
 
 DATE_FOLDER = re.compile(r"(?:20\d{2}-\d{2}-\d{2}|20\d{6})$")
 COMMON_FORMATS = (
+    "%Y%m%d%H%M%S",
+    "%Y%m%d-%H%M%S",
     "%Y%m%d_%H%M%S",
     "%Y-%m-%d_%H-%M-%S",
     "%Y-%m-%dT%H-%M-%S",
@@ -52,17 +54,11 @@ def camera_folder(relative: Path) -> str | None:
     return folder
 
 
+MISSING_TIMESTAMP = "No start time found. Enter when this video started."
+MISSING_DATE = "A time-only filename needs a dated folder."
+
+
 def recording_time(relative: Path, time_format: str, zone: str):
-    if time_format == "auto":
-        for pattern in COMMON_FORMATS:
-            # An exact round trip prevents accepting partial numeric fields.
-            try:
-                value = datetime.strptime(relative.stem, pattern)
-            except ValueError:
-                continue
-            if value.strftime(pattern) == relative.stem:
-                return recording_time(relative, pattern, zone)
-        return None, "Unrecognized filename time. Choose a format or enter a start."
     try:
         dates = {
             datetime.strptime(value, "%Y%m%d").date()
@@ -72,6 +68,30 @@ def recording_time(relative: Path, time_format: str, zone: str):
         return None, "Invalid calendar date in folder name."
     if len(dates) > 1:
         return None, "Conflicting dates in the folder path."
+    if time_format == "auto":
+        # Strip only an identifiable camera prefix, never arbitrary trailing
+        # fields (which could be an end time or a timezone offset).
+        stem = re.sub(
+            r"^(?:cam(?:era)?|ch(?:annel)?)[_-]?\d+[_-](?=20\d{2})",
+            "",
+            relative.stem,
+            flags=re.IGNORECASE,
+        )
+        if stem != relative.stem:
+            relative = relative.with_name(stem + relative.suffix)
+        for pattern in COMMON_FORMATS:
+            # An exact round trip prevents accepting partial numeric fields.
+            try:
+                value = datetime.strptime(relative.stem, pattern)
+            except ValueError:
+                continue
+            if value.strftime(pattern) == relative.stem:
+                return recording_time(relative, pattern, zone)
+        if re.fullmatch(r"20\d{2}[-_\dT]{10,15}", relative.stem):
+            return None, "Invalid recording timestamp. Check the date and time."
+        if dates:
+            return None, "Check the start time against the date in the folder."
+        return None, MISSING_TIMESTAMP
     if "%Y" in time_format or "%y" in time_format:
         start, issue = parse_filename_time(relative.stem, time_format, zone)
         if (
@@ -82,7 +102,7 @@ def recording_time(relative: Path, time_format: str, zone: str):
             return None, "Folder and filename dates disagree. Confirm the actual start."
         return start, issue
     if len(dates) != 1:
-        return None, "A time-only filename needs a dated folder."
+        return None, MISSING_DATE
     day = dates.pop().isoformat()
     return parse_filename_time(
         day + "/" + relative.stem, "%Y-%m-%d/" + time_format, zone

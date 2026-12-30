@@ -27,6 +27,7 @@ services:
       POSTGRES_USER: personreid
       POSTGRES_PASSWORD: ${LOCAL_DB_SECRET:?}
       ARCHIVE_ROOT: /archive
+      ARCHIVE_DISPLAY_ROOT: ${RECORDINGS:?}
       ARCHIVE_MEDIA_ROOT: /app/artifacts/v2_media
       ARCHIVE_INDEX_RESERVE_BYTES: ${RESERVE_BYTES:?}
       ARCHIVE_ALLOW_TEST_SITES: "0"

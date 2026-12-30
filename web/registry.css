@@ -80,6 +80,9 @@
   font-weight: 650;
 }
 .archiveFolderForm { max-width: 660px }
+.archiveSelectedRoot { display: grid; gap: 4px; overflow-wrap: anywhere }
+.archiveSelectedRoot small { color: #35655f }
+.archiveSelectedRoot strong, .setupFolderBrowser strong { overflow-wrap: anywhere }
 .setupFolderBrowser {
   display: grid;
   gap: 10px;
@@ -101,6 +104,19 @@
   align-items: center;
   gap: 10px;
 }
+.registryPage .sharedRecordingTime {
+  display: grid;
+  gap: 10px;
+  padding: 18px;
+  background: #effaf7;
+  border: 1px solid #a8d3ca;
+  border-radius: 14px;
+  color: #153e3b;
+  grid-template-columns: minmax(0, 1fr);
+}
+.sharedRecordingTime :is(h3, p) { margin: 0 }
+.sharedRecordingTime label { max-width: 24rem; display: grid; gap: 6px }
+.sharedRecordingTime input { min-width: 0; width: 100%; box-sizing: border-box }
 .archiveScanSummary span {
   padding: 7px 12px;
   background: #f0f6f5;

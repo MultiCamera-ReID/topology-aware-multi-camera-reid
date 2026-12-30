@@ -958,12 +958,12 @@ Add new items below as the product review continues. Use `Proposed` until the us
 
 ## M16 operator findings
 
-These 11 entries are the current testing batch. U1 passed local verification for EDIT-065. All other entries remain open. See the [implementation checklist](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#m16-operator-improvements) for dependencies and later release checks.
+These 11 entries are the current testing batch. U1 passed local verification for EDIT-065 and U2 for EDIT-059 and EDIT-060. The remaining entries are open. See the [implementation checklist](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#m16-operator-improvements) for dependencies and later release checks.
 
 | Work | Findings | Planned stage |
 |---|---|---|
 | Search while indexing | EDIT-065 | U1 verified locally |
-| Folder recognition and synchronized registration | EDIT-059, EDIT-060 | U2 |
+| Folder recognition and synchronized registration | EDIT-059, EDIT-060 | U2 verified locally |
 | Connection speed and visible progress | EDIT-061 | U3 |
 | Time selection and search review | EDIT-063, EDIT-064 | U4 |
 | Strongest matches first and weaker sightings hidden | EDIT-066, EDIT-069 | U5, then A1–A5 for model calibration |
@@ -974,9 +974,9 @@ Add new independent findings starting at **EDIT-070**. Include the observed beha
 
 ### EDIT-059 - Archive setup rejects the configured Windows folder
 
-**Open | High priority | M16 operator setup | 2026-12-30**
+**Verified locally | High priority | M16 operator setup | 2026-12-30**
 
-First-time administrators cannot discover cameras without knowing the internal Docker path.
+Before U2, first-time administrators could not discover cameras without knowing the internal Docker path.
 
 **Reproduce** - Configure a Windows recordings folder such as `D:\Recordings` mounted read-only at `/archive`. In Setup, enter that Windows path and click **Scan folder**. The UI reports "Configure an absolute local or mounted archive root".
 
@@ -986,22 +986,22 @@ The Linux backend in `app/storage/discovery.py` checks whether the path is absol
 
 **Acceptance criteria**
 
-- [ ] Show the configured host folder to authorized administrators and let them scan it without typing a path.
-- [ ] Resolve the configured Windows path and valid subfolders to their server paths. Preserve existing mounted paths.
-- [ ] Offer **Browse folder** within the allowed server root. Explain how to change the configured root.
-- [ ] Keep read-only access and permissions. Reject unrelated folders, traversal and symlink escapes.
-- [ ] Give specific recovery steps for disconnected drives, out-of-scope folders and empty folders.
-- [ ] Verify the default action and Windows path produce the same eight-camera preview. Preserve review before connection and avoid duplicates or reindexing on repeat scans.
+- [x] Show the configured host folder to authorized administrators and let them scan it without typing a path.
+- [x] Resolve the configured Windows path and valid subfolders to their server paths. Preserve existing mounted paths.
+- [x] Offer **Browse folder** within the allowed server root. Explain how to change the configured root.
+- [x] Keep read-only access and permissions. Reject unrelated folders, traversal and symlink escapes.
+- [x] Give specific recovery steps for disconnected drives, out-of-scope folders and empty folders.
+- [x] Verify the default action and Windows path produce the same eight-camera preview. Preserve review before connection and avoid duplicates or reindexing on repeat scans.
 
 ### EDIT-060 - Shared start time and bulk camera registration
 
-**Planned | M16 operator setup | 2026-12-30**
+**Verified locally | M16 operator setup | 2026-12-30**
 
 For synchronized footage with one undated clip per camera, enter a single start in the site timezone. The form selects the group for one reviewed import. Individual timestamps take precedence. Clear the shared time to undo the group assignment before connecting.
 
 Automatic detection checks supported filename clocks, including camera-prefixed dates and compact timestamps, against dated folders. Do not infer recording time from conversion or modification dates. Inspect conflicts, changed recordings, paginated scans and multiple clips per camera separately. Sharing a start assigns a timeline and does not correct clock drift.
 
-An uncommitted prototype was checked with an intercepted Edge request. It is not deployed or accepted. Archive path handling remains separate under EDIT-059.
+See [U2 registration checks](local_installation.md#connect-synchronized-recordings) for the real eight-camera import, mixed selection checks and limitations.
 
 ### EDIT-061 - Slow camera connection and unclear wait for the first searchable footage
 

@@ -3,7 +3,7 @@
 import json
 import os
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
@@ -17,7 +17,7 @@ from app.storage.discovery import (
     configured_root,
     preview_video,
 )
-from app.storage.guided_archive import scan_page
+from app.storage.guided_archive import MISSING_TIMESTAMP, scan_page
 
 router = APIRouter(prefix="/v2/sites/{site}/archive-setup", tags=["Archive setup"])
 LIMIT = 100
@@ -49,20 +49,67 @@ def mounted_root():
     return os.getenv("ARCHIVE_ROOT", "/archive")
 
 
+@router.get("/mount")
+def mount_info(site: UUID, db: SessionDep):
+    require_site(db, site)
+    return {
+        "root": mounted_root(),
+        "display": os.getenv("ARCHIVE_DISPLAY_ROOT") or mounted_root(),
+    }
+
+
+def setup_root(value: str) -> Path:
+    """Translate only the installed host prefix. Store the canonical mount path."""
+    outside = "Choose the configured recording folder or a folder inside it."
+    unavailable = (
+        "Recording folder unavailable. Reconnect the drive or share, "
+        "check read access and scan again."
+    )
+    try:
+        boundary = configured_root(mounted_root())
+    except (DiscoveryError, RuntimeError, ValueError) as error:
+        raise DiscoveryError(unavailable) from error
+    host = os.getenv("ARCHIVE_DISPLAY_ROOT")
+    if "\0" in value or ".." in value.replace("\\", "/").split("/"):
+        raise DiscoveryError(outside)
+    path = Path(value)
+    if host:
+        style = PureWindowsPath if PureWindowsPath(host).drive else PurePosixPath
+        candidate = style(value)
+        prefix = style(host)
+        if prefix.is_absolute() and candidate.is_relative_to(prefix):
+            path = boundary.joinpath(*candidate.relative_to(prefix).parts)
+    if not path.is_relative_to(boundary):
+        raise DiscoveryError(outside)
+    try:
+        resolved = path.resolve()
+    except (OSError, RuntimeError, ValueError) as error:
+        raise DiscoveryError(unavailable) from error
+    if not resolved.is_relative_to(boundary):
+        raise DiscoveryError(outside)
+    try:
+        return configured_root(str(resolved), str(boundary))
+    except DiscoveryError as error:
+        raise DiscoveryError(unavailable) from error
+
+
 @router.get("/folders")
 def browse_folders(site: UUID, db: SessionDep, path: str | None = None):
     require_site(db, site)
     try:
-        boundary = configured_root(mounted_root())
-        folder = configured_root(path or str(boundary), str(boundary))
+        boundary = setup_root(mounted_root())
+        folder = setup_root(path) if path else boundary
         with os.scandir(folder) as entries:
             names = sorted(
                 entry.name for entry in entries
-                if entry.is_dir(follow_symlinks=False) and not entry.name.startswith(".")
+                if entry.is_dir(follow_symlinks=False)
+                and not entry.name.startswith(".")
             )
-    except (DiscoveryError, OSError) as error:
+    except DiscoveryError as error:
+        raise HTTPException(422, str(error)) from error
+    except OSError as error:
         raise HTTPException(
-            422, "This folder is unavailable. Check that the server can read the mounted archive."
+            422, "Reconnect the drive or share and check folder permissions."
         ) from error
     return {
         "path": folder.as_posix(),
@@ -86,7 +133,7 @@ def scan(site: UUID, body: Scan, db: SessionDep):
         text("SELECT timezone FROM archive_sites WHERE id=:site"), {"site": site}
     )
     try:
-        root = configured_root(body.root, mounted_root())
+        root = setup_root(body.root)
         files, next_path, issues = scan_page(
             root, body.filename_time_format, zone, body.after, body.limit
         )
@@ -155,6 +202,7 @@ def scan(site: UUID, body: Scan, db: SessionDep):
             and str(known["modified_ns"]) == item["observed_modified_ns"]
         )
         item["needs_review"] = bool(known and not item["registered"])
+        item["missing_time"] = item["issue"] == MISSING_TIMESTAMP
     return {
         "root": root.as_posix(),
         "cameras": list(cameras.values()),

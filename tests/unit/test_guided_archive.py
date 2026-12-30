@@ -4,6 +4,25 @@ from pathlib import Path
 from app.storage.guided_archive import camera_folder, recording_time, scan_page
 
 
+def test_camera_prefixed_timestamps_keep_clock_checks():
+    for stem in ("cam_0_20261225_120000", "CH02-20261225-120000", "20261225120000"):
+        video = Path("cam/20261225") / (stem + ".mp4")
+        assert recording_time(video, "auto", "Asia/Kolkata") == (
+            datetime(2026, 12, 25, 6, 30, tzinfo=UTC),
+            None,
+        )
+    for stem in (
+        "cam_0_20261226_120000",
+        "sequence1_cam_0",
+        "CH02_20261225_120000_130000",
+        "cam_0_20261225_250000",
+    ):
+        assert (
+            recording_time(Path("cam/20261225") / (stem + ".mp4"), "auto", "UTC")[0]
+            is None
+        )
+
+
 def test_camera_keys_preserve_recorder_and_ignore_date():
     first = Path("NVR-A/2026-12-24/CH01/090000.mp4")
     later = Path("NVR-A/CH01/20261225/090000.mp4")
