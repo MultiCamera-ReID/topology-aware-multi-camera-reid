@@ -369,6 +369,7 @@ def searchable_coverage(site: UUID, db: SessionDep):
             coalesce(found.seconds,0) AS searchable_seconds,
             coalesce(total.span-total.seconds,0) AS gap_seconds,
             found.latest AS latest_searchable,
+            found.latest_start AS latest_searchable_start,
             EXISTS (
                 SELECT 1 FROM archive_channel_bindings b
                 JOIN archive_discovery_settings d ON d.source_id=b.source_id
@@ -393,7 +394,8 @@ def searchable_coverage(site: UUID, db: SessionDep):
         ) total ON true
         LEFT JOIN LATERAL (
             SELECT sum(extract(epoch FROM upper(r)-lower(r)))::float AS seconds,
-                   max(upper(r)) AS latest
+                   max(upper(r)) AS latest,
+                   max(lower(r)) AS latest_start
             FROM unnest(g.searchable) r
         ) found ON true
         WHERE c.site_id=:site ORDER BY lower(c.name),c.id

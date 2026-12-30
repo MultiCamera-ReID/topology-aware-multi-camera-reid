@@ -152,6 +152,9 @@
 .registryPage .archiveFolderForm button,.registryPage .guidedArchive form>button {width:fit-content}
 .connectionProgress {display:grid;gap:6px;padding:10px 0}
 .connectionProgress progress {width:100%;accent-color:#117469}
+.connectionProgress, .indexReady {overflow-wrap:anywhere}
+.indexReady {display:grid;justify-items:start;gap:6px;margin:12px 0}
+.indexReady a.watch {white-space:normal;max-width:100%;box-sizing:border-box}
 .registryPage .archive-ops {padding:16px 20px;margin:0 0 16px;border-radius:16px;border-color:#d1e2df}
 .registryPage .indexStatus {font-weight:650;color:#17645e}
 .indexRecovery {padding:10px 14px;background:#fff7e7;color:#624915;border-radius:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}

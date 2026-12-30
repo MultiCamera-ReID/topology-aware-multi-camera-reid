@@ -33,7 +33,11 @@ type FolderPage = {
   truncated: boolean;
 };
 
-type Job = { created_at:string; id: string; source_id: string; item_count: number; done: number; waiting_reason: string | null; failures: Record<string,string> };
+type Job = {
+  created_at: string; updated_at: string; elapsed_seconds: number; current_channel: string | null;
+  id: string; source_id: string; item_count: number; done: number;
+  waiting_reason: string | null; failures: Record<string,string>;
+};
 type SourceState = {
   accessible?:boolean; last_import?:string;
   source_id: string; root: string; filename_time_format: string; enabled: boolean;
@@ -372,7 +376,7 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
       </div>
     })}
     {notice&&<small role="status">{notice}</small>}
-    {editing &&
+    {editing && !queued &&
       <form aria-label="Recording folder" className="archiveFolderForm"
         onSubmit={event => { event.preventDefault(); if (chosen && !busy && !queued) void inspect(); }}>
         {!paste && chosen && <div className="archiveSelectedRoot">
@@ -545,11 +549,22 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
         onClick={() => void inspect(scan.next_path ?? undefined)}>Next page</button>}
       {completed.size > 0 && <a href={"/?site=" + site}>Play registered footage in Cameras</a>}
     </form>}
-    {pendingJobs.map(job=><div className="connectionProgress" role="status" key={job.id}>
-      Connecting {job.done} of {job.item_count} recordings
-      <progress value={job.done} max={job.item_count}/>
-      {job.waiting_reason&&<small>{job.waiting_reason}</small>}
-    </div>)}
+    {pendingJobs.map(job=>{
+      const failed = Object.keys(job.failures).length;
+      const elapsed = Math.floor(job.elapsed_seconds);
+      const channel = job.id === queued?.id && mappings.find(m=>m.folder===job.current_channel)?.name;
+      return <div className="connectionProgress" key={job.id}>
+        <strong role="status">{job.done-failed} of {job.item_count} videos connected
+          {failed > 0 && <> · {failed} need attention</>}</strong>
+        <progress aria-label="Videos checked" value={job.done} max={job.item_count}/>
+        <span>{job.waiting_reason || (job.current_channel
+          ? "Checking recording " + (job.done+1) + " · " + (channel || job.current_channel)
+          : "Waiting to check recordings")}</span>
+        <small>{Number.isFinite(elapsed) && <>{Math.floor(elapsed/60)}m {elapsed%60}s elapsed · </>}
+          {job.done ? "Last video checked" : "Started"} {new Date(job.updated_at || job.created_at).toLocaleTimeString(undefined,{timeZone:zone})} ({zone})</small>
+        <small>You can leave Setup. Videos connect in the background and become searchable as indexing finishes.</small>
+      </div>;
+    })}
     {!!sources.length&&<details className="folderDetails">
       <summary>Folder details and history</summary>
     {jobs.length > 0 && <section aria-label="Registration progress">
@@ -557,7 +572,8 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
       {jobs.map(job => {
         const failed = Object.entries(job.failures);
         return <details key={job.id} open={job.id === queued?.id || (jobs[0].id === job.id && failed.length > 0)}>
-          <summary>{job.done - failed.length} registered · {job.item_count - job.done} waiting · {failed.length} need attention</summary>
+          <summary>{job.done - failed.length} registered · {job.item_count - job.done} waiting · {failed.length} need attention
+            {job.done===job.item_count && Number.isFinite(job.elapsed_seconds) && <> · {Math.round(job.elapsed_seconds)}s elapsed</>}</summary>
           <progress value={job.done} max={job.item_count}/>
           {job.waiting_reason && <p role="status">{job.waiting_reason}</p>}
           {failed.map(([name, error]) => <p key={name}>{name} &middot; {error}</p>)}

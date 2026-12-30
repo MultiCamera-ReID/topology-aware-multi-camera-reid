@@ -27,7 +27,11 @@ router = APIRouter(tags=["Guided archive imports"])
 SETUP = "/v2/sites/{site}/archive-setup"
 PROBE = "/v2/processing/archive-setup/probe"
 JOB_FIELDS = (
-    "id,source_id,item_count,done,failures,waiting_reason,created_at,updated_at"
+    "id,source_id,item_count,done,failures,waiting_reason,created_at,updated_at,"
+    "items->(done::int)->>'channel' AS current_channel,"
+    "extract(epoch FROM (CASE WHEN done=item_count THEN updated_at"
+    " ELSE clock_timestamp() END"
+    " - created_at))::float AS elapsed_seconds"
 )
 LOG = logging.getLogger(__name__)
 

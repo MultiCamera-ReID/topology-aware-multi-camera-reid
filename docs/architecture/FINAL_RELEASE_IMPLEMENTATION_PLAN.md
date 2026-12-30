@@ -1,8 +1,8 @@
 # PersonReId master roadmap and implementation plan
 
-**You are here - 30 December 2026 - M16 in progress, U3 next.** U1 and [U2](../guides/local_installation.md#connect-synchronized-recordings) passed local checks. Repeat at full site scale during D3. Further camera map feedback can wait until U6.
+**You are here - 30 December 2026 - M16 in progress, U3 verification running on projectV3.** U1 and [U2](../guides/local_installation.md#connect-synchronized-recordings) passed local checks. Repeat at full site scale during D3. Further camera map feedback can wait until U6.
 
-**Next session** - Start U3 on a disposable installation. Compare the original eight full clips with the baseline, keeping the operator site untouched. The short U2 clips verify registration only.
+**Next session** - Continue on `projectV3`. Check the [U3 measurement](../guides/connection_readiness.md) without repeating registration. Record final times when all 32 segments are ready. U4 is the next feature stage.
 
 [Delivery order](#delivery-order) · [Existing product](#existing-product) · [All 20 product features](#all-20-product-features) · [Current improvement checklist](#m16-operator-improvements) · [Handoff](#resume-here) · [Verification history](#progress-log)
 
@@ -15,7 +15,7 @@ Read down this table for the recommended order. A stage is complete only when it
 | 1 | M0–M15, R0–R11, H0–H5 and G1–G4 · Baseline delivered | The archive application and local operator workflows are on the V2 baseline merged into main. The V3 handoff is recorded. Full-site testing remains separate. |
 | 2 | M16 I1–I3 · Partly verified | Offline development package and access checks passed locally. Backup, restore and rollback passed on one host. A second operator still needs to install, investigate and restore independently. |
 | 3 | U1 - Locally verified - EDIT-065 | Dedicated interactive polling. All 18 search trials returned sightings while indexing. See the [measurement report](../guides/search_during_indexing.md). |
-| **4** | U2 verified locally, **U3 next** - EDIT-059 to EDIT-061 | Choose the recording folder, detect cameras and times, enter a shared start for synchronized clips and register together. Reduce the wait and show connection, indexing and first searchable footage separately. |
+| **4** | U2 verified locally, **U3 verification running** - EDIT-059 to EDIT-061 | Choose the recording folder, detect cameras and times, enter a shared start for synchronized clips and register together. Reduce the wait and show connection, indexing and first searchable footage separately. |
 | 5 | U4 · Planned · EDIT-063–064 | Correct invalid dates inline, offer searchable times and show exactly which cameras and intervals will be searched before submitting. |
 | 6 | U5 · Planned · EDIT-066, EDIT-069 | Rank by query match, distinguish detection confidence and hide weak sightings behind an optional control. Test cutoff behaviour now. Validate the final model threshold at A5. |
 | 7 | U6 → U7 · Planned · EDIT-067–068 | Compare numbered thumbnails with the locked person, enlarge and select several, then print the reviewed journey and operator map together. Gather remaining map feedback and repeat the complete workflow without coaching. |
@@ -76,10 +76,10 @@ Use this file first on any machine. It owns **sequence, progress and handoff** a
 
 | Field | Last recorded state · 30 December 2026 |
 |---|---|
-| Last committed implementation checked | U1 0cf7ee0 on feature/m16-installation. See the progress log for U2 verification. |
-| Current work | U1 and U2 verified locally. Independent I3 and post-fix U7 acceptance remain open. |
-| First action | Reproduce EDIT-061 with the same eight full recordings and capture registration and indexing timings separately. |
-| Next implementation | [U3 - Connection and readiness](#m16-operator-improvements). Independent I3 acceptance and D1 inventory can proceed in parallel. |
+| Integration baseline | U2 833dc44 integrated into main and projectV3. Continue on projectV3. |
+| Current work | U3 registration and partial search verified. Full-duration measurements still running. |
+| First action | Run the read-only connection report on both sites and verify coverage. Do not reset either site. |
+| Next implementation | [U4 - Search dates and review](#m16-operator-improvements). Independent I3 acceptance and D1 inventory can proceed in parallel. |
 | Open gates | Independent I3, U3 through U7 and D1 through D3 before I4. Full-site verification needs the external drive. |
 | Protect | Leave the primary deployment (`personreid_r0`), original recordings, working indexes and reserved evaluation data intact. Use isolated copies for tests and migrations. |
 
@@ -268,3 +268,4 @@ Append one row per handoff. Include the exact reproduction command or link to a 
 | 2026-12-30 | Initial operator testing concluded | Consolidated earlier revisions, all 20 feature targets and the remaining implementation sequence at the top of this file. | Documentation only. Additional camera map feedback can be collected at U6. | Preserve the working tree and start the U1 baseline. |
 | 2026-12-30 | U1 local verification | [18 mixed-mode trials, pause, offline recovery and Edge retry](../guides/search_during_indexing.md). 396 unit tests passed, 3 optional skips. | Two short clips on CPU. Eight-camera site unchanged. Repeat at scale in D3. | U2 folder selection and shared registration. |
 | 2026-12-30 | U2 local verification | Windows and mounted paths matched. Eight clips registered once. Edge desktop, narrow layout and mixed selection checks passed. 410 unit tests passed, 3 optional skips. | Short clips, isolated services. Full indexing timing remains open. | U3 connection and readiness. |
+| 2026-12-30 | U3 local comparison | [Eight full recordings](../guides/connection_readiness.md) connected in 375 s versus 643 s. Edge confirmed real pause, resume and a scoped text search during indexing. 412 unit tests passed, 3 optional skips. | First prepared interval took 918 s versus 722 s under different loads. Full indexing pending. | Verify remaining U3 gates and proceed to U4. |

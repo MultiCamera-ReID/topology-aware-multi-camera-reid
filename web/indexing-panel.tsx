@@ -125,6 +125,7 @@ type CameraCoverage = {
   searchable_seconds: number;
   gap_seconds: number;
   latest_searchable: string | null;
+  latest_searchable_start?: string | null;
   source_unavailable: boolean;
 };
 type Selection = {
@@ -450,6 +451,19 @@ export function IndexingPanel({
   const preview = ready?.preview;
   const eligibleSeconds = coverage?.reduce((total, row) => total + row.eligible_seconds, 0) ?? 0;
   const searchableSeconds = coverage?.reduce((total, row) => total + row.searchable_seconds, 0) ?? 0;
+  const readyCameras = coverage?.filter(row => row.searchable_seconds > 0) ?? [];
+  const firstReady = readyCameras.find(row => row.latest_searchable_start && row.latest_searchable);
+  function searchInterval(camera: CameraCoverage) {
+    const {latest_searchable_start: from, latest_searchable: end} = camera;
+    if (pollError || !from || !end || !camera.searchable_seconds) return null;
+    // Adjacent segments merge into a range, potentially spanning many days.
+    const start = Date.parse(end)-Date.parse(from) > 300000
+      ? new Date(Date.parse(end)-300000).toISOString() : from;
+    const params = new URLSearchParams({site, camera:camera.camera_id, start, end});
+    return <a className="watch" href={"/investigate?"+params}>
+      Search {cameraLabel(camera)} · {stamp(start)} – {stamp(end)}
+    </a>;
+  }
   const gapSeconds = coverage?.reduce((total, row) => total + row.gap_seconds, 0) ?? 0;
   const working = new Set(workspace?.progress?.current.map(job => job.camera_id));
   for (const row of active) if (row.running) working.add(row.camera_id);
@@ -599,6 +613,14 @@ export function IndexingPanel({
               )}</h3>
             {eligibleSeconds > 0 && <p>Ready for search · {duration(searchableSeconds)} out of {duration(eligibleSeconds)}</p>}
             {status !== "Idle" && <p className="indexStatus" role="status">{status}</p>}
+            {!pollError && coverage && !searchableSeconds && (workspace?.registering || eligibleSeconds > 0) &&
+              <p>{status === "Processor offline" ? "Start the local worker to prepare footage for search." :
+                "Search opens after the first section finishes tracking, photo and text preparation."}
+                {" "}You can leave Setup and return to check progress.</p>}
+            {!pollError && firstReady && <div className="indexReady">
+              <strong>{readyCameras.length} of {coverage?.length} cameras have searchable footage</strong>
+              {searchInterval(firstReady)}
+            </div>}
 
             {remainingSeconds > 0 && <small>{duration(remainingSeconds)} of footage still to index</small>}
             {remainingSeconds > 0 && estimate.value && <small>{estimate.value}</small>}
@@ -728,7 +750,9 @@ export function IndexingPanel({
               <summary>View times and settings</summary>
               <small>Total processing time across this camera's completed steps. Live work is shown above.</small>
               <StageTimes samples={workspace?.progress?.cameras?.[camera.camera_id]} />
-            {camera.latest_searchable && <small>Latest searchable time {stamp(camera.latest_searchable)}</small>}
+            {camera.latest_searchable && <div className="indexReady">
+              {searchInterval(camera) || <small>Latest searchable time {stamp(camera.latest_searchable)}</small>}
+            </div>}
             <div className="ops-line">
               <button type="button" className="cameraEdit" onClick={()=>editCamera(camera.camera_id)}>Preview or edit camera</button>
               <a href={`/storage?site=${site}&camera=${camera.camera_id}#camera-index-reset`}>

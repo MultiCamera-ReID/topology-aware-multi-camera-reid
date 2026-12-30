@@ -6,6 +6,7 @@ import base64
 import hashlib
 import io
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -212,16 +213,42 @@ def safe_candidate(
     return base, path
 
 
+def _fingerprint(path: Path, size: int) -> str:
+    """Overlap high-latency mount reads, feeding SHA-256 in exact file order."""
+    digest = hashlib.sha256()
+    block = 1024 * 1024
+    width = 8
+    with path.open("rb") as file:
+        if size < width * block or not hasattr(os, "pread"):
+            for data in iter(lambda: file.read(block), b""):
+                digest.update(data)
+            return digest.hexdigest()
+
+        def read_at(offset: int) -> bytes:
+            length = min(block, size - offset)
+            data = os.pread(file.fileno(), length, offset)
+            if len(data) != length:
+                raise DiscoveryError(
+                    "Incomplete recording read. Check the drive and scan again."
+                )
+            return data
+
+        # map preserves order. Limit submitted work even for multi-hour files.
+        with ThreadPoolExecutor(max_workers=width) as pool:
+            for start in range(0, size, width * block):
+                offsets = range(start, min(size, start + width * block), block)
+                for data in pool.map(read_at, offsets):
+                    digest.update(data)
+    return digest.hexdigest()
+
+
 def inspect_video(
     root: str, relative_path: str, allowed_root: str | None = None
 ) -> dict[str, Any]:
     """Hash and probe one selected file, rejecting changes during inspection."""
     base, path = safe_candidate(root, relative_path, allowed_root)
     before = path.stat()
-    digest = hashlib.sha256()
-    with path.open("rb") as file:
-        for block in iter(lambda: file.read(4 * 1024 * 1024), b""):
-            digest.update(block)
+    fingerprint = _fingerprint(path, before.st_size)
 
     try:
         import av
@@ -260,7 +287,7 @@ def inspect_video(
         raise DiscoveryError("File changed while it was being inspected; scan again")
     return {
         "relative_path": path.relative_to(base).as_posix(),
-        "fingerprint": digest.hexdigest(),
+        "fingerprint": fingerprint,
         "bytes": after.st_size,
         "modified_ns": after.st_mtime_ns,
         "duration_us": duration_us,

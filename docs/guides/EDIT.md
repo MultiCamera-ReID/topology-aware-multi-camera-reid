@@ -964,7 +964,7 @@ These 11 entries are the current testing batch. U1 passed local verification for
 |---|---|---|
 | Search while indexing | EDIT-065 | U1 verified locally |
 | Folder recognition and synchronized registration | EDIT-059, EDIT-060 | U2 verified locally |
-| Connection speed and visible progress | EDIT-061 | U3 |
+| Connection speed and visible progress | EDIT-061 | U3 verification running |
 | Time selection and search review | EDIT-063, EDIT-064 | U4 |
 | Strongest matches first and weaker sightings hidden | EDIT-066, EDIT-069 | U5, then A1–A5 for model calibration |
 | Photo grid and both printable maps | EDIT-067, EDIT-068 | U6, then J1–J4 regression |
@@ -1005,15 +1005,17 @@ See [U2 registration checks](local_installation.md#connect-synchronized-recordin
 
 ### EDIT-061 - Slow camera connection and unclear wait for the first searchable footage
 
-**Open | High priority | M16 operator setup | 2026-12-30**
+**Verification running | High priority | M16 operator setup | 2026-12-30**
+
+[Local measurements and remaining checks](connection_readiness.md) cover registration, first readiness and a live partial search. Full-duration comparison is still open.
 
 After connecting eight SCOUT Sequence 1 videos, the operator saw 0% searchable for several minutes and could not tell whether to wait, retry or move on. At 7 min 24 s the local database showed 5 of 8 imports done, no recorded import failures, one tracking job complete, one appearance job leased and 13 jobs pending. No text job had completed. This is an interim observation, not a full-run benchmark or proof of a stall.
 
 **Acceptance criteria**
 
 - [ ] Measure scan to connection, registration time per file, queue delays, time to first searchable segment and full indexing time on the same eight videos and hardware. Identify and reduce the delay. Check whether indexing competes with registration and compare before and after without skipping validation or duplicating work.
-- [ ] Show separate live counts for videos connected and footage ready to search. Show the current camera, stage, elapsed time and last progress. Distinguish waiting, working, paused, failed and worker offline. Never count unfinished work as searchable.
-- [ ] While coverage is zero, explain what is happening and which actions can continue. Let operators leave Setup and return without restarting work. Give an estimated wait only when measured data supports it.
+- [x] Show separate live counts for videos connected and footage ready to search. Show the current camera, stage, elapsed time and last progress. Distinguish waiting, working, paused, failed and worker offline. Never count unfinished work as searchable.
+- [x] While coverage is zero, explain what is happening and which actions can continue. Let operators leave Setup and return without restarting work. Give an estimated wait only when measured data supports it.
 - [ ] As soon as an interval is ready, offer Search for that camera and time. Keep incomplete coverage visible. Test partial readiness, a slow first segment, a stopped worker, recovery and completion without manually refreshing.
 
 ### EDIT-062 - Simplified first-time installation and administrator onboarding
