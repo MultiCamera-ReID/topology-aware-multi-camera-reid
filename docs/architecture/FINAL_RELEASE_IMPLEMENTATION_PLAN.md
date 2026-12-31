@@ -1,8 +1,8 @@
 # PersonReId master roadmap and implementation plan
 
-**You are here - 1 January 2027 - M16 on projectV3.** [U4 search review](../guides/search_review.md) is implemented and tested locally. Independent usability sign-off remains open. U3 full indexing was interrupted.
+**You are here - 1 January 2027 - M16 on projectV3.** [U5 ranking and sighting controls](../guides/sighting_review.md) passed local tests. Independent usability sign-off remains open. U3 full indexing was interrupted.
 
-**Next session** - Continue on projectV3. Verify U4 with an operator, check the [U3 recovery notes](../guides/connection_readiness.md) and implement U5 ranking and filtering. Preserve the original sites.
+**Next session** - Continue on projectV3. Verify U4 with an operator, check the [U3 recovery notes](../guides/connection_readiness.md) and implement U6 rapid review and printing. Preserve the original sites.
 
 [Delivery order](#delivery-order) · [Existing product](#existing-product) · [All 20 product features](#all-20-product-features) · [Current improvement checklist](#m16-operator-improvements) · [Handoff](#resume-here) · [Verification history](#progress-log)
 
@@ -17,7 +17,7 @@ Read down this table for the recommended order. A stage is complete only when it
 | 3 | U1 - Locally verified - EDIT-065 | Dedicated interactive polling. All 18 search trials returned sightings while indexing. See the [measurement report](../guides/search_during_indexing.md). |
 | **4** | U2 verified locally, **U3 full timing open** - EDIT-059 to EDIT-061 | Choose the recording folder, detect cameras and times, enter a shared start for synchronized clips and register together. Reduce the wait and show connection, indexing and first searchable footage separately. |
 | 5 | U4 · Locally tested · EDIT-063–064 | Correct invalid dates inline, offer searchable times and show exactly which cameras and intervals will be searched before submitting. |
-| 6 | U5 · Planned · EDIT-066, EDIT-069 | Rank by query match, distinguish detection confidence and hide weak sightings behind an optional control. Test cutoff behaviour now. Validate the final model threshold at A5. |
+| 6 | U5 · Locally tested · EDIT-066, EDIT-069 | Rank by query match, distinguish detection confidence and hide weak sightings behind an optional control. Test cutoff behaviour now. Validate the final model threshold at A5. |
 | 7 | U6 → U7 · Planned · EDIT-067–068 | Compare numbered thumbnails with the locked person, enlarge and select several, then print the reviewed journey and operator map together. Gather remaining map feedback and repeat the complete workflow without coaching. |
 | 8 | D1 → D2 → D3 and I4 · Open | D1 can start in parallel when the drive is available. Verify inputs, pilot the base model and repeat full-site tests on the updated build. Sign off M16 only after independent I3, U1–U7 and D1–D3 pass. |
 | 9 | R12 → R13 · L1–L4 · Planned | Improve English interpretation, compare an optional local language model, then add camera questions, navigation, follow-ups and authorized commands. |
@@ -74,13 +74,13 @@ Use this file first on any machine. It owns **sequence, progress and handoff** a
 
 ## Resume here
 
-| Field | Last recorded state · 30 December 2026 |
+| Field | Last recorded state · 1 January 2027 |
 |---|---|
 | Integration baseline | U2 833dc44 integrated into main and projectV3. Continue on projectV3. |
-| Current work | U4 local review checks passed. U3 recovery, U4 operator acceptance and independent I3 remain open. |
-| First action | Review the U3 recovery notes and U4 test guide. Preserve both benchmark sites. |
-| Next implementation | [U5 - Ranking and filtering](#m16-operator-improvements). D1 inventory can proceed separately. |
-| Open gates | Independent I3, U3 through U7 and D1 through D3 before I4. Full-site verification needs the external drive. |
+| Current work | U5 local ranking and cutoff checks passed. U3 recovery, U4 operator acceptance and independent I3 remain open. |
+| First action | Review the U3 recovery notes and U4/U5 test guides. Preserve both benchmark sites. |
+| Next implementation | [U6 - Review and print journeys](#m16-operator-improvements). D1 inventory can proceed separately. |
+| Open gates | Independent I3, U3, U4, U6, U7 and D1 through D3 before I4. Full-site verification needs the external drive. |
 | Protect | Leave the primary deployment (`personreid_r0`), original recordings, working indexes and reserved evaluation data intact. Use isolated copies for tests and migrations. |
 
 ### How to keep the plan current
@@ -143,7 +143,7 @@ Use [EDIT-059 through EDIT-069](../guides/EDIT.md#m16-operator-findings) as the 
 - [x] **U2 · Connect cameras together · EDIT-059, EDIT-060.** [Verified locally](../guides/local_installation.md#connect-synchronized-recordings) with restricted folder selection, shared and individual times, exclusions, one eight-camera import and a duplicate-free rescan.
 - [ ] **U3 · Connection and readiness · EDIT-061.** After U1 and U2, compare the same eight files against the original timings. Measure full connection, first searchable segment and full indexing separately. Verify partial search, progress after leaving Setup, pause and resume, stalled worker recovery and no premature readiness.
 - [ ] **U4 · Search form and review · EDIT-063, EDIT-064.** [Local tests passed](../guides/search_review.md), operator check pending. Reproduce midnight to midnight, correct to 00:00–00:05 and run the search. Check zero, partial and full coverage, explicit camera choices, scope preservation and visible errors on desktop and mobile.
-- [ ] **U5 · Ranking and candidate controls · EDIT-066, EDIT-069.** After U4, compare API and visible ordering across cameras and pages. Separate match score from detection confidence. Test the reversible cutoff with fixtures, including three qualifying sightings out of 30, none and more than 30. Keep weaker candidates accessible. Use a provisional default only with validation evidence. Defer final calibration to A5.
+- [x] **U5 · Ranking and candidate controls · EDIT-066, EDIT-069.** [Local evidence](../guides/sighting_review.md). After U4, compare API and visible ordering across cameras and pages. Separate match score from detection confidence. Test the reversible cutoff with fixtures, including three qualifying sightings out of 30, none and more than 30. Keep weaker candidates accessible. Use a provisional default only with validation evidence. Defer final calibration to A5.
 - [ ] **U6 · Review and print journeys · EDIT-067, EDIT-068.** After U5, time a 30-sighting grid review with zoom, multi-select and undo. Check saved decisions against the chronological diagram and the operator's saved map, including repeat visits, gaps and missing layouts. Verify both maps in print and PDF. Repeat with integrated journeys at J1–J4.
 - [ ] **U7 · Local operator acceptance.** After U1–U6, have a first-time operator connect, search while indexing, lock, review, save and print without coaching. Record assistance, errors, timings and the tested revision. Repeat affected I3 recovery checks. Carry the same scenarios into D3 before I4.
 
@@ -270,3 +270,4 @@ Append one row per handoff. Include the exact reproduction command or link to a 
 | 2026-12-30 | U2 local verification | Windows and mounted paths matched. Eight clips registered once. Edge desktop, narrow layout and mixed selection checks passed. 410 unit tests passed, 3 optional skips. | Short clips, isolated services. Full indexing timing remains open. | U3 connection and readiness. |
 | 2026-12-30 | U3 local comparison | [Eight full recordings](../guides/connection_readiness.md) connected in 375 s versus 643 s. Edge confirmed real pause, resume and a scoped text search during indexing. 412 unit tests passed, 3 optional skips. | First prepared interval took 918 s versus 722 s under different loads. Full indexing pending. | Verify remaining U3 gates and proceed to U4. |
 | 2027-01-01 | U4 local review | [Desktop and mobile checks](../guides/search_review.md) covered date correction, camera changes and full, partial and zero coverage. A desktop search returned matches on retry. | U3 ended at 30/32 and 21/32. Check cold-start latency and independent usability. | U5 ranking and filtering. |
+| 2027-01-01 | U5 local ranking | [Edge and unit checks](../guides/sighting_review.md) verified three search modes, saved order, filtering and decisions beyond 30. | Manual cutoff only until labelled validation at A5. | U6 rapid review and printing. |

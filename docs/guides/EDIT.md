@@ -958,7 +958,7 @@ Add new items below as the product review continues. Use `Proposed` until the us
 
 ## M16 operator findings
 
-These 11 entries are the current testing batch. U1, U2 and U4 have local results. See the [implementation checklist](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#m16-operator-improvements) for dependencies and later release checks.
+These 11 entries are the current testing batch. U1, U2, U4 and U5 have local results. See the [implementation checklist](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#m16-operator-improvements) for dependencies and later release checks.
 
 | Work | Findings | Planned stage |
 |---|---|---|
@@ -966,7 +966,7 @@ These 11 entries are the current testing batch. U1, U2 and U4 have local results
 | Folder recognition and synchronized registration | EDIT-059, EDIT-060 | U2 verified locally |
 | Connection speed and visible progress | EDIT-061 | U3 interrupted, full timing pending |
 | Time selection and search review | EDIT-063, EDIT-064 | U4 locally tested, operator check pending |
-| Strongest matches first and weaker sightings hidden | EDIT-066, EDIT-069 | U5, then A1–A5 for model calibration |
+| Strongest matches first and weaker sightings hidden | EDIT-066, EDIT-069 | U5 locally tested, then A1–A5 for model calibration |
 | Photo grid and both printable maps | EDIT-067, EDIT-068 | U6, then J1–J4 regression |
 | First administrator setup | EDIT-062 | F3 |
 
@@ -1075,16 +1075,16 @@ The installed launcher runs one combined worker. It checks for interactive reque
 
 ### EDIT-066 - Show the strongest person matches first
 
-**Open | High priority | Search results**
+**[U5 locally tested](sighting_review.md) | High priority | Search results**
 
 The operator reported that the most confident matches did not appear first. Verify the displayed order against the returned scores. The backend relevance key uses descending similarity. Detection confidence measures how sure the detector is that a person is present, not how closely that person matches the search.
 
 **Acceptance criteria**
 
-- [ ] Default to “Best match first” for text, photo and combined searches. Across all selected cameras, display the highest final query match score first and the rest in descending order. Rank before applying result limits and preserve order across pages and refreshes.
-- [ ] Show the ranking score on each card and label the active sort. Keep detection confidence separately labelled under “Why this result?”. Do not present uncalibrated similarity as an identity probability.
-- [ ] Keep explicit earliest/latest requests and journey timelines chronological. For equal match scores, use a stable time and track ID tie-breaker.
-- [ ] Test conflicting scores across cameras. A 0.90 match with 0.75 detection confidence must precede a 0.70 match with 0.99 detection confidence under Best match. Verify the first visible card and every adjacent pair against API scores, including ties, grouped results and partial coverage.
+- [x] Default to “Best match first” for text, photo and combined searches. Across all selected cameras, display the highest final query match score first and the rest in descending order. Rank before applying result limits and preserve order across pages and refreshes.
+- [x] Show the ranking score on each card and label the active sort. Keep detection confidence separately labelled under “Why this result?”. Do not present uncalibrated similarity as an identity probability.
+- [x] Keep explicit earliest/latest requests and journey timelines chronological. For equal match scores, use a stable time and track ID tie-breaker.
+- [x] Test conflicting scores across cameras. A 0.90 match with 0.75 detection confidence must precede a 0.70 match with 0.99 detection confidence under Best match. Verify the first visible card and every adjacent pair against API scores, including ties, grouped results and partial coverage.
 
 ### EDIT-067 - Review possible sightings in a numbered photo grid
 
@@ -1117,14 +1117,14 @@ Keep the existing journey diagram. Add a second view that traces the same person
 
 ### EDIT-069 - Show only strong matches after locking a person
 
-**Open | High priority | Possible sightings | Related to EDIT-066 and EDIT-067**
+**[U5 locally tested](sighting_review.md) | High priority | Possible sightings | Related to EDIT-066 and EDIT-067**
 
-One camera and five minutes produced 30 candidates. The current journey endpoint caps the ranked list at 30. A high rank alone does not establish that the candidate resembles the locked person closely enough to warrant review.
+One camera and five minutes produced 30 candidates. The old review stopped at 30. New reviews retain up to 120 tracks and show 12 at a time. The cutoff is optional until A5. A high rank alone does not establish that the candidate resembles the locked person closely enough to warrant review.
 
 **Acceptance criteria**
 
-- [ ] Apply a minimum similarity to the locked person's appearance before ranking and limiting the review list. Never use person detection confidence for this cutoff. Camera topology may reorder qualifying matches but must not promote a weak visual match past the cutoff.
+- [x] Apply a minimum similarity to the locked person's appearance before ranking and limiting the review list. Never use person detection confidence for this cutoff. Camera topology may reorder qualifying matches but must not promote a weak visual match past the cutoff.
 - [ ] Calibrate the default threshold per model on labelled validation data, including same-camera and cross-camera cases. Measure false matches, missed sightings and review volume. Revalidate after fine-tuning and keep final evaluation data separate.
-- [ ] Show the strongest qualifying sightings first in the numbered grid. Never fill unused slots with weaker candidates. If none qualify, say “No strong matches found” and offer an explicit option to review weaker matches within the same permitted scope.
-- [ ] For long searches, group near-duplicate observations of one continuous visit, preserve distinct returns and load additional qualifying sightings in manageable batches. Explain when more results exist. Keep prior selections and saved decisions intact when filters change.
-- [ ] Test the reported single-camera five-minute window, a long multi-camera window, scores below, at and above the cutoff, zero matches and more than 30 qualifying matches. If only three of 30 qualify, show exactly three by default. Require operator confirmation before adding any candidate to the reviewed route.
+- [x] Show the strongest qualifying sightings first in the numbered grid. Never fill unused slots with weaker candidates. If none qualify, say “No strong matches found” and offer an explicit option to review weaker matches within the same permitted scope.
+- [x] For long searches, group near-duplicate observations of one continuous visit, preserve distinct returns and load additional qualifying sightings in manageable batches. Explain when more results exist. Keep prior selections and saved decisions intact when filters change.
+- [x] Test the reported single-camera five-minute window, a long multi-camera window, scores below, at and above the cutoff, zero matches and more than 30 qualifying matches. If only three of 30 qualify, show exactly three by default. Require operator confirmation before adding any candidate to the reviewed route.

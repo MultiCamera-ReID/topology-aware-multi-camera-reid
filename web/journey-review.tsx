@@ -4,6 +4,7 @@ import { ArchiveJourneyMap } from "./archive-journey-map";
 import { ArchiveJourneyClip } from "./archive-journey-clip";
 import { chronological, hasRouteGap, type Gap } from "./archive-journey-route";
 import { JourneyReport } from "./archive-journey-report";
+import { batchSize, reviewBatch } from "./sighting-review";
 import { formatSiteDateTime } from "./ui-format";
 import { useWorkspaceActive } from "./workspace-active";
 import "./journey-review.css";
@@ -22,6 +23,7 @@ export type JourneyEvidence = {
 
 type Candidate = JourneyEvidence & {
   similarity: number;
+  topology_score?: number;
   topology_reason: string;
   timing_used: boolean;
 };
@@ -234,6 +236,15 @@ export function JourneyReview({
   );
   const [proposal, setProposal] = useState<Proposal>();
   const [current, setCurrent] = useState<Evaluation>();
+  const [minimum, setMinimum] = useState<number | null>(null);
+  const [includeWeaker, setIncludeWeaker] = useState(false);
+  const [shown, setShown] = useState(batchSize);
+  function filterBy(value: number | null) {
+    setMinimum(value);
+    setIncludeWeaker(false);
+    setShown(batchSize);
+  }
+  useEffect(() => { filterBy(null); }, [current?.id]);
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -382,7 +393,8 @@ export function JourneyReview({
   const savedVisits = chronological([referenceVisit,
     ...candidates.filter(item => current?.decisions[item.track_id] === "accepted")]);
   const savedRejected = candidates.filter(item => current?.decisions[item.track_id] === "rejected").length;
-  const possible = chronological(candidates.filter((item) => !verdicts[item.track_id]));
+  const batch = reviewBatch(candidates, verdicts, minimum, includeWeaker, shown);
+  const possible = chronological(batch.visible);
   const rejected = chronological(candidates.filter((item) => verdicts[item.track_id] === "rejected"));
   const rows = layer === "possible" ? possible : layer === "rejected" ? rejected : visits;
   const availableRows = rows.length ? rows : visits;
@@ -418,6 +430,14 @@ export function JourneyReview({
     setLayer(list);
     setSelectedId(id);
     if (showFootage && window.matchMedia("(max-width: 740px)").matches) setMobileView("footage");
+  }
+
+  function inspect(id: string) {
+    selectVisit(id, true);
+    requestAnimationFrame(() => {
+      footage.current?.focus({ preventScroll: true });
+      footage.current?.scrollIntoView({ block: "center" });
+    });
   }
 
   function evidence(item: JourneyEvidence, showPlayback = false) {
@@ -662,17 +682,52 @@ export function JourneyReview({
             </p>
           </details>
       )}
-      {current && possible.length > 0 && (
+      {current && result && (
         <div ref={reviewStep} className="journey-start">
-          <strong>{possible.length} possible {possible.length === 1 ? "sighting" : "sightings"} to review</strong>
-          <p>Check the clip and choose Accept sighting to add a visit. Save your review, then print the map.</p>
-          <button className="watch journey-primary" onClick={() => {
-            selectVisit(possible[0].track_id, true);
-            requestAnimationFrame(() => {
-              footage.current?.focus({ preventScroll: true });
-              footage.current?.scrollIntoView({ block: "center" });
-            });
-          }}>Review next sighting</button>
+          <h3>Possible sightings</h3>
+          {result.compatible_track_count > candidates.length && <p>
+            This review contains {candidates.length} of {result.compatible_track_count} eligible tracks.
+            Narrow the time or cameras in a new review to see other sightings.
+          </p>}
+          <form className="journey-controls" key={current.id + ":" + minimum} onSubmit={event => {
+            event.preventDefault();
+            const input = event.currentTarget.elements.namedItem("minimum") as HTMLInputElement;
+            filterBy(input.value === "" ? null : input.valueAsNumber);
+          }}>
+            <label>Minimum appearance similarity{" "}
+              <input type="number" name="minimum" min="-1" max="1" step="any"
+                placeholder="No cutoff" defaultValue={minimum ?? ""} />
+            </label>
+            <button type="submit" className="watch">Apply cutoff</button>
+            {minimum !== null && <button type="button" className="watch" onClick={() => filterBy(null)}>Clear cutoff</button>}
+          </form>
+          <p>Choose −1 to 1. Higher values show closer visual matches. {result.topology_revision ? "The camera map can change their order." : "Best match first."}</p>
+          <p role="status"><strong>{!batch.qualifying && batch.weaker ? "No strong matches found" :
+            !batch.total ? "No sightings left to review" :
+            `Showing ${possible.length} of ${batch.total} possible sightings`}</strong>
+            {minimum !== null && ` · ${batch.qualifying} at or above ${minimum} · ${batch.weaker} below`}
+          </p>
+          {!!batch.weaker && <button type="button" className="watch" aria-pressed={includeWeaker}
+            onClick={() => { setIncludeWeaker(!includeWeaker); setShown(batchSize); }}>
+            {includeWeaker ? "Hide weaker matches" : "Review weaker matches"}
+          </button>}
+          {!!possible.length && <>
+            <p>Check the clip and choose Accept sighting to add a visit. Save your review, then print the map.</p>
+            <button type="button" className="watch journey-primary" onClick={() => inspect(batch.visible[0].track_id)}>Review next sighting</button>
+            <div className="sighting-grid">
+              {batch.visible.map((item, index) => (
+                <button type="button" key={item.track_id} onClick={() => inspect(item.track_id)}
+                  aria-pressed={selected.track_id === item.track_id}>
+                  <strong>#{index + 1} · {item.camera}</strong>
+                  <EvidenceCrop url={`${root}/journeys/${current.id}/evidence/${item.media_id}`} camera={item.camera} />
+                  <span>{stamp(item.observed_at)}</span>
+                  <b>{index >= batch.qualifying ? "Weaker · " : ""}Similarity {item.similarity.toFixed(4)}</b>
+                </button>
+              ))}
+            </div>
+            {possible.length < batch.total && <button type="button" className="watch"
+              onClick={() => setShown(shown + batchSize)}>Show more sightings ({batch.total - possible.length} remaining)</button>}
+          </>}
         </div>
       )}
       <div className="journey-toolbar">

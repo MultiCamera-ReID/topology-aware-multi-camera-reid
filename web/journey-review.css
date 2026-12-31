@@ -344,6 +344,24 @@
   margin-top: 12px;
 }
 .journey-start h3, .journey-start p { margin: 0 0 6px; }
+.journey-start .journey-controls { margin: 12px 0; }
+.journey-start input[name="minimum"] {
+  width: 8rem; max-width: 100%; padding: 8px; border: 1px solid #638782; border-radius: 8px;
+}
+.sighting-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.sighting-grid button {
+  display: grid; gap: 6px; padding: 10px; cursor: pointer;
+  background: white; color: #153b38; border-radius: 10px; border: 2px solid transparent;
+  font: inherit; font-size: .88rem; min-width: 0; overflow-wrap: anywhere;
+}
+.sighting-grid button:hover, .sighting-grid button[aria-pressed="true"] { border-color: #09675f; }
+.sighting-grid .journey-crop { min-height: 115px; align-content: center; }
+.sighting-grid .journey-crop img { width: 100%; height: 115px; object-fit: contain; }
 .arc .watch.journey-primary {
   display: inline-flex;
   align-items: center;

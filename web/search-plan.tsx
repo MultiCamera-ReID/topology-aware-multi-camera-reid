@@ -2047,7 +2047,7 @@ export function SearchPlan({
               return new Set(journey.map((m) => m.camera)).size > 1 ? (
                 <details key={group} className="panel">
                   <summary>
-                    Possible journey {group?.slice(-6)} /{" "}
+                    Possible journey (time order) {group?.slice(-6)} /{" "}
                     {journey.map((m) => m.camera).join(" to ")}
                   </summary>
                   {journey.map((m) => (
@@ -2155,6 +2155,10 @@ export function SearchPlan({
               </button>)}
             </div>
           )}
+          {!journeyOpen && !!searchResults?.results.length && <p className="match-order">
+            <strong>{saved?.sort === "earliest" ? "Earliest first" : saved?.sort === "latest" ? "Latest first" : "Best match first"}</strong>
+            {" · "}Scores compare matches within this search. They are not identity probabilities.
+          </p>}
           <div className={layout === "grid" ? "match-grid" : "match-list"}>
           {!journeyOpen && searchResults?.results.map((match) => (
             <article
@@ -2171,6 +2175,7 @@ export function SearchPlan({
               <div>
                 <strong>{match.camera_id && cameraLocations.has(match.camera_id)
                   ? `${match.camera} / ${cameraLocations.get(match.camera_id)}` : match.camera}</strong>
+                <b className="match-score">Match score {match.similarity.toFixed(6)}</b>
                 <time dateTime={match.observed_at}>{stamp(match.observed_at, zone)}</time>
                 <Watch
                   site={siteId}
@@ -2202,7 +2207,7 @@ export function SearchPlan({
                 <span>{searchResults.input_mode==="combined"?"Combined ranking score":"Cosine similarity"} {match.similarity.toFixed(4)}</span>
                 <span>
                   Detection confidence{" "}
-                  {(match.evidence.confidence ?? 0).toFixed(2)}
+                  {match.evidence.confidence?.toFixed(2) ?? "unavailable"} (person detected in the frame)
                 </span>
                 <span>
                   Appearance group{" "}

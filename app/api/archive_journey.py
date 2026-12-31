@@ -28,7 +28,6 @@ from app.storage.map_search import pinned_map
 
 router = APIRouter(prefix="/v2/sites/{site}", tags=["Person investigation"])
 SHORTLIST = 120
-RESULT_LIMIT = 30
 
 
 class Reference(BaseModel):
@@ -45,7 +44,7 @@ class Review(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int = Field(ge=0)
     decisions: dict[UUID, Literal["accepted", "rejected"]] = Field(
-        max_length=RESULT_LIMIT
+        max_length=SHORTLIST
     )
 
 
@@ -133,7 +132,7 @@ SEARCH = text("""
             LIMIT 1
         ) evidence ON true
         WHERE e.track_id<>ref.track_id AND e.in_candidate
-        ORDER BY similarity DESC,e.track_id
+        ORDER BY similarity DESC,evidence.observed_at,e.track_id
         LIMIT :shortlist
     ) candidate ON true
 """)
@@ -263,7 +262,9 @@ def _evaluate(db, site, media, anchor_scope, scope, revision):
         for row in rows
         if row["track_id"] is not None
     ]
-    ranked = rank_reference(reference, candidates, edges)[:RESULT_LIMIT]
+    # Retain the bounded visual pool. Truncating after topology scoring here
+    # would discard qualifying tracks before the operator sets a cutoff.
+    ranked = rank_reference(reference, candidates, edges)
     conflict_reasons = {
         "too_fast",
         "blocked_path",

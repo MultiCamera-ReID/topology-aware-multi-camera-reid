@@ -40,6 +40,28 @@ def test_time_and_id_ties():
     assert order([early, late], [early, late], "latest", 1) == [1]
 
 
+@pytest.mark.parametrize("mode", ["text", "photo", "combined"])
+def test_global_camera_order_before_limit(monkeypatch, mode):
+    from types import SimpleNamespace
+
+    from app.api import archive_search as search
+
+    pool = [
+        dict(row(i, second), camera_id=i, similarity=score, evidence={"confidence": detection})
+        for i, second, score, detection in [
+            (0, 0, .7, .99), (3, 2, .9, .75), (2, 1, .9, .75), (1, 1, .9, .75)
+        ]
+    ]
+    db = SimpleNamespace(scalars=lambda *_: SimpleNamespace(all=lambda: list(range(4))))
+    monkeypatch.setattr(search, "_rank_slice", lambda *args, **kw: [pool[args[7][0]]])
+    monkeypatch.setattr(search, "hydrate", lambda db, site, rows, *args: rows)
+    vector = None if mode == "photo" else [1]
+    photo = None if mode == "text" else [1]
+    results = search.retrieve(db, None, None, None, vector, "relevance", 3, None,
+                              slice_size=1, image_vector=photo)
+    assert [r["track_id"] for r in results] == [1, 2, 3]
+
+
 def test_depth_against_exhaustive_fixture():
     # A strong agreement at rank 120 is invisible to top-100 per-input retrieval.
     common = [row(i) for i in range(1000)]
