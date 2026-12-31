@@ -958,14 +958,14 @@ Add new items below as the product review continues. Use `Proposed` until the us
 
 ## M16 operator findings
 
-These 11 entries are the current testing batch. U1 passed local verification for EDIT-065 and U2 for EDIT-059 and EDIT-060. The remaining entries are open. See the [implementation checklist](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#m16-operator-improvements) for dependencies and later release checks.
+These 11 entries are the current testing batch. U1, U2 and U4 have local results. See the [implementation checklist](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#m16-operator-improvements) for dependencies and later release checks.
 
 | Work | Findings | Planned stage |
 |---|---|---|
 | Search while indexing | EDIT-065 | U1 verified locally |
 | Folder recognition and synchronized registration | EDIT-059, EDIT-060 | U2 verified locally |
-| Connection speed and visible progress | EDIT-061 | U3 verification running |
-| Time selection and search review | EDIT-063, EDIT-064 | U4 |
+| Connection speed and visible progress | EDIT-061 | U3 interrupted, full timing pending |
+| Time selection and search review | EDIT-063, EDIT-064 | U4 locally tested, operator check pending |
 | Strongest matches first and weaker sightings hidden | EDIT-066, EDIT-069 | U5, then A1–A5 for model calibration |
 | Photo grid and both printable maps | EDIT-067, EDIT-068 | U6, then J1–J4 regression |
 | First administrator setup | EDIT-062 | F3 |
@@ -1005,7 +1005,7 @@ See [U2 registration checks](local_installation.md#connect-synchronized-recordin
 
 ### EDIT-061 - Slow camera connection and unclear wait for the first searchable footage
 
-**Verification running | High priority | M16 operator setup | 2026-12-30**
+**Full timing pending | High priority | M16 operator setup | 2026-12-30**
 
 [Local measurements and remaining checks](connection_readiness.md) cover registration, first readiness and a live partial search. Full-duration comparison is still open.
 
@@ -1034,28 +1034,28 @@ The current first-run screen asks for an installation code that the administrato
 
 ### EDIT-063 - Make invalid search times easy to spot and correct
 
-**Open | High priority | Search**
+**Implemented locally | [U4 verification and pending operator checks](search_review.md)**
 
 An operator selected 30 Dec 2026, midnight to midnight on the same date. Review search appeared unresponsive. The form correctly stopped a zero-length request, but displayed a generic warning below the panel, away from the collapsed time controls.
 
-- [ ] Show Start, End and duration together. For equal times, show “Start and end are the same. Choose a later end time.” next to End immediately. Explain reversed times and excessive ranges separately.
-- [ ] Keep the time editor visible or reopen it and focus End on invalid submission. Announce the error and preserve the prompt, photo and camera choices.
-- [ ] Offer a one-click option to use an actual searchable interval with its camera, date and duration. Never silently expand the search.
-- [ ] Make the two steps clear. Review shows the proposed scope, then Search runs it. Bring the review into view and distinguish partial coverage from invalid dates.
-- [ ] Test equal times, midnight to 00:05, overnight, full day and partial coverage on desktop and mobile. Verify invalid input sends no request and correction opens the review.
+- [x] Show Start, End and duration together. For equal times, show “Start and end are the same. Choose a later end time.” next to End immediately. Explain reversed times and excessive ranges separately.
+- [x] Keep the time editor visible or reopen it and focus End on invalid submission. Announce the error and preserve the prompt, photo and camera choices.
+- [x] Offer a one-click option to use an actual searchable interval with its camera, date and duration. Never silently expand the search.
+- [x] Make the two steps clear. Review shows the proposed scope, then Search runs it. Bring the review into view and distinguish partial coverage from invalid dates.
+- [x] Test equal times, midnight to 00:05, overnight, full day and partial coverage on desktop and mobile. Verify invalid input sends no request and correction opens the review.
 
 ### EDIT-064 - Make the search review clear to a first-time operator
 
-**Open | High priority | Search review**
+**Locally tested | [U4 operator check pending](search_review.md)**
 
 The white-shirt search showed “8 cameras”, “12% searchable” and gaps on seven cameras. The operator had to open several panels to understand what would actually be searched. The heading repeated the action label and the button was below the main summary.
 
 **Acceptance criteria**
 
-- [ ] Lead with “Review your search”. Show the description or photo once, a compact local date and time range, duration and an Edit option. Make clear the search has not run yet.
-- [ ] Name the cameras that can be searched now. Separate full, partial and unavailable coverage for the requested interval. Show the actual available times for partial cameras. Never infer camera counts or reasons from the percentage alone.
-- [ ] Put a specific primary action beside the summary, such as “Search Camera 0” when only that camera is available. Keep “Change cameras” and “Edit time” easy to find. If nothing is available, explain why and offer a way to choose searchable footage.
-- [ ] Combine duplicate coverage panels into one camera breakdown. Keep the conversation, result limits and technical details secondary. Surface map restrictions when they affect the search.
+- [x] Lead with “Review your search”. Show the description or photo once, a compact local date and time range, duration and an Edit option. Make clear the search has not run yet.
+- [x] Name the cameras that can be searched now. Separate full, partial and unavailable coverage for the requested interval. Show the actual available times for partial cameras. Never infer camera counts or reasons from the percentage alone.
+- [x] Put a specific primary action beside the summary, such as “Search Camera 0” when only that camera is available. Keep “Change cameras” and “Edit time” easy to find. If nothing is available, explain why and offer a way to choose searchable footage.
+- [x] Combine duplicate coverage panels into one camera breakdown. Keep the conversation, result limits and technical details secondary. Surface map restrictions when they affect the search.
 - [ ] Test full, partial and zero coverage on desktop and mobile. Before submitting, a first-time operator should be able to name the cameras and times included, identify omissions and start or edit the search without coaching.
 
 ### EDIT-065 - Keep search responsive during background indexing

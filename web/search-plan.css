@@ -41,6 +41,23 @@
 .review-overview h3, .review-overview p { margin: 0 0 .5rem; }
 .review-overview p:last-child { margin-bottom: 0; }
 .review-overview > strong { color: #09665f; font-size: 1.25rem; }
+.search-plan-page .result-title h2 {scroll-margin-top:6rem}
+.search-plan-page .result-title h2:focus {outline:none}
+.search-plan-page .time-error {display:block;color:#a12f19;font-weight:650}
+.filter-editor input[aria-invalid=true] {border-color:#aa4022;background:#fff7ef}
+.review-actions {display:flex;flex-wrap:wrap;gap:.5rem;margin:.75rem 0}
+.review-actions button {white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.review-group {border-top:1px solid #c6dfd9;padding-top:.75rem;margin-top:.75rem}
+.review-group h3 {font-size:1rem}
+.review-group > div {display:flex;align-items:baseline;flex-wrap:wrap;gap:.4rem 1rem;padding:.4rem 0}
+.review-group details[open] {width:100%}
+.review-overview details summary {cursor:pointer;color:#09665f}
+.search-plan-page .indexed-times button {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@media (max-width:600px) {
+  .review-actions .start-search {width:100%;justify-content:center}
+  .filter-editor label, .filter-editor input:not([type=checkbox]) {width:100%;min-width:0}
+  .review-group > div {display:grid}
+}
 .indexed-times, .match-layout {
   display: flex;
   align-items: center;

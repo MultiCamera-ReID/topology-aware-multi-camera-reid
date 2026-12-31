@@ -70,7 +70,7 @@ def _search_and_investigate(
     assert plan_json["status"] == "ready", plan_json
 
     with page.expect_response(lambda r: "/submit" in r.url and r.request.method == "POST", timeout=30000) as sub_resp:
-        page.get_by_role("button", name="Search indexed footage", exact=True).click()
+        page.locator("button.start-search").click()
     assert sub_resp.value.ok, sub_resp.value.status
     req_id = sub_resp.value.json()["id"]
 
@@ -251,7 +251,7 @@ def check_map_revision_lifecycle_e2e(page, url: str, api_url: str, site_id: str)
     assert rev_a_cam_count >= 2, pa["interpretation"]["camera_scope"]
 
     with page.expect_response(lambda r: "/submit" in r.url and r.request.method == "POST", timeout=25000) as sub_a:
-        page.get_by_role("button", name="Search indexed footage", exact=True).click()
+        page.locator("button.start-search").click()
     req_a = sub_a.value.json()["id"]
     lock_btn = page.get_by_role("button", name="Lock person", exact=True).first
     expect(lock_btn).to_be_visible(timeout=45000)
@@ -313,7 +313,7 @@ def check_map_revision_lifecycle_e2e(page, url: str, api_url: str, site_id: str)
     assert len(pb["interpretation"]["camera_scope"]["included_camera_ids"]) == rev_a_cam_count + 1, pb["interpretation"]["camera_scope"]
 
     with page.expect_response(lambda r: "/submit" in r.url and r.request.method == "POST", timeout=25000) as sub_b:
-        page.get_by_role("button", name="Search indexed footage", exact=True).click()
+        page.locator("button.start-search").click()
     assert sub_b.value.ok, sub_b.value.status
 
     # Reopen original saved investigation (Rev A) from History and confirm it retains Rev A + loads evidence

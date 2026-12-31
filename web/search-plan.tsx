@@ -1,3 +1,4 @@
+import { durationLabel, searchWindow, type ExactWindow } from "./search-window";
 import { formatLocalInputDisplay, formatSearchablePercent, formatSiteDateTime, formatSiteDateTimeWithMs } from "./ui-format";
 import type { FrameDraft } from "./paused-frame";
 import { reviewStatus } from "./review-status";
@@ -205,6 +206,25 @@ const api = async <T,>(
 };
 const stamp = (value: string, timeZone: string) =>
   formatSiteDateTime(value, timeZone);
+
+function reviewRange(start: string, end: string, zone: string) {
+  const first = new Date(start);
+  const last = new Date(end);
+  const date = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone, year: "numeric", month: "short", day: "numeric",
+  });
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone, hourCycle: "h23", hour: "2-digit", minute: "2-digit",
+    second: first.getUTCSeconds() || last.getUTCSeconds() ? "2-digit" : undefined,
+    timeZoneName: "shortOffset",
+  });
+  if (date.format(first) !== date.format(last) || first.getUTCMilliseconds() || last.getUTCMilliseconds())
+    return formatSiteDateTimeWithMs(start, zone) + " to " + formatSiteDateTimeWithMs(end, zone);
+  const offset = (value: Date) => clock.formatToParts(value).find(p => p.type === "timeZoneName")?.value;
+  if (offset(first) !== offset(last)) return stamp(start, zone) + " to " + stamp(end, zone);
+  return date.format(first) + " · " + clock.format(first).replace(offset(first) ?? "", "").trim() +
+    " – " + clock.format(last);
+}
 function localInput(value: string | undefined, timeZone: string) {
   return value && Number.isFinite(Date.parse(value))
     ? new Date(value)
@@ -213,32 +233,62 @@ function localInput(value: string | undefined, timeZone: string) {
     : "";
 }
 
-type SearchDate = { within_limit: boolean; day: string; first: string; last: string; earliest: string };
+type SearchDate = {
+  within_limit: boolean; day: string; first: string; last: string; earliest: string;
+  suggestions?: (ExactWindow & { camera: string })[];
+};
 
-function SearchSummary({ plan, zone, fieldId, cameraNames }: { plan: Result; zone: string; fieldId: string; cameraNames: Map<string, string> }) {
+function SearchSummary({ plan, zone, cameraNames, children }: {
+  plan: Result; zone: string; cameraNames: Map<string, string>; children: React.ReactNode;
+}) {
   const scope = plan.interpretation;
   const range = scope.time_range;
-  const rows = plan.processing?.coverage ?? [];
   if (!range || !plan.processing?.indexed_only) return null;
-  const count = scope.camera_scope?.included_camera_ids.length ?? rows.length;
-  const seconds = (Date.parse(range.ends_at) - Date.parse(range.starts_at)) / 1000 * count;
-  const ready = rows.reduce((sum, item) => sum + item.covered_seconds, 0);
-  const gaps = rows.filter(row => row.missing_seconds > 0);
+  const rows = plan.processing.coverage ?? [];
+  const ids = scope.camera_scope?.included_camera_ids ?? rows.map(row => row.camera_id);
+  const coverage = new Map(rows.map(row => [row.camera_id, row]));
+  const duration = Date.parse(range.ends_at) - Date.parse(range.starts_at);
+  const ready = ids.reduce((sum, id) => sum + (coverage.get(id)?.covered_seconds ?? 0), 0);
+  const group = (id: string) => {
+    const row = coverage.get(id);
+    if (!row?.covered_seconds) return "Unavailable";
+    return row.missing_seconds > 0 ? "Partial" : "Full interval";
+  };
   return <section className="review-overview" aria-label="Reviewed search scope">
-    <h3>{count} {count === 1 ? "camera" : "cameras"} &middot; {scope.topology_aware ? "Using map v" + scope.topology_revision : "Map off"}</h3>
-    <p>{stamp(range.starts_at, zone)} to {stamp(range.ends_at, zone)}</p>
-    {!!scope.location?.length && <p>{scope.location.map(item => item.name).join(", ")}</p>}
-    <strong>{formatSearchablePercent(ready, seconds, true)}</strong>
-    <details><summary>Included cameras</summary>
-      <p>{ready.toLocaleString()} of {seconds.toLocaleString()} requested seconds across cameras</p>
-      <ul>{rows.map(row => <li key={row.camera_id}>{cameraNames.get(row.camera_id) ?? row.camera_id}</li>)}</ul>
-    </details>
-    {gaps.length > 0 && <p role="status">Search skips gaps on {gaps.length} of {count} cameras.
-      {" "}<button type="button" className="watch" onClick={() => {
-        const details = document.getElementById(fieldId + "-excluded-times") as HTMLDetailsElement;
-        details.open = true;
-        details.querySelector("summary")?.focus();
-      }}>See excluded times</button></p>}
+    <strong>{reviewRange(range.starts_at, range.ends_at, zone)}</strong>
+    <p>{durationLabel(duration)} &middot; {formatSearchablePercent(ready, duration / 1000 * ids.length, true)}</p>
+    {scope.topology_aware && <p>Using map v{scope.topology_revision}</p>}
+    {!!scope.location?.length && <p>{scope.location.map(item => (item.excluded ? "Exclude " : "") + item.name).join(", ")}</p>}
+    {!!scope.camera_scope?.excluded_camera_ids.length && <details>
+      <summary>Outside your selection ({scope.camera_scope.excluded_camera_ids.length})</summary>
+      {scope.camera_scope.excluded_camera_ids.map(id => cameraNames.get(id) ?? id).join(", ")}
+    </details>}
+    {children}
+    {["Full interval", "Partial", "Unavailable"].map(label => {
+      const cameras = ids.filter(id => group(id) === label).sort((a, b) =>
+        (cameraNames.get(a) ?? a).localeCompare(cameraNames.get(b) ?? b, "en", { numeric: true }));
+      if (!cameras.length) return null;
+      return <div className="review-group" key={label}>
+        <h3>{label} ({cameras.length})</h3>
+        {label === "Partial" && <small>Only these times will be searched.</small>}
+        {label === "Unavailable" && <small>These cameras will be skipped.</small>}
+        {cameras.map(id => {
+          const row = coverage.get(id);
+          return <div key={id}>
+            <b>{cameraNames.get(id) ?? id}</b>
+            {!row && " - Coverage unconfirmed"}
+            {label === "Partial" && row?.searchable_intervals?.map(span =>
+              <div key={span.starts_at}>{reviewRange(span.starts_at, span.ends_at, zone)}</div>)}
+            {!!row?.index_gaps?.length && <details>
+              <summary>View gaps</summary>
+              {row.index_gaps.map((gap, i) => <div key={i}>
+                {stamp(gap.starts_at, zone)} to {stamp(gap.ends_at, zone)} &middot; {gap.reason.replaceAll("_", " ")}
+              </div>)}
+            </details>}
+          </div>;
+        })}
+      </div>;
+    })}
   </section>;
 }
 
@@ -321,7 +371,9 @@ export function SearchPlan({
   const [from, setFrom] = useState(() => interval ? localInput(interval.start, interval.zone) : "");
   const [until, setUntil] = useState(() => interval ? localInput(interval.end, interval.zone) : "");
   const [coverageCamera, setCoverageCamera] = useState(interval?.camera || "");
-  const [useCoverageWindow, setUseCoverageWindow] = useState(Boolean(interval?.start && interval.end));
+  const [exactWindow, setExactWindow] = useState<ExactWindow | undefined>(
+    interval?.start && interval.end ? interval : undefined,
+  );
   const [cameraFilter, setCameraFilter] = useState<string[]>([]);
   const [area, setArea] = useState<Area>();
   const [panel, openPanel] = useState("");
@@ -500,6 +552,17 @@ export function SearchPlan({
     selected.length !== plannedIds.length ||
     selected.some((id) => !plannedIds.includes(id));
   const zone = site?.timezone || "UTC";
+  const timing = useMemo(() => searchWindow(from, until, zone, exactWindow), [from, until, zone, exactWindow]);
+  const endInput = useRef<HTMLInputElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const scopeEditor = useRef<HTMLDetailsElement>(null);
+  function editTime() {
+    openPanel("time");
+    requestAnimationFrame(() => {
+      endInput.current?.focus();
+      endInput.current?.scrollIntoView({ block: "center" });
+    });
+  }
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [dates, setDates] = useState<SearchDate[]>();
   const [datesFailed, setDatesFailed] = useState(false);
@@ -523,6 +586,10 @@ export function SearchPlan({
     changed("time");
   }
   const latest = dates?.[0];
+  const suggestion = dates?.flatMap(date => date.suggestions ?? []).find(item =>
+    cameras.some(c => c.id === item.camera) &&
+    (!coverageCamera || coverageCamera === item.camera) &&
+    (!cameraFilter.length || cameraFilter.includes(item.camera)));
   const fits = latest && latest.within_limit && Date.parse(latest.last) - Date.parse(latest.earliest) <= 31 * 86400000;
   const available = <div className="indexed-times">
     <strong>{assigned ? "Searchable times on assigned cameras" : "Searchable times across the site"}</strong>
@@ -530,6 +597,14 @@ export function SearchPlan({
       : !dates ? <span>Checking dates...</span>
       : !latest ? <a href={assigned ? "#assigned-coverage" : `/registry?site=${siteId}#indexing`}>No indexed times yet. Check indexing</a>
       : <>
+        {suggestion && <button type="button" disabled={busy} onClick={() => {
+          selectWindow(suggestion.start, suggestion.end);
+          setExactWindow({ start: suggestion.start, end: suggestion.end });
+          setCoverageCamera(suggestion.camera);
+          openPanel("time");
+        }}>
+          Use {cameras.find(c => c.id === suggestion.camera)?.name} only &middot; {reviewRange(suggestion.start, suggestion.end, zone)} ({durationLabel(Date.parse(suggestion.end) - Date.parse(suggestion.start))})
+        </button>}
         {fits && <button type="button" disabled={busy} onClick={() => selectWindow(latest.earliest, latest.last)}>All searchable footage</button>}
         <label>Recent dates
           <select value="" disabled={busy} onChange={e => {
@@ -564,7 +639,7 @@ export function SearchPlan({
       accept(result);
       setPrompt(prompt); setFrom(from); setUntil(until); setDay(day);
       setArea(area); setCameraFilter(cameraFilter); setCoverageCamera(coverageCamera);
-      setUseCoverageWindow(useCoverageWindow); setMeridiem(meridiem); resolve(overrides);
+      setExactWindow(exactWindow); setMeridiem(meridiem); resolve(overrides);
       setSelected(selected); setContext(context); setPending(pending); setFollowUp("");
       setRequestId(requestId); setRequestUrl(requestId); setSearchResults(searchResults);
       setError(""); setJourneyOpen(false);
@@ -578,16 +653,15 @@ export function SearchPlan({
   }
   function changed(field: string) {
     markDirty(true);
-    if (field === "time") setUseCoverageWindow(false);
+    if (field === "time") setExactWindow(undefined);
     resolve((old) => old.filter((key) => key !== field));
   }
   function filters() {
     return {
       camera_ids: cameraFilter.length ? cameraFilter : undefined,
       coverage_camera_id: coverageCamera || undefined,
-      coverage_window: useCoverageWindow && interval
-        ? { start: interval.start, end: interval.end } : undefined,
-      window: !useCoverageWindow && (from || until)
+      coverage_window: exactWindow && { start: exactWindow.start, end: exactWindow.end },
+      window: !exactWindow && (from || until)
         ? { start: from, end: until, timezone: zone } : null,
       area,
       meridiem,
@@ -596,6 +670,10 @@ export function SearchPlan({
   }
   function accept(value: Result) {
     setResult(value);
+    requestAnimationFrame(() => {
+      reviewHeading.current?.focus({ preventScroll: true });
+      reviewHeading.current?.scrollIntoView({ block: "start" });
+    });
     setMapChanged(false);
     markDirty(false);
     openPanel("");
@@ -608,7 +686,7 @@ export function SearchPlan({
     setArea(scope?.area ?? undefined);
     setCameraFilter([]);
     setCoverageCamera("");
-    setUseCoverageWindow(false);
+    setExactWindow(undefined);
     setMeridiem(undefined);
     resolve([]);
     markDirty(true);
@@ -674,6 +752,9 @@ export function SearchPlan({
             <input
               type="datetime-local"
               step="1"
+              ref={endInput}
+              aria-invalid={!!timing.error}
+              aria-describedby={fieldId + "-time-feedback"}
               value={until}
               onChange={(e) => {
                 setDay(""); setUntil(e.target.value);
@@ -681,8 +762,11 @@ export function SearchPlan({
               }}
             />
           </label>
-          <small>For overnight footage, choose the next date for End. Search up to 31 days at once.</small>
-          {!!from !== !!until && <small role="status">{from ? "Add an end time." : "Add a start time."}</small>}
+          <small id={fieldId + "-time-feedback"} aria-live="polite">
+            {timing.duration && <strong>Duration {timing.duration} </strong>}
+            {timing.error ? <span className="time-error">{timing.error}</span> :
+              "For overnight footage, choose the next date for End. Search up to 31 days at once."}
+          </small>
         </>
       ) : (
         <>
@@ -825,13 +909,7 @@ export function SearchPlan({
       setError(needsPhoto ? "Attach the photo again or choose text only." : "Add a photo or describe the person.");
       return;
     }
-    if (!useCoverageWindow && from && until) {
-      const duration = Date.parse(until + "Z") - Date.parse(from + "Z");
-      if (!(duration > 0) || duration > 31 * 86400000 + 3600000) {
-        setError("Choose an end after the start and a range of up to 31 days. For overnight footage, set End to the next day.");
-        return;
-      }
-    }
+    if (timing.error) return editTime();
     if (context && pending && pending !== "Review scope") return refine(event, pending, context);
     if (!canReplaceReview()) return;
     planning.current = true;
@@ -886,6 +964,8 @@ export function SearchPlan({
         photo.headers(),
       );
       accept(value);
+      setCameraFilter(selected);
+      setCoverageCamera("");
       if (value.processing?.plan_id) {
         setContext(value.processing.plan_id);
         setPending("Review scope");
@@ -898,6 +978,7 @@ export function SearchPlan({
   }
   async function refine(event: FormEvent, message = followUp, prior = "") {
     event.preventDefault();
+    if (timing.error) return editTime();
     const plan = prior || result?.processing?.plan_id || result?.context_plan_id;
     if (!siteId || busy || planning.current || !message.trim() || !canReplaceReview()) return;
     planning.current = true;
@@ -944,7 +1025,7 @@ export function SearchPlan({
       if (value.interpretation.time_range && !value.interpretation.conflicts?.includes("time")) {
         setFrom(localInput(value.interpretation.time_range.starts_at, zone));
         setUntil(localInput(value.interpretation.time_range.ends_at, zone));
-        setUseCoverageWindow(false); setDay("");
+        setExactWindow(undefined); setDay("");
       }
       const nextCams = value.interpretation.camera_scope?.included_camera_ids ?? [];
       const nextExcl = value.interpretation.camera_scope?.excluded_camera_ids ?? [];
@@ -1152,6 +1233,11 @@ export function SearchPlan({
     };
   }, [siteId, requestId, refreshId, workspaceActive]);
 
+  const searchable = result?.processing?.coverage?.filter(row =>
+    row.covered_seconds > 0 && plannedIds.includes(row.camera_id)) ?? [];
+  const searchLabel = searchable.length === 1
+    ? "Search " + (cameraNames.get(searchable[0].camera_id) ?? "1 camera")
+    : "Search " + searchable.length + " cameras";
   return (
     <div className={"search-plan-page" + (journeyOpen && locked && indexedOnly ? " investigation-page" : "")}>
       <div hidden={journeyOpen && !!locked && indexedOnly}>
@@ -1168,7 +1254,7 @@ export function SearchPlan({
         </div>
         <div>
           <h1>Find a person</h1>
-          <p>Review the cameras and times before you run the search.</p>
+          <p>First review the cameras and times. Then choose Search to see matches.</p>
         </div>
       </section>
       {origin && !capture && <section className="paused-source" aria-label="Return to previous view">
@@ -1284,14 +1370,13 @@ export function SearchPlan({
           )}
         </div>
         {panel && !result && editor}
-        {!panel && !!from !== !!until && <small role="status">{from ? "Add an end time." : "Add a start time."}</small>}
+        {panel !== "time" && timing.error && <small className="time-error" role="alert">{timing.error}</small>}
         <div className="search-next">
           <button
             className="plan-button"
             disabled={
               busy || attachment.blocked ||
               !site ||
-              !!from !== !!until ||
               (area && area.mode !== "all" && !area.ids.length)
             }
           >
@@ -1331,12 +1416,11 @@ export function SearchPlan({
           }}>Back to previous review</button>}
           <div className="result-title">
             <div>
-              <p className="eyebrow">SEARCH REVIEW</p>
-              <h2>{requestId ? "Search submitted" : dirty || scopeChanged ? "Review changes" :
+              <h2 ref={reviewHeading} tabIndex={-1}>{requestId ? "Search submitted" : dirty || scopeChanged ? "Review changes" :
                 result.status === "clarification" ? "A few details needed" :
                 result.decision ? "Review what can be searched" :
                 result.status === "unsupported" ? "This search is unavailable" :
-                result.processing?.indexed_only ? (result.processing.can_submit ? (result.processing.coverage?.some(item => item.missing_seconds > 0) ? "Search available indexed footage" : "Search indexed footage") : "Check availability") :
+                result.processing?.indexed_only ? "Review your search" :
                 result.status.replaceAll("_", " ")}</h2>
             </div>
             <span className="status-pill">
@@ -1348,7 +1432,35 @@ export function SearchPlan({
           {attachment.ready && <div className="photo-summary">{attachment.thumbnail}
             <p>{prompt || "Selected person"}</p></div>}
           {!attachment.ready && !!prompt.trim() && <p className="review-description">{prompt}</p>}
-          {result.interpretation.appearance_phrase && (
+          {result.processing?.indexed_only && !dirty && !scopeChanged && (
+            <SearchSummary cameraNames={cameraNames} plan={result} zone={zone}>
+              {!requestId && <>
+                <p role="status">{result.processing.can_submit
+                  ? "Nothing has run yet. Search will use only the available times below."
+                  : result.processing.segment_count
+                    ? "Resolve overlapping recordings in Setup before searching."
+                    : "No searchable footage for this selection. Choose another time or check indexing."}</p>
+                <div className="review-actions">
+                  {result.processing.plan_id && result.processing.can_submit && searchable.length > 0 &&
+                    <button type="button" className="plan-button start-search" onClick={startSearch}
+                      disabled={busy || expired || mapChanged || !!timing.error}>
+                      <Search size={17} />{searchLabel}
+                    </button>}
+                  <button className="watch" disabled={busy} onClick={editTime}>Edit time</button>
+                  <button className="watch" disabled={busy} onClick={() => {
+                    const details = scopeEditor.current;
+                    if (!details) return;
+                    details.open = true;
+                    details.querySelector("summary")?.focus();
+                    details.scrollIntoView({block:"center"});
+                  }}>Change cameras</button>
+                  <button className="watch" disabled={busy} onClick={editSearch}>Edit search</button>
+                </div>
+                {!result.processing.can_submit && panel !== "time" && available}
+              </>}
+            </SearchSummary>
+          )}
+          {!result.processing?.indexed_only && result.interpretation.appearance_phrase && (
             <p><strong>Appearance</strong> {result.interpretation.appearance_phrase}</p>
           )}
           {!!result.interpretation.omitted?.length && result.status !== "unsupported" && (
@@ -1440,7 +1552,6 @@ export function SearchPlan({
                 className="plan-button"
                 disabled={
                   busy ||
-                  !!from !== !!until ||
                   (area && area.mode !== "all" && !area.ids.length)
                 }
               >
@@ -1484,7 +1595,6 @@ export function SearchPlan({
           )}
           {result.processing && (result.interpretation.sort === "earliest" || result.interpretation.sort === "latest") &&
             <p>{result.interpretation.sort === "earliest" ? "Earliest" : "Latest"} among matched candidates. Up to 768 relevant tracks are considered. Other sightings may be missing.</p>}
-          {result.processing && <p>Up to {result.interpretation.limit} sightings. The same person may appear more than once.</p>}
           {result.statistic && (
             <div className="coverage-summary">
               <h3>Observed person tracklets</h3>
@@ -1546,9 +1656,9 @@ export function SearchPlan({
           )}
           {result.interpretation.status === "ready" && !result.statistic && (
             <>
-              {result.processing && !dirty && !scopeChanged && <SearchSummary cameraNames={cameraNames} plan={result} zone={zone} fieldId={fieldId} />}
               <details>
                 <summary>Search details</summary>
+                {result.processing && <p>Up to {result.interpretation.limit} sightings. The same person may appear more than once.</p>}
               <div className="interpretation-grid">
                 <article>
                   <span>Person attributes</span>
@@ -1593,7 +1703,7 @@ export function SearchPlan({
               </details>
               {result.interpretation.camera_scope &&
                 result.interpretation.intent !== "coverage_query" && (
-                  <details className="scope-editor">
+                  <details className="scope-editor" ref={scopeEditor}>
                     <summary>Change cameras</summary>
                     <div className="scope-heading">
                       <h3>Review cameras</h3>
@@ -1651,7 +1761,7 @@ export function SearchPlan({
                     </button>
                   </details>
                 )}
-              <details className="coverage-summary" id={fieldId + "-excluded-times"}>
+              {!result.processing?.indexed_only && <details className="coverage-summary" id={fieldId + "-excluded-times"}>
                 <summary>Coverage and excluded times</summary>
                 <h3>
                   {result.processing?.indexed_only
@@ -1706,26 +1816,12 @@ export function SearchPlan({
                     registry.
                   </p>
                 )}
-              </details>
+              </details>}
               {result.message && !result.processing?.indexed_only && (
                 <p className="execution-note">{result.message}</p>
               )}
-              {result.processing?.indexed_only && !dirty && !scopeChanged &&
-                !result.processing.can_submit && (
-                  <>
-                    <p role="status">
-                    {result.processing.segment_count
-                      ? "Resolve overlapping recordings in Setup before searching."
-                      : "No searchable footage. Choose another interval or check indexing in Setup."}{" "}
-                    <a href={assigned ? "#assigned-coverage" : `/registry?site=${siteId}#indexing`}>
-                      {assigned ? "Review assigned coverage" : "Open background indexing"}
-                    </a>
-                  </p>
-                    {panel !== "time" && available}
-                  </>
-                )}
               {scopeChanged && <p role="status">Save your camera changes above to review the updated search.</p>}
-              {result.processing?.plan_id && !requestId && (
+              {result.processing?.plan_id && !result.processing.indexed_only && !requestId && (
                 <button
                   className="plan-button start-search"
                   disabled={
@@ -1740,9 +1836,7 @@ export function SearchPlan({
                   onClick={startSearch}
                 >
                   <Search size={17} />
-                  {result.processing.coverage?.some(item => item.missing_seconds > 0)
-                      ? "Search available indexed footage"
-                      : "Search indexed footage"}
+                  {"Run search"}
                 </button>
               )}
             </>

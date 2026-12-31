@@ -200,7 +200,7 @@ def _run_trial(
     assert plan_data["execution_available"], plan_data
     cam_count = len(plan_data["interpretation"]["camera_scope"]["included_camera_ids"])
 
-    submit_btn = page.get_by_role("button", name="Search indexed footage", exact=True)
+    submit_btn = page.locator("button.start-search")
     submit_btn.wait_for(state="visible", timeout=15000)
     submit_btn.scroll_into_view_if_needed()
 

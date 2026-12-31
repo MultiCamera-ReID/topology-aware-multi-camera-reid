@@ -324,14 +324,22 @@ def search_times(site: UUID, db: SessionDep, image_only: bool = False):
     rows = db.execute(
         text(READY_SEGMENTS + """
         , days AS (
-            SELECT e.starts_at, e.ends_at,
+            SELECT e.camera_id, e.starts_at, e.ends_at,
                    (e.starts_at AT TIME ZONE s.timezone)::date AS day
             FROM eligible e JOIN ready USING(id)
             JOIN archive_sites s ON s.id=:site
             WHERE e.ends_at > e.starts_at
               AND (:restricted=false OR e.camera_id=ANY(CAST(:assigned AS uuid[])))
         )
+        , recent AS (
+            SELECT DISTINCT ON (day, camera_id) day, camera_id, starts_at, ends_at
+            FROM days ORDER BY day, camera_id, ends_at DESC, starts_at DESC
+        )
         SELECT day, min(starts_at) AS first, max(ends_at) AS last,
+               (SELECT jsonb_agg(jsonb_build_object(
+                   'camera', r.camera_id, 'start', r.starts_at, 'end', r.ends_at
+               ) ORDER BY r.ends_at DESC, r.camera_id)
+                FROM recent r WHERE r.day=days.day) AS suggestions,
                min(min(starts_at)) OVER () AS earliest,
                (SELECT count(*) FROM eligible WHERE :restricted=false OR
                 camera_id=ANY(CAST(:assigned AS uuid[]))) <= :limit AS within_limit

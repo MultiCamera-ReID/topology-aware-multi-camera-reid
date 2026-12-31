@@ -20,7 +20,9 @@ The two installations used the same eight full Sequence 1 files, one per camera,
 | First photo stage | 251.20 s | 288.48 s |
 | First text stage | 230.90 s | 343.58 s |
 | Import submitted to first prepared section | 721.99 s | 918.39 s |
-| Entire archive searchable | Pending | Pending |
+| Prepared at shutdown | 30 of 32 | 21 of 32 |
+
+On 1 January 2027 both benchmark stacks were stopped. A read-only report on the preserved databases showed an incomplete run on each side. Neither has a valid full indexing duration. Longest queue-to-pickup times were 3 h 35 min 44 s and 3 h 28 min 29 s respectively. Resume on separate occasions to test recovery. Report downtime separately and use a fresh uninterrupted run for a comparable throughput measurement. U4 used a copy of the revised database, so progress in that copy does not count toward U3.
 
 | Camera | Earlier connection (s) | Revised connection (s) |
 |---|---:|---:|

@@ -24,7 +24,7 @@ def search(p, prompt):
     for i, t in enumerate(["12:55", "12:57"]):
         p.locator("input[type=datetime-local]").nth(i).fill("2026-12-25T" + t)
     click(p, "Review search")
-    btn = p.locator("button").filter(has_text="Search indexed footage").first
+    btn = p.locator("button.start-search").first
     btn.wait_for()
     btn.scroll_into_view_if_needed()
     start = time.monotonic()
