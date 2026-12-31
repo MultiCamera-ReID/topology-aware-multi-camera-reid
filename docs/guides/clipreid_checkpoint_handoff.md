@@ -2,6 +2,29 @@
 
 Member A can develop Phase 8 with the frozen model. Member B can train independently using the [GPU quick start](clipreid_gpu_walkthrough.md). Keep SCOUT data, weights and outputs private for academic use and closed faculty demonstrations.
 
+## Offline verification for the epoch 5 candidate
+
+Run this from the integration checkout with the CPU worker environment. The command uses the original primary development manifest and validation PNGs in their manifest-relative locations. Keep the pinned CLIP checkout and matching base weights in their standard local directories. Keep the registry, scores, rankings and feature arrays private.
+
+Supply the trusted checkpoint digest from the handoff. The private Phase 1 review identifies the two IDs flagged before replay. Use those same IDs across models. The example assumes the review and checkpoint are staged together.
+
+```powershell
+$incoming = 'artifacts/incoming/epoch05'
+$review = Get-Content "$incoming/review.json" -Raw | ConvertFrom-Json
+$ids = @($review.review_flags.row.pid | Sort-Object -Unique)
+if ($ids.Count -ne 2) { throw 'Check the two preselected identities' }
+if (!$expectedSha) { throw 'Set the verified checkpoint SHA-256 first' }
+.venv-worker/Scripts/python.exe -m scripts.evaluation.replay_epoch5 `
+  "$incoming/best_visual.pt" --sha256 $expectedSha --data artifacts/m17a `
+  --exclude $ids[0] $ids[1] --output artifacts/replay05-new
+```
+
+Choose a fresh output directory on every run. The CPU worker scores frozen weights, loads epoch 5 directly, imports the same checkpoint twice into a private registry under that directory and starts another process for the registry replay. It leaves the installation default unchanged.
+
+The locked analysis must reproduce 76 and 182 first-place hits across 187 queries, and match the original mAP values within 0.00001. Both sensitivity runs remove the flagged identities from queries and gallery. The scorer excludes same-camera candidates and rejects queries without cross-camera positives. Ranking files use zero-based indices into the original sorted query and gallery lists, including for the reduced comparison.
+
+A successful run writes `reload.json` after verifying identical CPU vectors, rankings and scores for the direct and registered candidate. Partial files alone do not establish success. This report documents offline reproduction. Promotion still requires the independent handoff check, archive pilot and release review in the [integration plan](../architecture/CLIPREID_EPOCH5_INTEGRATION_PLAN.md).
+
 ## Member B
 
 Return Stage 2 best_visual.pt and reload.json from the same successful run through approved private storage. Confirm the SHA-256 separately. Include the training revision, development.csv digest and validation results. Stage 1 prompts, resume checkpoints and generic CLIP exports are incompatible.

@@ -12,6 +12,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationError,
     model_validator,
 )
 from sqlalchemy import text
@@ -32,6 +33,16 @@ WorkerName = Annotated[
 FEATURES = {"tracking", "appearance", "semantic"}
 
 
+def require_archive_identity(feature):
+    """Resolve saved work before accepting or serving appearance vectors."""
+    try:
+        return archive_identity(feature)
+    except ValueError as exc:
+        raise HTTPException(
+            503, "Archive appearance encoder unavailable or invalid."
+        ) from exc
+
+
 class PlanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     camera_ids: list[UUID] = Field(min_length=1, max_length=256)
@@ -48,7 +59,7 @@ class PlanRequest(BaseModel):
         if not set(self.features) <= FEATURES:
             raise ValueError("Choose tracking, appearance or semantic features")
         appearance = self.features.get("appearance", "")
-        if appearance.startswith("stage2:"):
+        if appearance.startswith("stage2:") or appearance == "stage2":
             archive_identity(appearance)
             if appearance.split(":")[-1] != self.features.get("tracking"):
                 raise ValueError("Appearance model requires matching tracking work")
@@ -435,14 +446,22 @@ def submit_plan(
         raise HTTPException(409, "Submit prompt plans through Search")
     if plan_row["expires_at"] <= datetime.now(UTC):
         raise HTTPException(410, "Work plan expired; create a fresh plan")
-    scope = PlanRequest.model_validate(plan_row["scope"])
-    if db.scalar(text("""
+    try:
+        scope = PlanRequest.model_validate(plan_row["scope"])
+    except ValidationError as exc:
+        raise HTTPException(409, "Work plan or encoder is no longer valid.") from exc
+    if db.scalar(
+        text("""
         SELECT EXISTS (
             SELECT 1 FROM archive_index_resets WHERE site_id=:site AND held
               AND camera_id=ANY(CAST(:cameras AS uuid[]))
         )
-    """), {"site": site, "cameras": scope.camera_ids}):
-        raise HTTPException(409, "A selected camera has a cleared index. Review a rebuild in Storage.")
+    """),
+        {"site": site, "cameras": scope.camera_ids},
+    ):
+        raise HTTPException(
+            409, "A selected camera has a cleared index. Review a rebuild in Storage."
+        )
     inspection = _inspect(db, site, _scope(scope))
     if inspection["source_conflicts"]:
         raise HTTPException(

@@ -16,12 +16,17 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 
-from app.api.on_demand import PlanRequest, _inspect, _scope, inspect_index_snapshot
+from app.api.on_demand import (
+    PlanRequest,
+    _inspect,
+    _scope,
+    inspect_index_snapshot,
+    require_archive_identity,
+)
 from app.api.registry import require_site
 from app.api.runs import SessionDep
 from app.api.search_plans import LocalWindow, _features, absolute_window
 from app.core.archive_media import media_path
-from app.reid.registry import archive_identity
 from app.storage.database import get_session_factory
 from app.storage.indexing_health import media_volume
 from app.topology.archive_suggestions import (
@@ -164,7 +169,7 @@ def prepare_generation(db, site, plan, timezone, clocks_verified, data=None):
     if data is None:
         data = _inspect(db, site, _scope(plan), indexed=True)
     start, end = plan.starts_at, plan.ends_at
-    model, preprocessing = archive_identity(plan.features["appearance"])
+    model, preprocessing = require_archive_identity(plan.features["appearance"])
     sample: dict[str, list[str]] = {str(camera): [] for camera in plan.camera_ids}
     counts = dict.fromkeys(sample, 0)
     previews = {}
@@ -186,10 +191,18 @@ def prepare_generation(db, site, plan, timezone, clocks_verified, data=None):
             camera = str(row["camera_id"])
             sample[camera].append(str(row["id"]))
             counts[camera] = row["total"]
-            previews.setdefault(camera, {
-                key: row[key]
-                for key in ("revision_id", "recording_start", "recording_end", "observed_at")
-            })
+            previews.setdefault(
+                camera,
+                {
+                    key: row[key]
+                    for key in (
+                        "revision_id",
+                        "recording_start",
+                        "recording_end",
+                        "observed_at",
+                    )
+                },
+            )
             versions[camera].append(
                 (
                     str(row["id"]),
@@ -295,7 +308,7 @@ def _run(db, site, run, *, lock=False):
 
 
 def _verify_scope(db, row):
-    if row["scope"]["features"] != _features():
+    if row["scope"]["features"] != _features(row["scope"]["features"]["appearance"]):
         raise ValueError("Model settings changed. Review indexed footage again.")
     current = inspect_index_snapshot(db, row["site_id"], row["scope"])
     if (
@@ -388,7 +401,9 @@ def control_run(
 
 
 def _load_samples(db, run, ids):
-    model, preprocessing = archive_identity(run["scope"]["features"]["appearance"])
+    model, preprocessing = require_archive_identity(
+        run["scope"]["features"]["appearance"]
+    )
     rows = (
         db.execute(
             LOAD_SAMPLE,

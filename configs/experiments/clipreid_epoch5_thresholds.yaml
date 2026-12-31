@@ -1,0 +1,57 @@
+# Experimental model-specific threshold policies (Phase 5A).
+# Status: EXPERIMENTAL / OPT-IN ONLY. Do NOT enable auto_link_enabled for
+# candidate models or mutate production defaults until Phase 5B and M17b
+# held-out evaluation pass.
+#
+# Score space: unit_interval = (clip(cosine, -1, 1) + 1) / 2
+#   score 0.850 <-> cosine 0.700  |  margin 0.010 <-> delta cosine 0.020
+#   score 0.945 <-> cosine 0.890  |  score 0.970 <-> cosine 0.940
+
+policies:
+  # Frozen baseline — exact unchanged legacy defaults.
+  "cd31251e9f8aa5739581525d2a8f7f69de5890ad79a073d416175a407acee1ec":
+    policy_id: frozen-default-v1
+    version: v1
+    model_id: "cd31251e9f8aa5739581525d2a8f7f69de5890ad79a073d416175a407acee1ec"
+    score_space: unit_interval
+    min_score: 0.85
+    margin: 0.01
+    review_min_score: 0.80
+    review_margin: 0.0
+    auto_link_enabled: true
+    status: production_default
+    description: >-
+      Unchanged frozen ViT-B/16 baseline thresholds (cos=0.70, dcos=0.02).
+
+  # Fine-tuned CLIP-ReID epoch 5 — experimentally calibrated (review-only).
+  # Selected by 5-fold identity-grouped CV (wrong-accept cap <= 1%) and
+  # verified on expansion_8cam resolve() clustering:
+  #   - Query: wrong-accept 13/596 -> 5/596 (0.84%, below frozen 1.01%),
+  #     absent FAR 2/17 -> 1/17 (5.88%, matches frozen), P=94.2%, R=16.6%.
+  #   - Association: app false merges 60 -> 7 (below frozen 14),
+  #     topo false merges 14 -> 1 (below frozen 16, P=99.4%, wrong tr. 16 -> 1).
+  #   - Review tier (cos >= 0.76) preserves 83.6% Rank-1 recall for operators.
+  "0e3ab08e2f66254b2c3c2b3831b696200b4097aab44135e9f8dbee2d78b5ee4e":
+    policy_id: epoch5-conservative-v1
+    version: v1
+    model_id: "0e3ab08e2f66254b2c3c2b3831b696200b4097aab44135e9f8dbee2d78b5ee4e"
+    score_space: unit_interval
+    min_score: 0.97 # equivalent cosine = 0.940
+    margin: 0.01 # equivalent delta cosine = 0.020
+    review_min_score: 0.88 # equivalent cosine = 0.760
+    review_margin: 0.0
+    auto_link_enabled: false # EXPERIMENTAL: keep review-only until M17b passes
+    status: experimental
+    description: >-
+      Calibrated conservative policy for CLIP-ReID Stage 2 epoch 5 on
+      Sequence 1 development data. Requires independent held-out verification
+      before enabling automatic linking.
+
+# Operation-specific exploratory notes (NOT activated by default):
+# - Combined topology association can achieve P=98.7%, FP=4 at cos=0.880
+#   (score=0.940) if higher recall (12.4% vs 6.8%) is preferred with human
+#   review; cos=0.940 (score=0.970) achieves FP=1, P=99.4% for maximum safety.
+# - Journey continuation at cos=0.900 (score=0.950) achieves P=86.4%,
+#   Cov=39.6%, WA=5.37% (vs Frozen cos=0.700 P=55.6%, Cov=30.2%, WA=13.42%).
+#   Keep journey linking review-only until operator review thresholds are
+#   validated on live footage.

@@ -1,0 +1,128 @@
+# Disposable, completely isolated Compose stack for CLIP-ReID epoch 5 Phase 4.
+# Always run with project name "scout-epoch5-phase4" (never the default project).
+# Do NOT attach to production/dev databases or stop unrelated containers.
+
+name: scout-epoch5-phase4
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ${PHASE4_POSTGRES_DB:-scout_epoch5_phase4_db}
+      POSTGRES_USER: ${PHASE4_POSTGRES_USER:-scout_phase4_user}
+      POSTGRES_PASSWORD: ${PHASE4_POSTGRES_PASSWORD:-phase4_disposable_local_only}
+    ports:
+      - "127.0.0.1:${PHASE4_POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - phase4_postgres_data:/var/lib/postgresql/data
+      - ../../docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  backend-base:
+    build:
+      context: ../..
+      dockerfile: docker/backend/Dockerfile
+    profiles: ["api"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${PHASE4_POSTGRES_DB:-scout_epoch5_phase4_db}
+      POSTGRES_USER: ${PHASE4_POSTGRES_USER:-scout_phase4_user}
+      POSTGRES_PASSWORD: ${PHASE4_POSTGRES_PASSWORD:-phase4_disposable_local_only}
+      API_BASE_URL: http://backend-base:8000
+      DATA_ROOT: /app/data
+      ARCHIVE_ROOT: /archive
+      ARCHIVE_MEDIA_ROOT: /app/phase4_media/base
+      ARCHIVE_INDEX_RESERVE_BYTES: 536870912
+      ARCHIVE_REID_MODEL: base
+      ARCHIVE_ALLOW_TEST_SITES: "1"
+      MODEL_ROOT: /app/models
+      CONFIG_ROOT: /app/configs
+    ports:
+      - "127.0.0.1:${PHASE4_API_PORT_BASE:-18000}:8000"
+    volumes:
+      - ../../artifacts/replay05/registry:/app/artifacts/encoders:ro
+      - ../../artifacts/clip_reference:/app/artifacts/clip_reference:ro
+      - ../../configs/experiments:/app/configs/experiments:ro
+      - ../../models:/app/models:ro
+      - ../../artifacts/epoch5_phase4/media_base:/app/phase4_media/base
+      - ${PHASE4_ARCHIVE_RO:-../../data/videos}:/archive:ro
+    command:
+      [
+        "sh",
+        "-c",
+        "alembic upgrade head && exec uvicorn app.api.main:app --host 0.0.0.0 --port 8000",
+      ]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/v1/ready')",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  backend-epoch5:
+    build:
+      context: ../..
+      dockerfile: docker/backend/Dockerfile
+    profiles: ["api"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${PHASE4_POSTGRES_DB:-scout_epoch5_phase4_db}
+      POSTGRES_USER: ${PHASE4_POSTGRES_USER:-scout_phase4_user}
+      POSTGRES_PASSWORD: ${PHASE4_POSTGRES_PASSWORD:-phase4_disposable_local_only}
+      API_BASE_URL: http://backend-epoch5:8000
+      DATA_ROOT: /app/data
+      ARCHIVE_ROOT: /archive
+      ARCHIVE_MEDIA_ROOT: /app/phase4_media/epoch5
+      ARCHIVE_INDEX_RESERVE_BYTES: 536870912
+      ARCHIVE_REID_MODEL: 0e3ab08e2f66254b2c3c2b3831b696200b4097aab44135e9f8dbee2d78b5ee4e
+      ARCHIVE_REID_POLICY_PATH: /app/configs/experiments/clipreid_epoch5_thresholds.yaml
+      ARCHIVE_ALLOW_TEST_SITES: "1"
+      MODEL_ROOT: /app/models
+      CONFIG_ROOT: /app/configs
+    ports:
+      - "127.0.0.1:${PHASE4_API_PORT_EPOCH5:-18001}:8000"
+    volumes:
+      - ../../artifacts/replay05/registry:/app/artifacts/encoders:ro
+      - ../../artifacts/clip_reference:/app/artifacts/clip_reference:ro
+      - ../../configs/experiments:/app/configs/experiments:ro
+      - ../../models:/app/models:ro
+      - ../../artifacts/epoch5_phase4/media_epoch5:/app/phase4_media/epoch5
+      - ${PHASE4_ARCHIVE_RO:-../../data/videos}:/archive:ro
+    command:
+      [
+        "sh",
+        "-c",
+        "alembic upgrade head && exec uvicorn app.api.main:app --host 0.0.0.0 --port 8000",
+      ]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/v1/ready')",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  phase4_postgres_data:
+    name: scout_epoch5_phase4_pgdata

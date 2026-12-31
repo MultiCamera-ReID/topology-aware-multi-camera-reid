@@ -11,13 +11,19 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 
-from app.api.on_demand import PlanRequest, _inspect, _scope, inspect_index_snapshot
+from app.api.on_demand import (
+    PlanRequest,
+    _inspect,
+    _scope,
+    inspect_index_snapshot,
+    require_archive_identity,
+)
 from app.api.registry import require_site
 from app.api.runs import SessionDep
 from app.api.search_plans import LocalWindow, absolute_window, search_features
 from app.association.archive import rank_reference
+from app.association.policy import classify_confidence, resolve_archive_policy
 from app.core.archive_media import media_path
-from app.reid.registry import archive_identity
 from app.storage.map_search import pinned_map
 
 router = APIRouter(prefix="/v2/sites/{site}", tags=["Person investigation"])
@@ -167,7 +173,9 @@ def _original(db, site, request, media=None):
     snapshot = scope.get("indexed_work")
     if not snapshot or plan["state"] not in {"completed", "partial"}:
         raise HTTPException(409, "Complete a new search of indexed footage first.")
-    if scope["features"] != search_features(plan["interpretation"] or {}):
+    if scope["features"] != search_features(
+        plan["interpretation"] or {}, scope["features"]["appearance"]
+    ):
         raise HTTPException(409, "The appearance model changed. Run a new search.")
     return plan
 
@@ -199,7 +207,13 @@ def _evaluate(db, site, media, anchor_scope, scope, revision):
         """),
         {"site": site, "ids": work_ids},
     )
-    model, preprocessing = archive_identity(scope["features"]["appearance"])
+    model, preprocessing = require_archive_identity(scope["features"]["appearance"])
+    try:
+        policy = resolve_archive_policy(model)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(
+            503, "Appearance threshold policy unavailable or invalid."
+        ) from exc
     rows = (
         db.execute(
             SEARCH,
@@ -249,6 +263,34 @@ def _evaluate(db, site, media, anchor_scope, scope, revision):
         for row in rows
         if row["track_id"] is not None
     ]
+    ranked = rank_reference(reference, candidates, edges)[:RESULT_LIMIT]
+    conflict_reasons = {
+        "too_fast",
+        "blocked_path",
+        "non_overlapping",
+        "travel_bounds",
+        "overlap_conflict",
+    }
+    annotated = []
+    for idx, item in enumerate(ranked):
+        runner_up = ranked[idx + 1]["topology_score"] if idx + 1 < len(ranked) else None
+        if idx == 0 and len(ranked) > 1:
+            runner_up = ranked[1]["topology_score"]
+        elif idx > 0:
+            runner_up = ranked[0]["topology_score"]
+        annotated.append(
+            {
+                **item,
+                "confidence": classify_confidence(
+                    policy,
+                    float(item["topology_score"]),
+                    runner_up_score=(
+                        float(runner_up) if runner_up is not None else None
+                    ),
+                    topology_conflict=item.get("topology_reason") in conflict_reasons,
+                ),
+            }
+        )
     return {
         "reference": reference,
         "scope": {key: scope[key] for key in ("camera_ids", "starts_at", "ends_at")},
@@ -256,9 +298,12 @@ def _evaluate(db, site, media, anchor_scope, scope, revision):
         "topology_revision": revision,
         "layout": topology["layout"] if topology else {},
         "appearance_model": model,
+        "policy_identity": policy.identity,
+        "auto_link_enabled": policy.auto_link_enabled,
+        "review_only": not policy.auto_link_enabled,
         "compatible_track_count": first["compatible_track_count"] or 0,
         "reranked_count": len(candidates),
-        "candidates": rank_reference(reference, candidates, edges)[:RESULT_LIMIT],
+        "candidates": annotated,
     }
 
 

@@ -12,7 +12,7 @@ A research-scale system for detecting and tracking people independently across m
 
 Open the [camera grid](docs/guides/camera_grid.md) for the React frontend, recorded previews and verification steps. Streamlit remains available for search, topology and offline playback.
 
-For historical research context, see the [archived SCOUT plan](archive/project-history/planning/scout_clipreid.md) and [Phase 0 setup and evaluation protocol](archive/project-history/planning/scout_foundation_and_evaluation.md). The foundation runs independently of SCOUT. Run the [frozen appearance benchmark](archive/project-history/planning/appearance_baseline.md) locally. Member B can follow the [private GPU quick start](docs/guides/clipreid_gpu_walkthrough.md) in parallel. Keep the running application on the frozen baseline.
+For historical research context, see the [archived SCOUT plan](archive/project-history/planning/scout_clipreid.md) and [Phase 0 setup and evaluation protocol](archive/project-history/planning/scout_foundation_and_evaluation.md). The foundation runs independently of SCOUT. Run the [frozen appearance benchmark](archive/project-history/planning/appearance_baseline.md) locally. Member B can follow the [private GPU quick start](docs/guides/clipreid_gpu_walkthrough.md) in parallel. Keep the running application on the frozen baseline. See the [optional CLIP-ReID integration guide](docs/architecture/CLIPREID_EPOCH5_INTEGRATION.md) for the review-only epoch 5 trial and rollback.
 
 See the [Phase 4 topology evaluation](archive/project-history/planning/camera_geometry_and_timing.md) for the camera graph, five retrieval variants and local interactive report.
 

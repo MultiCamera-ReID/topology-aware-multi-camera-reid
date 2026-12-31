@@ -6,6 +6,7 @@ from logging.config import fileConfig
 
 from alembic import context
 from app.storage.database import get_settings
+from app.storage.migration_checks import migration_checks
 from app.storage.recordings import metadata as target_metadata
 from sqlalchemy import engine_from_config, pool
 
@@ -37,7 +38,13 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        include, validate = migration_checks(connection, target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            include_object=include,
+            process_revision_directives=validate,
+        )
 
         with context.begin_transaction():
             context.run_migrations()

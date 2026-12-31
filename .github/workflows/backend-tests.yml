@@ -11,15 +11,15 @@ jobs:
         env:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci_disposable
-          POSTGRES_DB: reid_ci
+          POSTGRES_DB: m1_reid_ci
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U ci -d reid_ci"
+          --health-cmd "pg_isready -U ci -d m1_reid_ci"
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       POSTGRES_HOST: 127.0.0.1
-      POSTGRES_DB: reid_ci
+      POSTGRES_DB: m1_reid_ci
       POSTGRES_USER: ci
       POSTGRES_PASSWORD: ci_disposable
       RUN_DB_INTEGRATION: "1"
@@ -35,7 +35,7 @@ jobs:
       - name: Restore disposable database
         run: |
           container=${{ job.services.postgres.id }}
-          docker exec "$container" pg_dump -U ci -Fc reid_ci -f /tmp/reid.dump
+          docker exec "$container" pg_dump -U ci -Fc m1_reid_ci -f /tmp/reid.dump
           docker exec "$container" createdb -U ci restored
           docker exec "$container" pg_restore -U ci --exit-on-error -d restored /tmp/reid.dump
           POSTGRES_DB=restored python -m alembic check
