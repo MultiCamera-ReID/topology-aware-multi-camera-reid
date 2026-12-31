@@ -8,8 +8,8 @@ from pathlib import Path
 from uuid import UUID
 
 from app.association.archive import associate_results
-from app.reid.registry import fingerprint as model_fingerprint
-from app.reid.registry import resolve as resolve_reid
+from app.association.policy import resolve_archive_policy
+from app.reid.registry import archive_identity
 from app.storage.database import get_session_factory
 from sqlalchemy import text
 
@@ -107,7 +107,7 @@ def evaluate(request_id, annotation_root):
     try:
         request = (
             session.execute(
-                text("""SELECT q.site_id,q.plan_id,p.topology_revision
+                text("""SELECT q.site_id,q.plan_id,p.topology_revision,p.scope
             FROM archive_processing_requests q
             JOIN archive_processing_plans p ON p.site_id=q.site_id AND p.id=q.plan_id
             WHERE q.id=:request"""),
@@ -117,13 +117,21 @@ def evaluate(request_id, annotation_root):
             .one()
         )
         site = request["site_id"]
+        appearance_key = (
+            (request["scope"] or {}).get("features", {}).get("appearance", "")
+        )
+        model_fingerprint, preprocessing = archive_identity(appearance_key)
         appearance_model = session.execute(
             text("""SELECT id FROM archive_model_versions
             WHERE site_id=:site AND dimensions=1280
               AND fingerprint=:fingerprint
-              AND preprocessing='clip-reid-frozen-cls-proj-v1'
+              AND preprocessing=:preprocessing
               AND metric='cosine'"""),
-            {"site": site, "fingerprint": model_fingerprint(resolve_reid())},
+            {
+                "site": site,
+                "fingerprint": model_fingerprint,
+                "preprocessing": preprocessing,
+            },
         ).scalar_one_or_none()
         if appearance_model is None:
             raise ValueError("This request has no completed appearance feature model")
@@ -222,12 +230,15 @@ def evaluate(request_id, annotation_root):
 
     obs_rows = [{**dict(row), "box": json.loads(row["box"])} for row in observations]
     gt_labels, purity = labels(obs_rows, camera_index, annotation_root)
+    policy = resolve_archive_policy(model_fingerprint)
     associated, summary = associate_results(
         rows,
         cameras,
         topology or [],
         request["topology_revision"] or 0,
         request_id,
+        encoder=f"{model_fingerprint}:{preprocessing}",
+        policy=policy,
     )
     return {
         "request_id": str(request_id),

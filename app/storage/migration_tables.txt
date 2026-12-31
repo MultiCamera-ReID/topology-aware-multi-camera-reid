@@ -1,0 +1,696 @@
+archive_appearance_vectors | column | dimensions integer 1280
+archive_appearance_vectors | column | embedding vector(1280) NOT NULL
+archive_appearance_vectors | column | model_id uuid NOT NULL
+archive_appearance_vectors | column | owner_id uuid NOT NULL
+archive_appearance_vectors | column | site_id uuid NOT NULL
+archive_appearance_vectors | constraint | archive_appearance_vectors_pkey PRIMARY KEY (owner_id, model_id)
+archive_appearance_vectors | constraint | archive_appearance_vectors_site_id_model_id_dimensions_fkey FOREIGN KEY (site_id, model_id, dimensions) REFERENCES archive_model_versions(site_id, id, dimensions)
+archive_appearance_vectors | constraint | archive_appearance_vectors_site_id_owner_id_fkey FOREIGN KEY (site_id, owner_id) REFERENCES archive_tracks(site_id, id)
+archive_appearance_vectors | index | CREATE INDEX archive_appearance_model ON public.archive_appearance_vectors USING btree (site_id, model_id)
+archive_appearance_vectors | index | CREATE UNIQUE INDEX archive_appearance_vectors_pkey ON public.archive_appearance_vectors USING btree (owner_id, model_id)
+archive_appearance_vectors | table | present
+archive_attempts | column | error_text text
+archive_attempts | column | finished_at timestamp with time zone
+archive_attempts | column | id uuid NOT NULL gen_random_uuid()
+archive_attempts | column | number integer NOT NULL
+archive_attempts | column | outcome text
+archive_attempts | column | site_id uuid NOT NULL
+archive_attempts | column | started timestamp with time zone now()
+archive_attempts | column | work_id uuid NOT NULL
+archive_attempts | column | worker_id text
+archive_attempts | constraint | archive_attempts_outcome_check CHECK ((outcome = ANY (ARRAY['completed'::text, 'failed'::text, 'lease_expired'::text])))
+archive_attempts | constraint | archive_attempts_pkey PRIMARY KEY (id)
+archive_attempts | constraint | archive_attempts_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_attempts | constraint | archive_attempts_site_id_id_key UNIQUE (site_id, id)
+archive_attempts | constraint | archive_attempts_site_id_work_id_fkey FOREIGN KEY (site_id, work_id) REFERENCES archive_feature_work(site_id, id)
+archive_attempts | constraint | archive_attempts_work_id_number_key UNIQUE (work_id, number)
+archive_attempts | index | CREATE UNIQUE INDEX archive_attempts_pkey ON public.archive_attempts USING btree (id)
+archive_attempts | index | CREATE UNIQUE INDEX archive_attempts_site_id_id_key ON public.archive_attempts USING btree (site_id, id)
+archive_attempts | index | CREATE UNIQUE INDEX archive_attempts_work_id_number_key ON public.archive_attempts USING btree (work_id, number)
+archive_attempts | table | present
+archive_cache_file_deletions | column | attempts integer NOT NULL 0
+archive_cache_file_deletions | column | created_at timestamp with time zone NOT NULL clock_timestamp()
+archive_cache_file_deletions | column | id bigint NOT NULL IDENTITY a
+archive_cache_file_deletions | column | last_error text
+archive_cache_file_deletions | column | locator text NOT NULL
+archive_cache_file_deletions | column | retry_after timestamp with time zone NOT NULL clock_timestamp()
+archive_cache_file_deletions | column | site_id uuid NOT NULL
+archive_cache_file_deletions | constraint | archive_cache_file_deletions_pkey PRIMARY KEY (id)
+archive_cache_file_deletions | constraint | archive_cache_file_deletions_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id) ON DELETE CASCADE
+archive_cache_file_deletions | constraint | archive_cache_file_deletions_site_id_locator_key UNIQUE (site_id, locator)
+archive_cache_file_deletions | index | CREATE INDEX archive_cache_deletions_due ON public.archive_cache_file_deletions USING btree (site_id, retry_after, id)
+archive_cache_file_deletions | index | CREATE UNIQUE INDEX archive_cache_file_deletions_pkey ON public.archive_cache_file_deletions USING btree (id)
+archive_cache_file_deletions | index | CREATE UNIQUE INDEX archive_cache_file_deletions_site_id_locator_key ON public.archive_cache_file_deletions USING btree (site_id, locator)
+archive_cache_file_deletions | table | present
+archive_cache_outcomes | column | ran_at timestamp with time zone NOT NULL clock_timestamp()
+archive_cache_outcomes | column | site_id uuid NOT NULL
+archive_cache_outcomes | column | summary jsonb NOT NULL
+archive_cache_outcomes | constraint | archive_cache_outcomes_pkey PRIMARY KEY (site_id)
+archive_cache_outcomes | constraint | archive_cache_outcomes_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id) ON DELETE CASCADE
+archive_cache_outcomes | index | CREATE UNIQUE INDEX archive_cache_outcomes_pkey ON public.archive_cache_outcomes USING btree (site_id)
+archive_cache_outcomes | table | present
+archive_cache_policies | column | crop_retention interval NOT NULL '30 days'::interval
+archive_cache_policies | column | max_age interval NOT NULL '30 days'::interval
+archive_cache_policies | column | max_bytes bigint NOT NULL '10737418240'::bigint
+archive_cache_policies | column | rolling_days integer
+archive_cache_policies | column | site_id uuid NOT NULL
+archive_cache_policies | column | updated_at timestamp with time zone NOT NULL clock_timestamp()
+archive_cache_policies | constraint | archive_cache_policies_crop_retention_check CHECK (((crop_retention >= '1 day'::interval) AND (crop_retention <= '365 days'::interval)))
+archive_cache_policies | constraint | archive_cache_policies_max_age_check CHECK (((max_age >= '1 day'::interval) AND (max_age <= '365 days'::interval)))
+archive_cache_policies | constraint | archive_cache_policies_max_bytes_check CHECK (((max_bytes >= 67108864) AND (max_bytes <= '1099511627776'::bigint)))
+archive_cache_policies | constraint | archive_cache_policies_pkey PRIMARY KEY (site_id)
+archive_cache_policies | constraint | archive_cache_policies_rolling_days_check CHECK (((rolling_days >= 1) AND (rolling_days <= 365)))
+archive_cache_policies | constraint | archive_cache_policies_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id) ON DELETE CASCADE
+archive_cache_policies | index | CREATE UNIQUE INDEX archive_cache_policies_pkey ON public.archive_cache_policies USING btree (site_id)
+archive_cache_policies | table | present
+archive_cache_samples | column | crop_bytes bigint NOT NULL
+archive_cache_samples | column | sampled_at timestamp with time zone NOT NULL clock_timestamp()
+archive_cache_samples | column | site_id uuid NOT NULL
+archive_cache_samples | column | vector_bytes bigint NOT NULL
+archive_cache_samples | constraint | archive_cache_samples_crop_bytes_check CHECK ((crop_bytes >= 0))
+archive_cache_samples | constraint | archive_cache_samples_pkey PRIMARY KEY (site_id, sampled_at)
+archive_cache_samples | constraint | archive_cache_samples_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id) ON DELETE CASCADE
+archive_cache_samples | constraint | archive_cache_samples_vector_bytes_check CHECK ((vector_bytes >= 0))
+archive_cache_samples | index | CREATE UNIQUE INDEX archive_cache_samples_pkey ON public.archive_cache_samples USING btree (site_id, sampled_at)
+archive_cache_samples | table | present
+archive_cameras | column | id uuid NOT NULL gen_random_uuid()
+archive_cameras | column | location_id uuid
+archive_cameras | column | name text NOT NULL
+archive_cameras | column | site_id uuid NOT NULL
+archive_cameras | constraint | archive_cameras_pkey PRIMARY KEY (id)
+archive_cameras | constraint | archive_cameras_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_cameras | constraint | archive_cameras_site_id_id_key UNIQUE (site_id, id)
+archive_cameras | constraint | archive_cameras_site_id_location_id_fkey FOREIGN KEY (site_id, location_id) REFERENCES archive_locations(site_id, id)
+archive_cameras | index | CREATE UNIQUE INDEX archive_cameras_pkey ON public.archive_cameras USING btree (id)
+archive_cameras | index | CREATE UNIQUE INDEX archive_cameras_site_id_id_key ON public.archive_cameras USING btree (site_id, id)
+archive_cameras | table | present
+archive_channel_bindings | column | active tstzrange NOT NULL
+archive_channel_bindings | column | camera_id uuid NOT NULL
+archive_channel_bindings | column | channel text NOT NULL
+archive_channel_bindings | column | id uuid NOT NULL gen_random_uuid()
+archive_channel_bindings | column | site_id uuid NOT NULL
+archive_channel_bindings | column | source_id uuid NOT NULL
+archive_channel_bindings | constraint | archive_channel_bindings_active_check CHECK (((NOT isempty(active)) AND lower_inc(active) AND (NOT upper_inc(active))))
+archive_channel_bindings | constraint | archive_channel_bindings_pkey PRIMARY KEY (id)
+archive_channel_bindings | constraint | archive_channel_bindings_site_id_camera_id_fkey FOREIGN KEY (site_id, camera_id) REFERENCES archive_cameras(site_id, id)
+archive_channel_bindings | constraint | archive_channel_bindings_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_channel_bindings | constraint | archive_channel_bindings_site_id_id_key UNIQUE (site_id, id)
+archive_channel_bindings | constraint | archive_channel_bindings_site_id_id_source_id_key UNIQUE (site_id, id, source_id)
+archive_channel_bindings | constraint | archive_channel_bindings_site_id_source_id_fkey FOREIGN KEY (site_id, source_id) REFERENCES archive_sources(site_id, id)
+archive_channel_bindings | constraint | archive_channel_bindings_source_id_channel_active_excl EXCLUDE USING gist (source_id WITH =, channel WITH =, active WITH &&)
+archive_channel_bindings | index | CREATE INDEX archive_camera_bindings ON public.archive_channel_bindings USING btree (camera_id)
+archive_channel_bindings | index | CREATE INDEX archive_channel_bindings_source_id_channel_active_excl ON public.archive_channel_bindings USING gist (source_id, channel, active)
+archive_channel_bindings | index | CREATE UNIQUE INDEX archive_channel_bindings_pkey ON public.archive_channel_bindings USING btree (id)
+archive_channel_bindings | index | CREATE UNIQUE INDEX archive_channel_bindings_site_id_id_key ON public.archive_channel_bindings USING btree (site_id, id)
+archive_channel_bindings | index | CREATE UNIQUE INDEX archive_channel_bindings_site_id_id_source_id_key ON public.archive_channel_bindings USING btree (site_id, id, source_id)
+archive_channel_bindings | table | present
+archive_discovery_settings | column | cursor_path text
+archive_discovery_settings | column | enabled boolean NOT NULL false
+archive_discovery_settings | column | next_scan timestamp with time zone NOT NULL now()
+archive_discovery_settings | column | probe jsonb
+archive_discovery_settings | column | probe_result jsonb
+archive_discovery_settings | column | site_id uuid NOT NULL
+archive_discovery_settings | column | source_id uuid NOT NULL
+archive_discovery_settings | column | summary jsonb NOT NULL '{}'::jsonb
+archive_discovery_settings | constraint | archive_discovery_settings_pkey PRIMARY KEY (source_id)
+archive_discovery_settings | constraint | archive_discovery_settings_site_id_source_id_fkey FOREIGN KEY (site_id, source_id) REFERENCES archive_sources(site_id, id)
+archive_discovery_settings | index | CREATE UNIQUE INDEX archive_discovery_settings_pkey ON public.archive_discovery_settings USING btree (source_id)
+archive_discovery_settings | table | present
+archive_feature_work | column | attempt integer NOT NULL 0
+archive_feature_work | column | expires timestamp with time zone
+archive_feature_work | column | fingerprint text NOT NULL
+archive_feature_work | column | id uuid NOT NULL gen_random_uuid()
+archive_feature_work | column | last_accessed timestamp with time zone NOT NULL clock_timestamp()
+archive_feature_work | column | lease_owner text
+archive_feature_work | column | output_count integer
+archive_feature_work | column | priority smallint NOT NULL 0
+archive_feature_work | column | queue_class smallint NOT NULL 0
+archive_feature_work | column | queued_at timestamp with time zone NOT NULL clock_timestamp()
+archive_feature_work | column | segment_id uuid NOT NULL
+archive_feature_work | column | site_id uuid NOT NULL
+archive_feature_work | column | stage text NOT NULL
+archive_feature_work | column | state text NOT NULL 'pending'::text
+archive_feature_work | constraint | archive_feature_work_check CHECK ((((state = 'complete'::text) = (output_count IS NOT NULL)) AND (output_count >= 0)))
+archive_feature_work | constraint | archive_feature_work_check1 CHECK (((state = 'leased'::text) = (expires IS NOT NULL)))
+archive_feature_work | constraint | archive_feature_work_pkey PRIMARY KEY (id)
+archive_feature_work | constraint | archive_feature_work_priority_check CHECK (((priority >= '-10'::integer) AND (priority <= 10)))
+archive_feature_work | constraint | archive_feature_work_queue_class_check CHECK ((queue_class = ANY (ARRAY[0, 1])))
+archive_feature_work | constraint | archive_feature_work_segment_id_stage_fingerprint_key UNIQUE (segment_id, stage, fingerprint)
+archive_feature_work | constraint | archive_feature_work_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_feature_work | constraint | archive_feature_work_site_id_id_key UNIQUE (site_id, id)
+archive_feature_work | constraint | archive_feature_work_site_id_id_segment_id_key UNIQUE (site_id, id, segment_id)
+archive_feature_work | constraint | archive_feature_work_site_id_segment_id_fkey FOREIGN KEY (site_id, segment_id) REFERENCES archive_segments(site_id, id)
+archive_feature_work | constraint | archive_feature_work_state_check CHECK ((state = ANY (ARRAY['pending'::text, 'leased'::text, 'partial'::text, 'complete'::text, 'failed'::text, 'evicted'::text, 'blocked'::text])))
+archive_feature_work | index | CREATE INDEX archive_leases ON public.archive_feature_work USING btree (state, expires)
+archive_feature_work | index | CREATE INDEX archive_work_ready_queue ON public.archive_feature_work USING btree (priority DESC, queued_at, id) WHERE (state = ANY (ARRAY['pending'::text, 'partial'::text, 'failed'::text, 'evicted'::text, 'leased'::text]))
+archive_feature_work | index | CREATE UNIQUE INDEX archive_feature_work_pkey ON public.archive_feature_work USING btree (id)
+archive_feature_work | index | CREATE UNIQUE INDEX archive_feature_work_segment_id_stage_fingerprint_key ON public.archive_feature_work USING btree (segment_id, stage, fingerprint)
+archive_feature_work | index | CREATE UNIQUE INDEX archive_feature_work_site_id_id_key ON public.archive_feature_work USING btree (site_id, id)
+archive_feature_work | index | CREATE UNIQUE INDEX archive_feature_work_site_id_id_segment_id_key ON public.archive_feature_work USING btree (site_id, id, segment_id)
+archive_feature_work | table | present
+archive_import_batches | column | id uuid NOT NULL gen_random_uuid()
+archive_import_batches | column | manifest_digest text NOT NULL
+archive_import_batches | column | origin text NOT NULL
+archive_import_batches | column | site_id uuid NOT NULL
+archive_import_batches | constraint | archive_import_batches_pkey PRIMARY KEY (id)
+archive_import_batches | constraint | archive_import_batches_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_import_batches | constraint | archive_import_batches_site_id_id_key UNIQUE (site_id, id)
+archive_import_batches | index | CREATE UNIQUE INDEX archive_import_batches_pkey ON public.archive_import_batches USING btree (id)
+archive_import_batches | index | CREATE UNIQUE INDEX archive_import_batches_site_id_id_key ON public.archive_import_batches USING btree (site_id, id)
+archive_import_batches | table | present
+archive_import_jobs | column | created_at timestamp with time zone NOT NULL now()
+archive_import_jobs | column | done integer NOT NULL 0
+archive_import_jobs | column | failures jsonb NOT NULL '{}'::jsonb
+archive_import_jobs | column | id uuid NOT NULL gen_random_uuid()
+archive_import_jobs | column | item_count integer NOT NULL
+archive_import_jobs | column | items jsonb NOT NULL
+archive_import_jobs | column | retry_after timestamp with time zone NOT NULL now()
+archive_import_jobs | column | site_id uuid NOT NULL
+archive_import_jobs | column | source_id uuid NOT NULL
+archive_import_jobs | column | updated_at timestamp with time zone NOT NULL now()
+archive_import_jobs | column | waiting_reason text
+archive_import_jobs | constraint | archive_import_jobs_check CHECK (((done >= 0) AND (done <= item_count)))
+archive_import_jobs | constraint | archive_import_jobs_item_count_check CHECK (((item_count >= 1) AND (item_count <= 100)))
+archive_import_jobs | constraint | archive_import_jobs_pkey PRIMARY KEY (id)
+archive_import_jobs | constraint | archive_import_jobs_site_id_source_id_fkey FOREIGN KEY (site_id, source_id) REFERENCES archive_sources(site_id, id)
+archive_import_jobs | index | CREATE INDEX archive_import_ready ON public.archive_import_jobs USING btree (updated_at, id) WHERE (done < item_count)
+archive_import_jobs | index | CREATE UNIQUE INDEX archive_import_jobs_pkey ON public.archive_import_jobs USING btree (id)
+archive_import_jobs | table | present
+archive_index_camera_pauses | column | camera_id uuid NOT NULL
+archive_index_camera_pauses | column | site_id uuid NOT NULL
+archive_index_camera_pauses | constraint | archive_index_camera_pauses_pkey PRIMARY KEY (site_id, camera_id)
+archive_index_camera_pauses | constraint | archive_index_camera_pauses_site_id_camera_id_fkey FOREIGN KEY (site_id, camera_id) REFERENCES archive_cameras(site_id, id) ON DELETE CASCADE
+archive_index_camera_pauses | index | CREATE UNIQUE INDEX archive_index_camera_pauses_pkey ON public.archive_index_camera_pauses USING btree (site_id, camera_id)
+archive_index_camera_pauses | table | present
+archive_index_resets | column | camera_id uuid NOT NULL
+archive_index_resets | column | held boolean NOT NULL
+archive_index_resets | column | reviewed_at timestamp with time zone NOT NULL clock_timestamp()
+archive_index_resets | column | site_id uuid NOT NULL
+archive_index_resets | constraint | archive_index_resets_pkey PRIMARY KEY (site_id, camera_id)
+archive_index_resets | constraint | archive_index_resets_site_id_camera_id_fkey FOREIGN KEY (site_id, camera_id) REFERENCES archive_cameras(site_id, id) ON DELETE CASCADE
+archive_index_resets | index | CREATE UNIQUE INDEX archive_index_resets_pkey ON public.archive_index_resets USING btree (site_id, camera_id)
+archive_index_resets | table | present
+archive_index_schedules | column | automatic boolean NOT NULL false
+archive_index_schedules | column | camera_id uuid NOT NULL
+archive_index_schedules | column | created_at timestamp with time zone NOT NULL clock_timestamp()
+archive_index_schedules | column | cursor_at timestamp with time zone NOT NULL
+archive_index_schedules | column | end_before timestamp with time zone NOT NULL
+archive_index_schedules | column | id uuid NOT NULL gen_random_uuid()
+archive_index_schedules | column | last_error text
+archive_index_schedules | column | mode text NOT NULL 'continuous'::text
+archive_index_schedules | column | site_id uuid NOT NULL
+archive_index_schedules | column | source_id uuid NOT NULL
+archive_index_schedules | column | start_after timestamp with time zone NOT NULL
+archive_index_schedules | column | state text NOT NULL 'active'::text
+archive_index_schedules | column | updated_at timestamp with time zone NOT NULL clock_timestamp()
+archive_index_schedules | constraint | archive_index_schedules_check CHECK ((start_after < end_before))
+archive_index_schedules | constraint | archive_index_schedules_check1 CHECK (((cursor_at >= start_after) AND (cursor_at <= end_before)))
+archive_index_schedules | constraint | archive_index_schedules_mode_check CHECK ((mode = ANY (ARRAY['continuous'::text, 'hybrid'::text])))
+archive_index_schedules | constraint | archive_index_schedules_pkey PRIMARY KEY (id)
+archive_index_schedules | constraint | archive_index_schedules_site_id_camera_id_fkey FOREIGN KEY (site_id, camera_id) REFERENCES archive_cameras(site_id, id) ON DELETE CASCADE
+archive_index_schedules | constraint | archive_index_schedules_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id) ON DELETE CASCADE
+archive_index_schedules | constraint | archive_index_schedules_site_id_source_id_fkey FOREIGN KEY (site_id, source_id) REFERENCES archive_sources(site_id, id) ON DELETE CASCADE
+archive_index_schedules | constraint | archive_index_schedules_state_check CHECK ((state = ANY (ARRAY['active'::text, 'paused'::text, 'completed'::text, 'failed'::text])))
+archive_index_schedules | index | CREATE INDEX archive_index_schedules_active ON public.archive_index_schedules USING btree (site_id, state, cursor_at) WHERE (state = 'active'::text)
+archive_index_schedules | index | CREATE UNIQUE INDEX archive_index_schedules_live ON public.archive_index_schedules USING btree (site_id, camera_id, source_id) WHERE (state <> 'completed'::text)
+archive_index_schedules | index | CREATE UNIQUE INDEX archive_index_schedules_pkey ON public.archive_index_schedules USING btree (id)
+archive_index_schedules | table | present
+archive_investigation_metadata | column | name text
+archive_investigation_metadata | column | pinned boolean NOT NULL false
+archive_investigation_metadata | column | request_id uuid NOT NULL
+archive_investigation_metadata | column | site_id uuid NOT NULL
+archive_investigation_metadata | column | version bigint NOT NULL 1
+archive_investigation_metadata | constraint | archive_investigation_metadata_name_check CHECK (((name IS NULL) OR ((length(name) >= 1) AND (length(name) <= 100))))
+archive_investigation_metadata | constraint | archive_investigation_metadata_pkey PRIMARY KEY (site_id, request_id)
+archive_investigation_metadata | constraint | archive_investigation_metadata_site_id_request_id_fkey FOREIGN KEY (site_id, request_id) REFERENCES archive_processing_requests(site_id, id) ON DELETE CASCADE
+archive_investigation_metadata | constraint | archive_investigation_metadata_version_check CHECK ((version > 0))
+archive_investigation_metadata | index | CREATE UNIQUE INDEX archive_investigation_metadata_pkey ON public.archive_investigation_metadata USING btree (site_id, request_id)
+archive_investigation_metadata | table | present
+archive_journeys | column | anchor_scope jsonb NOT NULL
+archive_journeys | column | created_at timestamp with time zone NOT NULL clock_timestamp()
+archive_journeys | column | decisions jsonb NOT NULL '{}'::jsonb
+archive_journeys | column | expires_at timestamp with time zone NOT NULL
+archive_journeys | column | id uuid NOT NULL gen_random_uuid()
+archive_journeys | column | reference_media_id uuid NOT NULL
+archive_journeys | column | request_id uuid NOT NULL
+archive_journeys | column | result jsonb
+archive_journeys | column | reviewed_at timestamp with time zone
+archive_journeys | column | scope jsonb NOT NULL
+archive_journeys | column | site_id uuid NOT NULL
+archive_journeys | column | timezone text NOT NULL
+archive_journeys | column | version integer NOT NULL 0
+archive_journeys | constraint | archive_journeys_pkey PRIMARY KEY (id)
+archive_journeys | constraint | archive_journeys_site_id_request_id_fkey FOREIGN KEY (site_id, request_id) REFERENCES archive_processing_requests(site_id, id) ON DELETE CASCADE
+archive_journeys | index | CREATE INDEX archive_journeys_expiry ON public.archive_journeys USING btree (site_id, expires_at)
+archive_journeys | index | CREATE INDEX archive_journeys_request ON public.archive_journeys USING btree (site_id, request_id, reviewed_at)
+archive_journeys | index | CREATE UNIQUE INDEX archive_journeys_pkey ON public.archive_journeys USING btree (id)
+archive_journeys | table | present
+archive_legacy_links | column | batch_id uuid NOT NULL
+archive_legacy_links | column | destination uuid
+archive_legacy_links | column | digest text NOT NULL
+archive_legacy_links | column | id uuid NOT NULL gen_random_uuid()
+archive_legacy_links | column | kind text NOT NULL
+archive_legacy_links | column | local_key text NOT NULL
+archive_legacy_links | column | mapping_version text NOT NULL
+archive_legacy_links | column | origin text NOT NULL
+archive_legacy_links | column | reason text NOT NULL
+archive_legacy_links | column | run_id text NOT NULL
+archive_legacy_links | column | site_id uuid NOT NULL
+archive_legacy_links | constraint | archive_legacy_links_pkey PRIMARY KEY (id)
+archive_legacy_links | constraint | archive_legacy_links_site_id_batch_id_fkey FOREIGN KEY (site_id, batch_id) REFERENCES archive_import_batches(site_id, id)
+archive_legacy_links | constraint | archive_legacy_links_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_legacy_links | constraint | archive_legacy_links_site_id_id_key UNIQUE (site_id, id)
+archive_legacy_links | constraint | archive_legacy_links_site_id_origin_run_id_kind_local_key_m_key UNIQUE (site_id, origin, run_id, kind, local_key, mapping_version)
+archive_legacy_links | index | CREATE UNIQUE INDEX archive_legacy_links_pkey ON public.archive_legacy_links USING btree (id)
+archive_legacy_links | index | CREATE UNIQUE INDEX archive_legacy_links_site_id_id_key ON public.archive_legacy_links USING btree (site_id, id)
+archive_legacy_links | index | CREATE UNIQUE INDEX archive_legacy_links_site_id_origin_run_id_kind_local_key_m_key ON public.archive_legacy_links USING btree (site_id, origin, run_id, kind, local_key, mapping_version)
+archive_legacy_links | table | present
+archive_locations | column | id uuid NOT NULL gen_random_uuid()
+archive_locations | column | name text NOT NULL
+archive_locations | column | parent_id uuid
+archive_locations | column | site_id uuid NOT NULL
+archive_locations | constraint | archive_locations_check CHECK ((parent_id <> id))
+archive_locations | constraint | archive_locations_pkey PRIMARY KEY (id)
+archive_locations | constraint | archive_locations_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_locations | constraint | archive_locations_site_id_id_key UNIQUE (site_id, id)
+archive_locations | constraint | archive_locations_site_id_parent_id_fkey FOREIGN KEY (site_id, parent_id) REFERENCES archive_locations(site_id, id)
+archive_locations | index | CREATE UNIQUE INDEX archive_locations_pkey ON public.archive_locations USING btree (id)
+archive_locations | index | CREATE UNIQUE INDEX archive_locations_site_id_id_key ON public.archive_locations USING btree (site_id, id)
+archive_locations | table | present
+archive_map_pair_results | column | pair_index integer NOT NULL
+archive_map_pair_results | column | payload jsonb NOT NULL
+archive_map_pair_results | column | run_id uuid NOT NULL
+archive_map_pair_results | constraint | archive_map_pair_results_pkey PRIMARY KEY (run_id, pair_index)
+archive_map_pair_results | constraint | archive_map_pair_results_run_id_fkey FOREIGN KEY (run_id) REFERENCES archive_map_runs(id) ON DELETE CASCADE
+archive_map_pair_results | index | CREATE UNIQUE INDEX archive_map_pair_results_pkey ON public.archive_map_pair_results USING btree (run_id, pair_index)
+archive_map_pair_results | table | present
+archive_map_runs | column | automatic_revision integer
+archive_map_runs | column | created_at timestamp with time zone NOT NULL clock_timestamp()
+archive_map_runs | column | error text
+archive_map_runs | column | expires_at timestamp with time zone NOT NULL
+archive_map_runs | column | id uuid NOT NULL gen_random_uuid()
+archive_map_runs | column | pairs_done integer NOT NULL 0
+archive_map_runs | column | pairs_total integer NOT NULL
+archive_map_runs | column | result jsonb
+archive_map_runs | column | review jsonb NOT NULL
+archive_map_runs | column | sample jsonb NOT NULL
+archive_map_runs | column | sample_keys jsonb NOT NULL '{}'::jsonb
+archive_map_runs | column | scope jsonb NOT NULL
+archive_map_runs | column | site_id uuid NOT NULL
+archive_map_runs | column | state text NOT NULL
+archive_map_runs | column | updated_at timestamp with time zone NOT NULL clock_timestamp()
+archive_map_runs | constraint | archive_map_runs_pairs_done_check CHECK ((pairs_done >= 0))
+archive_map_runs | constraint | archive_map_runs_pairs_total_check CHECK ((pairs_total >= 0))
+archive_map_runs | constraint | archive_map_runs_pkey PRIMARY KEY (id)
+archive_map_runs | constraint | archive_map_runs_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id) ON DELETE CASCADE
+archive_map_runs | constraint | archive_map_runs_state_check CHECK ((state = ANY (ARRAY['review'::text, 'queued'::text, 'running'::text, 'paused'::text, 'completed'::text, 'failed'::text, 'cancelled'::text])))
+archive_map_runs | index | CREATE INDEX archive_map_automatic_run ON public.archive_map_runs USING btree (site_id, automatic_revision, created_at DESC) WHERE (automatic_revision IS NOT NULL)
+archive_map_runs | index | CREATE INDEX archive_map_expiry ON public.archive_map_runs USING btree (expires_at)
+archive_map_runs | index | CREATE UNIQUE INDEX archive_map_one_active ON public.archive_map_runs USING btree (site_id) WHERE (state = ANY (ARRAY['queued'::text, 'running'::text, 'paused'::text]))
+archive_map_runs | index | CREATE UNIQUE INDEX archive_map_runs_pkey ON public.archive_map_runs USING btree (id)
+archive_map_runs | table | present
+archive_map_search | column | revision integer
+archive_map_search | column | site_id uuid NOT NULL
+archive_map_search | column | version integer NOT NULL
+archive_map_search | constraint | archive_map_search_pkey PRIMARY KEY (site_id)
+archive_map_search | constraint | archive_map_search_revision_check CHECK ((revision > 0))
+archive_map_search | constraint | archive_map_search_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id) ON DELETE CASCADE
+archive_map_search | constraint | archive_map_search_site_id_revision_fkey FOREIGN KEY (site_id, revision) REFERENCES archive_topology_revisions(site_id, revision)
+archive_map_search | constraint | archive_map_search_version_check CHECK ((version > 0))
+archive_map_search | index | CREATE UNIQUE INDEX archive_map_search_pkey ON public.archive_map_search USING btree (site_id)
+archive_map_search | table | present
+archive_map_update_pairs | column | left_camera uuid NOT NULL
+archive_map_update_pairs | column | payload jsonb NOT NULL
+archive_map_update_pairs | column | right_camera uuid NOT NULL
+archive_map_update_pairs | column | sample_key text NOT NULL
+archive_map_update_pairs | column | site_id uuid NOT NULL
+archive_map_update_pairs | column | updated_at timestamp with time zone NOT NULL clock_timestamp()
+archive_map_update_pairs | constraint | archive_map_update_pairs_pkey PRIMARY KEY (site_id, left_camera, right_camera)
+archive_map_update_pairs | constraint | archive_map_update_pairs_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id) ON DELETE CASCADE
+archive_map_update_pairs | index | CREATE UNIQUE INDEX archive_map_update_pairs_pkey ON public.archive_map_update_pairs USING btree (site_id, left_camera, right_camera)
+archive_map_update_pairs | table | present
+archive_map_updates | column | camera_ids uuid[] NOT NULL '{}'::uuid[]
+archive_map_updates | column | clocks_verified boolean NOT NULL false
+archive_map_updates | column | enabled boolean NOT NULL false
+archive_map_updates | column | last_checked_at timestamp with time zone
+archive_map_updates | column | lookback_hours integer NOT NULL 6
+archive_map_updates | column | next_check_at timestamp with time zone NOT NULL clock_timestamp()
+archive_map_updates | column | protected text[] NOT NULL '{}'::text[]
+archive_map_updates | column | rejected text[] NOT NULL '{}'::text[]
+archive_map_updates | column | revision integer NOT NULL 0
+archive_map_updates | column | site_id uuid NOT NULL
+archive_map_updates | column | status text
+archive_map_updates | constraint | archive_map_updates_lookback_hours_check CHECK (((lookback_hours >= 1) AND (lookback_hours <= 12)))
+archive_map_updates | constraint | archive_map_updates_pkey PRIMARY KEY (site_id)
+archive_map_updates | constraint | archive_map_updates_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id) ON DELETE CASCADE
+archive_map_updates | index | CREATE INDEX archive_map_updates_due ON public.archive_map_updates USING btree (next_check_at) WHERE enabled
+archive_map_updates | index | CREATE UNIQUE INDEX archive_map_updates_pkey ON public.archive_map_updates USING btree (site_id)
+archive_map_updates | table | present
+archive_media | column | expires timestamp with time zone
+archive_media | column | file_bytes bigint
+archive_media | column | id uuid NOT NULL gen_random_uuid()
+archive_media | column | locator text NOT NULL
+archive_media | column | observation_id uuid NOT NULL
+archive_media | column | site_id uuid NOT NULL
+archive_media | constraint | archive_media_file_bytes_check CHECK ((file_bytes >= 0))
+archive_media | constraint | archive_media_observation_id_locator_key UNIQUE (observation_id, locator)
+archive_media | constraint | archive_media_pkey PRIMARY KEY (id)
+archive_media | constraint | archive_media_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_media | constraint | archive_media_site_id_id_key UNIQUE (site_id, id)
+archive_media | constraint | archive_media_site_id_observation_id_fkey FOREIGN KEY (site_id, observation_id) REFERENCES archive_observations(site_id, id)
+archive_media | index | CREATE INDEX archive_media_needs_size ON public.archive_media USING btree (site_id, id) WHERE (file_bytes IS NULL)
+archive_media | index | CREATE UNIQUE INDEX archive_media_observation_id_locator_key ON public.archive_media USING btree (observation_id, locator)
+archive_media | index | CREATE UNIQUE INDEX archive_media_pkey ON public.archive_media USING btree (id)
+archive_media | index | CREATE UNIQUE INDEX archive_media_site_id_id_key ON public.archive_media USING btree (site_id, id)
+archive_media | table | present
+archive_model_versions | column | dimensions integer NOT NULL
+archive_model_versions | column | fingerprint text NOT NULL
+archive_model_versions | column | id uuid NOT NULL gen_random_uuid()
+archive_model_versions | column | metric text NOT NULL
+archive_model_versions | column | preprocessing text NOT NULL
+archive_model_versions | column | site_id uuid NOT NULL
+archive_model_versions | constraint | archive_model_versions_dimensions_check CHECK ((dimensions > 0))
+archive_model_versions | constraint | archive_model_versions_pkey PRIMARY KEY (id)
+archive_model_versions | constraint | archive_model_versions_site_id_fingerprint_dimensions_prepr_key UNIQUE (site_id, fingerprint, dimensions, preprocessing, metric)
+archive_model_versions | constraint | archive_model_versions_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_model_versions | constraint | archive_model_versions_site_id_id_dimensions_key UNIQUE (site_id, id, dimensions)
+archive_model_versions | constraint | archive_model_versions_site_id_id_key UNIQUE (site_id, id)
+archive_model_versions | index | CREATE UNIQUE INDEX archive_model_versions_pkey ON public.archive_model_versions USING btree (id)
+archive_model_versions | index | CREATE UNIQUE INDEX archive_model_versions_site_id_fingerprint_dimensions_prepr_key ON public.archive_model_versions USING btree (site_id, fingerprint, dimensions, preprocessing, metric)
+archive_model_versions | index | CREATE UNIQUE INDEX archive_model_versions_site_id_id_dimensions_key ON public.archive_model_versions USING btree (site_id, id, dimensions)
+archive_model_versions | index | CREATE UNIQUE INDEX archive_model_versions_site_id_id_key ON public.archive_model_versions USING btree (site_id, id)
+archive_model_versions | table | present
+archive_observations | column | evidence jsonb NOT NULL
+archive_observations | column | frame bigint NOT NULL
+archive_observations | column | id uuid NOT NULL gen_random_uuid()
+archive_observations | column | offset_us bigint NOT NULL
+archive_observations | column | site_id uuid NOT NULL
+archive_observations | column | track_id uuid NOT NULL
+archive_observations | constraint | archive_observations_pkey PRIMARY KEY (id)
+archive_observations | constraint | archive_observations_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_observations | constraint | archive_observations_site_id_id_key UNIQUE (site_id, id)
+archive_observations | constraint | archive_observations_site_id_track_id_fkey FOREIGN KEY (site_id, track_id) REFERENCES archive_tracks(site_id, id)
+archive_observations | constraint | archive_observations_track_id_frame_key UNIQUE (track_id, frame)
+archive_observations | index | CREATE UNIQUE INDEX archive_observations_pkey ON public.archive_observations USING btree (id)
+archive_observations | index | CREATE UNIQUE INDEX archive_observations_site_id_id_key ON public.archive_observations USING btree (site_id, id)
+archive_observations | index | CREATE UNIQUE INDEX archive_observations_track_id_frame_key ON public.archive_observations USING btree (track_id, frame)
+archive_observations | table | present
+archive_processing_plans | column | created_at timestamp with time zone NOT NULL clock_timestamp()
+archive_processing_plans | column | expires_at timestamp with time zone NOT NULL
+archive_processing_plans | column | id uuid NOT NULL gen_random_uuid()
+archive_processing_plans | column | interpretation jsonb
+archive_processing_plans | column | local_owner text
+archive_processing_plans | column | original_prompt text
+archive_processing_plans | column | prompt_turns jsonb NOT NULL '[]'::jsonb
+archive_processing_plans | column | scope jsonb NOT NULL
+archive_processing_plans | column | site_id uuid NOT NULL
+archive_processing_plans | column | topology_revision integer
+archive_processing_plans | constraint | archive_processing_plans_local_owner_fkey FOREIGN KEY (local_owner) REFERENCES local_accounts(username)
+archive_processing_plans | constraint | archive_processing_plans_pkey PRIMARY KEY (id)
+archive_processing_plans | constraint | archive_processing_plans_prompt_turns_array CHECK ((jsonb_typeof(prompt_turns) = 'array'::text))
+archive_processing_plans | constraint | archive_processing_plans_scope_check CHECK ((jsonb_typeof(scope) = 'object'::text))
+archive_processing_plans | constraint | archive_processing_plans_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_processing_plans | constraint | archive_processing_plans_site_id_id_key UNIQUE (site_id, id)
+archive_processing_plans | constraint | archive_processing_plans_topology_revision_check CHECK (((topology_revision IS NULL) OR (topology_revision >= 0)))
+archive_processing_plans | index | CREATE UNIQUE INDEX archive_processing_plans_pkey ON public.archive_processing_plans USING btree (id)
+archive_processing_plans | index | CREATE UNIQUE INDEX archive_processing_plans_site_id_id_key ON public.archive_processing_plans USING btree (site_id, id)
+archive_processing_plans | table | present
+archive_processing_requests | column | created_at timestamp with time zone NOT NULL clock_timestamp()
+archive_processing_requests | column | finished_at timestamp with time zone
+archive_processing_requests | column | id uuid NOT NULL gen_random_uuid()
+archive_processing_requests | column | idempotency_key text NOT NULL
+archive_processing_requests | column | plan_id uuid NOT NULL
+archive_processing_requests | column | result_refs jsonb
+archive_processing_requests | column | review_expires_at timestamp with time zone
+archive_processing_requests | column | schedule_id uuid
+archive_processing_requests | column | site_id uuid NOT NULL
+archive_processing_requests | column | state text NOT NULL 'queued'::text
+archive_processing_requests | constraint | archive_processing_requests_pkey PRIMARY KEY (id)
+archive_processing_requests | constraint | archive_processing_requests_schedule_id_fkey FOREIGN KEY (schedule_id) REFERENCES archive_index_schedules(id) ON DELETE SET NULL
+archive_processing_requests | constraint | archive_processing_requests_site_id_id_key UNIQUE (site_id, id)
+archive_processing_requests | constraint | archive_processing_requests_site_id_idempotency_key_key UNIQUE (site_id, idempotency_key)
+archive_processing_requests | constraint | archive_processing_requests_site_id_plan_id_fkey FOREIGN KEY (site_id, plan_id) REFERENCES archive_processing_plans(site_id, id)
+archive_processing_requests | constraint | archive_processing_requests_state_check CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'paused'::text, 'partial'::text, 'completed'::text, 'failed'::text, 'cancelled'::text])))
+archive_processing_requests | constraint | bounded_result_refs CHECK (((result_refs IS NULL) OR ((jsonb_typeof(result_refs) = 'array'::text) AND (jsonb_array_length(result_refs) <= 100) AND (review_expires_at IS NOT NULL))))
+archive_processing_requests | index | CREATE UNIQUE INDEX archive_processing_requests_pkey ON public.archive_processing_requests USING btree (id)
+archive_processing_requests | index | CREATE UNIQUE INDEX archive_processing_requests_site_id_id_key ON public.archive_processing_requests USING btree (site_id, id)
+archive_processing_requests | index | CREATE UNIQUE INDEX archive_processing_requests_site_id_idempotency_key_key ON public.archive_processing_requests USING btree (site_id, idempotency_key)
+archive_processing_requests | table | present
+archive_recording_revisions | column | binding_id uuid NOT NULL
+archive_recording_revisions | column | clock_revision text NOT NULL
+archive_recording_revisions | column | ends_at timestamp with time zone
+archive_recording_revisions | column | fingerprint text NOT NULL
+archive_recording_revisions | column | id uuid NOT NULL gen_random_uuid()
+archive_recording_revisions | column | raw_time text
+archive_recording_revisions | column | recording_id uuid NOT NULL
+archive_recording_revisions | column | site_id uuid NOT NULL
+archive_recording_revisions | column | source_id uuid NOT NULL
+archive_recording_revisions | column | starts_at timestamp with time zone
+archive_recording_revisions | column | time_base_den integer NOT NULL
+archive_recording_revisions | column | time_base_num integer NOT NULL
+archive_recording_revisions | constraint | archive_recording_revisions_check CHECK (((time_base_num > 0) AND (time_base_den > 0)))
+archive_recording_revisions | constraint | archive_recording_revisions_check1 CHECK ((((starts_at IS NULL) = (ends_at IS NULL)) AND (starts_at < ends_at)))
+archive_recording_revisions | constraint | archive_recording_revisions_pkey PRIMARY KEY (id)
+archive_recording_revisions | constraint | archive_recording_revisions_recording_id_binding_id_fingerp_key UNIQUE (recording_id, binding_id, fingerprint, clock_revision)
+archive_recording_revisions | constraint | archive_recording_revisions_site_id_binding_id_source_id_fkey FOREIGN KEY (site_id, binding_id, source_id) REFERENCES archive_channel_bindings(site_id, id, source_id)
+archive_recording_revisions | constraint | archive_recording_revisions_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_recording_revisions | constraint | archive_recording_revisions_site_id_id_key UNIQUE (site_id, id)
+archive_recording_revisions | constraint | archive_recording_revisions_site_id_recording_id_source_id_fkey FOREIGN KEY (site_id, recording_id, source_id) REFERENCES archive_recordings(site_id, id, source_id)
+archive_recording_revisions | constraint | archive_recording_revisions_source_owner UNIQUE (site_id, recording_id, source_id, id)
+archive_recording_revisions | index | CREATE INDEX archive_recording_time ON public.archive_recording_revisions USING btree (binding_id, starts_at)
+archive_recording_revisions | index | CREATE UNIQUE INDEX archive_recording_revisions_pkey ON public.archive_recording_revisions USING btree (id)
+archive_recording_revisions | index | CREATE UNIQUE INDEX archive_recording_revisions_recording_id_binding_id_fingerp_key ON public.archive_recording_revisions USING btree (recording_id, binding_id, fingerprint, clock_revision)
+archive_recording_revisions | index | CREATE UNIQUE INDEX archive_recording_revisions_site_id_id_key ON public.archive_recording_revisions USING btree (site_id, id)
+archive_recording_revisions | index | CREATE UNIQUE INDEX archive_recording_revisions_source_owner ON public.archive_recording_revisions USING btree (site_id, recording_id, source_id, id)
+archive_recording_revisions | table | present
+archive_recordings | column | external_key text NOT NULL
+archive_recordings | column | id uuid NOT NULL gen_random_uuid()
+archive_recordings | column | site_id uuid NOT NULL
+archive_recordings | column | source_id uuid NOT NULL
+archive_recordings | constraint | archive_recordings_pkey PRIMARY KEY (id)
+archive_recordings | constraint | archive_recordings_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_recordings | constraint | archive_recordings_site_id_id_key UNIQUE (site_id, id)
+archive_recordings | constraint | archive_recordings_site_id_id_source_id_key UNIQUE (site_id, id, source_id)
+archive_recordings | constraint | archive_recordings_site_id_source_id_fkey FOREIGN KEY (site_id, source_id) REFERENCES archive_sources(site_id, id)
+archive_recordings | constraint | archive_recordings_source_id_external_key_key UNIQUE (source_id, external_key)
+archive_recordings | index | CREATE UNIQUE INDEX archive_recordings_pkey ON public.archive_recordings USING btree (id)
+archive_recordings | index | CREATE UNIQUE INDEX archive_recordings_site_id_id_key ON public.archive_recordings USING btree (site_id, id)
+archive_recordings | index | CREATE UNIQUE INDEX archive_recordings_site_id_id_source_id_key ON public.archive_recordings USING btree (site_id, id, source_id)
+archive_recordings | index | CREATE UNIQUE INDEX archive_recordings_source_id_external_key_key ON public.archive_recordings USING btree (source_id, external_key)
+archive_recordings | table | present
+archive_request_work | column | active boolean NOT NULL true
+archive_request_work | column | attached_at timestamp with time zone NOT NULL clock_timestamp()
+archive_request_work | column | request_id uuid NOT NULL
+archive_request_work | column | site_id uuid NOT NULL
+archive_request_work | column | work_id uuid NOT NULL
+archive_request_work | constraint | archive_request_work_pkey PRIMARY KEY (request_id, work_id)
+archive_request_work | constraint | archive_request_work_site_id_request_id_fkey FOREIGN KEY (site_id, request_id) REFERENCES archive_processing_requests(site_id, id)
+archive_request_work | constraint | archive_request_work_site_id_work_id_fkey FOREIGN KEY (site_id, work_id) REFERENCES archive_feature_work(site_id, id)
+archive_request_work | index | CREATE INDEX archive_request_work_active ON public.archive_request_work USING btree (work_id) WHERE active
+archive_request_work | index | CREATE UNIQUE INDEX archive_request_work_pkey ON public.archive_request_work USING btree (request_id, work_id)
+archive_request_work | table | present
+archive_revision_status | column | available boolean NOT NULL
+archive_revision_status | column | current_revision boolean NOT NULL
+archive_revision_status | column | revision_id uuid NOT NULL
+archive_revision_status | column | site_id uuid NOT NULL
+archive_revision_status | constraint | archive_revision_status_pkey PRIMARY KEY (revision_id)
+archive_revision_status | constraint | archive_revision_status_site_id_revision_id_fkey FOREIGN KEY (site_id, revision_id) REFERENCES archive_recording_revisions(site_id, id)
+archive_revision_status | index | CREATE UNIQUE INDEX archive_revision_status_pkey ON public.archive_revision_status USING btree (revision_id)
+archive_revision_status | table | present
+archive_segment_inputs | column | id uuid NOT NULL gen_random_uuid()
+archive_segment_inputs | column | offset_us bigint NOT NULL
+archive_segment_inputs | column | revision_id uuid NOT NULL
+archive_segment_inputs | column | segment_id uuid NOT NULL
+archive_segment_inputs | column | site_id uuid NOT NULL
+archive_segment_inputs | constraint | archive_segment_inputs_offset_us_check CHECK ((offset_us >= 0))
+archive_segment_inputs | constraint | archive_segment_inputs_pkey PRIMARY KEY (id)
+archive_segment_inputs | constraint | archive_segment_inputs_segment_id_key UNIQUE (segment_id)
+archive_segment_inputs | constraint | archive_segment_inputs_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_segment_inputs | constraint | archive_segment_inputs_site_id_id_key UNIQUE (site_id, id)
+archive_segment_inputs | constraint | archive_segment_inputs_site_id_id_segment_id_key UNIQUE (site_id, id, segment_id)
+archive_segment_inputs | constraint | archive_segment_inputs_site_id_revision_id_fkey FOREIGN KEY (site_id, revision_id) REFERENCES archive_recording_revisions(site_id, id)
+archive_segment_inputs | constraint | archive_segment_inputs_site_id_segment_id_revision_id_fkey FOREIGN KEY (site_id, segment_id, revision_id) REFERENCES archive_segments(site_id, id, revision_id)
+archive_segment_inputs | index | CREATE INDEX archive_inputs_revision ON public.archive_segment_inputs USING btree (revision_id)
+archive_segment_inputs | index | CREATE UNIQUE INDEX archive_segment_inputs_pkey ON public.archive_segment_inputs USING btree (id)
+archive_segment_inputs | index | CREATE UNIQUE INDEX archive_segment_inputs_segment_id_key ON public.archive_segment_inputs USING btree (segment_id)
+archive_segment_inputs | index | CREATE UNIQUE INDEX archive_segment_inputs_site_id_id_key ON public.archive_segment_inputs USING btree (site_id, id)
+archive_segment_inputs | index | CREATE UNIQUE INDEX archive_segment_inputs_site_id_id_segment_id_key ON public.archive_segment_inputs USING btree (site_id, id, segment_id)
+archive_segment_inputs | table | present
+archive_segments | column | ends_at timestamp with time zone NOT NULL
+archive_segments | column | id uuid NOT NULL gen_random_uuid()
+archive_segments | column | revision_id uuid NOT NULL
+archive_segments | column | site_id uuid NOT NULL
+archive_segments | column | starts_at timestamp with time zone NOT NULL
+archive_segments | column | version text NOT NULL
+archive_segments | constraint | archive_segments_check CHECK ((starts_at < ends_at))
+archive_segments | constraint | archive_segments_pkey PRIMARY KEY (id)
+archive_segments | constraint | archive_segments_revision_id_starts_at_ends_at_version_key UNIQUE (revision_id, starts_at, ends_at, version)
+archive_segments | constraint | archive_segments_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_segments | constraint | archive_segments_site_id_id_key UNIQUE (site_id, id)
+archive_segments | constraint | archive_segments_site_id_id_revision_id_key UNIQUE (site_id, id, revision_id)
+archive_segments | constraint | archive_segments_site_id_revision_id_fkey FOREIGN KEY (site_id, revision_id) REFERENCES archive_recording_revisions(site_id, id)
+archive_segments | index | CREATE INDEX archive_segments_map_latest ON public.archive_segments USING btree (site_id, ends_at DESC) WHERE (version = 'utc5-v1'::text)
+archive_segments | index | CREATE INDEX archive_segments_time ON public.archive_segments USING btree (site_id, starts_at)
+archive_segments | index | CREATE UNIQUE INDEX archive_segments_pkey ON public.archive_segments USING btree (id)
+archive_segments | index | CREATE UNIQUE INDEX archive_segments_revision_id_starts_at_ends_at_version_key ON public.archive_segments USING btree (revision_id, starts_at, ends_at, version)
+archive_segments | index | CREATE UNIQUE INDEX archive_segments_site_id_id_key ON public.archive_segments USING btree (site_id, id)
+archive_segments | index | CREATE UNIQUE INDEX archive_segments_site_id_id_revision_id_key ON public.archive_segments USING btree (site_id, id, revision_id)
+archive_segments | table | present
+archive_semantic_vectors | column | dimensions integer 512
+archive_semantic_vectors | column | embedding vector(512) NOT NULL
+archive_semantic_vectors | column | model_id uuid NOT NULL
+archive_semantic_vectors | column | owner_id uuid NOT NULL
+archive_semantic_vectors | column | site_id uuid NOT NULL
+archive_semantic_vectors | constraint | archive_semantic_vectors_pkey PRIMARY KEY (owner_id, model_id)
+archive_semantic_vectors | constraint | archive_semantic_vectors_site_id_model_id_dimensions_fkey FOREIGN KEY (site_id, model_id, dimensions) REFERENCES archive_model_versions(site_id, id, dimensions)
+archive_semantic_vectors | constraint | archive_semantic_vectors_site_id_owner_id_fkey FOREIGN KEY (site_id, owner_id) REFERENCES archive_media(site_id, id)
+archive_semantic_vectors | index | CREATE INDEX archive_semantic_model ON public.archive_semantic_vectors USING btree (site_id, model_id)
+archive_semantic_vectors | index | CREATE UNIQUE INDEX archive_semantic_vectors_pkey ON public.archive_semantic_vectors USING btree (owner_id, model_id)
+archive_semantic_vectors | table | present
+archive_sites | column | id uuid NOT NULL gen_random_uuid()
+archive_sites | column | indexing_paused boolean NOT NULL false
+archive_sites | column | name text NOT NULL
+archive_sites | column | site_kind character varying(16) NOT NULL 'standard'::character varying
+archive_sites | column | timezone text NOT NULL
+archive_sites | constraint | archive_sites_pkey PRIMARY KEY (id)
+archive_sites | constraint | archive_sites_site_kind_check CHECK (((site_kind)::text = ANY ((ARRAY['standard'::character varying, 'demo'::character varying, 'qa'::character varying])::text[])))
+archive_sites | index | CREATE UNIQUE INDEX archive_sites_pkey ON public.archive_sites USING btree (id)
+archive_sites | table | present
+archive_source_files | column | checked_at timestamp with time zone NOT NULL clock_timestamp()
+archive_source_files | column | external_key text NOT NULL
+archive_source_files | column | file_bytes bigint NOT NULL
+archive_source_files | column | fingerprint text NOT NULL
+archive_source_files | column | id uuid NOT NULL gen_random_uuid()
+archive_source_files | column | modified_ns bigint NOT NULL
+archive_source_files | column | recording_id uuid NOT NULL
+archive_source_files | column | revision_id uuid NOT NULL
+archive_source_files | column | site_id uuid NOT NULL
+archive_source_files | column | source_id uuid NOT NULL
+archive_source_files | constraint | archive_source_files_file_bytes_check CHECK ((file_bytes >= 0))
+archive_source_files | constraint | archive_source_files_fingerprint_check CHECK ((fingerprint ~ '^[a-f0-9]{64}$'::text))
+archive_source_files | constraint | archive_source_files_modified_ns_check CHECK ((modified_ns >= 0))
+archive_source_files | constraint | archive_source_files_pkey PRIMARY KEY (id)
+archive_source_files | constraint | archive_source_files_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_source_files | constraint | archive_source_files_site_id_id_key UNIQUE (site_id, id)
+archive_source_files | constraint | archive_source_files_site_id_recording_id_source_id_fkey FOREIGN KEY (site_id, recording_id, source_id) REFERENCES archive_recordings(site_id, id, source_id)
+archive_source_files | constraint | archive_source_files_site_id_recording_id_source_id_revisi_fkey FOREIGN KEY (site_id, recording_id, source_id, revision_id) REFERENCES archive_recording_revisions(site_id, recording_id, source_id, id)
+archive_source_files | constraint | archive_source_files_site_id_source_id_external_key_key UNIQUE (site_id, source_id, external_key)
+archive_source_files | index | CREATE INDEX archive_source_files_revision ON public.archive_source_files USING btree (site_id, revision_id)
+archive_source_files | index | CREATE UNIQUE INDEX archive_source_files_pkey ON public.archive_source_files USING btree (id)
+archive_source_files | index | CREATE UNIQUE INDEX archive_source_files_site_id_id_key ON public.archive_source_files USING btree (site_id, id)
+archive_source_files | index | CREATE UNIQUE INDEX archive_source_files_site_id_source_id_external_key_key ON public.archive_source_files USING btree (site_id, source_id, external_key)
+archive_source_files | table | present
+archive_sources | column | adapter text NOT NULL
+archive_sources | column | id uuid NOT NULL gen_random_uuid()
+archive_sources | column | secret_ref text
+archive_sources | column | settings jsonb NOT NULL '{}'::jsonb
+archive_sources | column | site_id uuid NOT NULL
+archive_sources | constraint | archive_sources_pkey PRIMARY KEY (id)
+archive_sources | constraint | archive_sources_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_sources | constraint | archive_sources_site_id_id_key UNIQUE (site_id, id)
+archive_sources | index | CREATE UNIQUE INDEX archive_sources_pkey ON public.archive_sources USING btree (id)
+archive_sources | index | CREATE UNIQUE INDEX archive_sources_site_id_id_key ON public.archive_sources USING btree (site_id, id)
+archive_sources | table | present
+archive_topology_drafts | column | base_revision integer NOT NULL
+archive_topology_drafts | column | edges jsonb NOT NULL
+archive_topology_drafts | column | layout jsonb NOT NULL
+archive_topology_drafts | column | site_id uuid NOT NULL
+archive_topology_drafts | column | updated_at timestamp with time zone NOT NULL clock_timestamp()
+archive_topology_drafts | column | version integer NOT NULL
+archive_topology_drafts | constraint | archive_topology_drafts_base_revision_check CHECK ((base_revision >= 0))
+archive_topology_drafts | constraint | archive_topology_drafts_pkey PRIMARY KEY (site_id)
+archive_topology_drafts | constraint | archive_topology_drafts_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id) ON DELETE CASCADE
+archive_topology_drafts | constraint | archive_topology_drafts_version_check CHECK ((version > 0))
+archive_topology_drafts | index | CREATE UNIQUE INDEX archive_topology_drafts_pkey ON public.archive_topology_drafts USING btree (site_id)
+archive_topology_drafts | table | present
+archive_topology_revisions | column | created_at timestamp with time zone NOT NULL clock_timestamp()
+archive_topology_revisions | column | edges jsonb NOT NULL
+archive_topology_revisions | column | id uuid NOT NULL gen_random_uuid()
+archive_topology_revisions | column | layout jsonb NOT NULL '{}'::jsonb
+archive_topology_revisions | column | revision integer NOT NULL
+archive_topology_revisions | column | site_id uuid NOT NULL
+archive_topology_revisions | constraint | archive_topology_revisions_edges_check CHECK ((jsonb_typeof(edges) = 'array'::text))
+archive_topology_revisions | constraint | archive_topology_revisions_pkey PRIMARY KEY (id)
+archive_topology_revisions | constraint | archive_topology_revisions_revision_check CHECK ((revision > 0))
+archive_topology_revisions | constraint | archive_topology_revisions_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_topology_revisions | constraint | archive_topology_revisions_site_id_id_key UNIQUE (site_id, id)
+archive_topology_revisions | constraint | archive_topology_revisions_site_id_revision_key UNIQUE (site_id, revision)
+archive_topology_revisions | index | CREATE UNIQUE INDEX archive_topology_revisions_pkey ON public.archive_topology_revisions USING btree (id)
+archive_topology_revisions | index | CREATE UNIQUE INDEX archive_topology_revisions_site_id_id_key ON public.archive_topology_revisions USING btree (site_id, id)
+archive_topology_revisions | index | CREATE UNIQUE INDEX archive_topology_revisions_site_id_revision_key ON public.archive_topology_revisions USING btree (site_id, revision)
+archive_topology_revisions | table | present
+archive_tracks | column | end_us bigint NOT NULL
+archive_tracks | column | id uuid NOT NULL gen_random_uuid()
+archive_tracks | column | local_key text NOT NULL
+archive_tracks | column | site_id uuid NOT NULL
+archive_tracks | column | start_us bigint NOT NULL
+archive_tracks | column | work_id uuid NOT NULL
+archive_tracks | constraint | archive_tracks_check CHECK ((end_us >= start_us))
+archive_tracks | constraint | archive_tracks_pkey PRIMARY KEY (id)
+archive_tracks | constraint | archive_tracks_site_id_fkey FOREIGN KEY (site_id) REFERENCES archive_sites(id)
+archive_tracks | constraint | archive_tracks_site_id_id_key UNIQUE (site_id, id)
+archive_tracks | constraint | archive_tracks_site_id_work_id_fkey FOREIGN KEY (site_id, work_id) REFERENCES archive_feature_work(site_id, id)
+archive_tracks | constraint | archive_tracks_work_id_local_key_key UNIQUE (work_id, local_key)
+archive_tracks | index | CREATE UNIQUE INDEX archive_tracks_pkey ON public.archive_tracks USING btree (id)
+archive_tracks | index | CREATE UNIQUE INDEX archive_tracks_site_id_id_key ON public.archive_tracks USING btree (site_id, id)
+archive_tracks | index | CREATE UNIQUE INDEX archive_tracks_work_id_local_key_key ON public.archive_tracks USING btree (work_id, local_key)
+archive_tracks | table | present
+archive_work_dependencies | column | prerequisite_work_id uuid NOT NULL
+archive_work_dependencies | column | site_id uuid NOT NULL
+archive_work_dependencies | column | work_id uuid NOT NULL
+archive_work_dependencies | constraint | archive_work_dependencies_check CHECK ((work_id <> prerequisite_work_id))
+archive_work_dependencies | constraint | archive_work_dependencies_pkey PRIMARY KEY (work_id, prerequisite_work_id)
+archive_work_dependencies | constraint | archive_work_dependencies_site_id_prerequisite_work_id_fkey FOREIGN KEY (site_id, prerequisite_work_id) REFERENCES archive_feature_work(site_id, id)
+archive_work_dependencies | constraint | archive_work_dependencies_site_id_work_id_fkey FOREIGN KEY (site_id, work_id) REFERENCES archive_feature_work(site_id, id)
+archive_work_dependencies | index | CREATE UNIQUE INDEX archive_work_dependencies_pkey ON public.archive_work_dependencies USING btree (work_id, prerequisite_work_id)
+archive_work_dependencies | table | present
+local_camera_grants | column | camera_id uuid NOT NULL
+local_camera_grants | column | site_id uuid NOT NULL
+local_camera_grants | column | username text NOT NULL
+local_camera_grants | constraint | local_camera_grants_pkey PRIMARY KEY (username, site_id, camera_id)
+local_camera_grants | constraint | local_camera_grants_site_id_camera_id_fkey FOREIGN KEY (site_id, camera_id) REFERENCES archive_cameras(site_id, id) ON DELETE CASCADE
+local_camera_grants | constraint | local_camera_grants_username_fkey FOREIGN KEY (username) REFERENCES local_accounts(username) ON DELETE CASCADE
+local_camera_grants | index | CREATE UNIQUE INDEX local_camera_grants_pkey ON public.local_camera_grants USING btree (username, site_id, camera_id)
+local_camera_grants | table | present
+map_plans | column | id text NOT NULL
+map_plans | column | png bytea NOT NULL
+map_plans | column | run_id text NOT NULL
+map_plans | constraint | map_plans_pkey PRIMARY KEY (run_id, id)
+map_plans | constraint | map_plans_run_id_fkey FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
+map_plans | index | CREATE UNIQUE INDEX map_plans_pkey ON public.map_plans USING btree (run_id, id)
+map_plans | table | present
+map_results | column | created timestamp with time zone NOT NULL now()
+map_results | column | id text NOT NULL
+map_results | column | payload jsonb NOT NULL
+map_results | column | run_id text NOT NULL
+map_results | constraint | map_results_pkey PRIMARY KEY (run_id, id)
+map_results | constraint | map_results_run_id_fkey FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
+map_results | index | CREATE UNIQUE INDEX map_results_pkey ON public.map_results USING btree (run_id, id)
+map_results | table | present
+map_revisions | column | created timestamp with time zone NOT NULL now()
+map_revisions | column | id text NOT NULL
+map_revisions | column | payload jsonb NOT NULL
+map_revisions | column | run_id text NOT NULL
+map_revisions | constraint | map_revisions_pkey PRIMARY KEY (run_id, id)
+map_revisions | constraint | map_revisions_run_id_fkey FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
+map_revisions | index | CREATE UNIQUE INDEX map_revisions_pkey ON public.map_revisions USING btree (run_id, id)
+map_revisions | table | present
+semantic_crops | column | embedding vector(512)
+semantic_crops | column | frame integer NOT NULL
+semantic_crops | column | model text NOT NULL
+semantic_crops | column | quality real NOT NULL
+semantic_crops | column | run_id text NOT NULL
+semantic_crops | column | track text NOT NULL
+semantic_crops | constraint | semantic_crops_pkey PRIMARY KEY (run_id, model, track, frame)
+semantic_crops | constraint | semantic_crops_run_id_model_fkey FOREIGN KEY (run_id, model) REFERENCES semantic_jobs(run_id, model) ON DELETE CASCADE
+semantic_crops | constraint | semantic_crops_run_id_track_fkey FOREIGN KEY (run_id, track) REFERENCES tracklets(run_id, key) ON DELETE CASCADE
+semantic_crops | index | CREATE INDEX semantic_pending ON public.semantic_crops USING btree (model, run_id) WHERE (embedding IS NULL)
+semantic_crops | index | CREATE UNIQUE INDEX semantic_crops_pkey ON public.semantic_crops USING btree (run_id, model, track, frame)
+semantic_crops | table | present
+semantic_jobs | column | error text
+semantic_jobs | column | model text NOT NULL
+semantic_jobs | column | run_id text NOT NULL
+semantic_jobs | constraint | semantic_jobs_pkey PRIMARY KEY (run_id, model)
+semantic_jobs | constraint | semantic_jobs_run_id_fkey FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
+semantic_jobs | index | CREATE UNIQUE INDEX semantic_jobs_pkey ON public.semantic_jobs USING btree (run_id, model)
+semantic_jobs | table | present

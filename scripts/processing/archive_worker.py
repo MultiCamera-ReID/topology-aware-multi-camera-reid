@@ -43,10 +43,13 @@ class Api:
 
     def request(self, method, path, body=None, timeout=60):
         data = None if body is None else json.dumps(body, allow_nan=False).encode()
+        headers = {} if body is None else {"Content-Type": "application/json"}
+        if data is None and method == "POST":
+            data = b""
         request = Request(
             self.url + path,
             data=data,
-            headers={"Content-Type": "application/json"},
+            headers=headers,
             method=method,
         )
         if key := os.getenv("PERSONREID_WORKER_KEY"):
@@ -63,16 +66,22 @@ class Api:
 
 
 def archive_path(container_root, external_key):
-    allowed = PurePosixPath("/archive")
-    root = PurePosixPath(container_root)
-    try:
-        relative_root = root.relative_to(allowed)
-    except ValueError as error:
-        raise ValueError(
-            "Source root is outside the configured archive mount"
-        ) from error
     host_root = Path(os.environ.get("ARCHIVE_HOST_ROOT", "archive")).resolve()
-    source_root = (host_root / Path(*relative_root.parts)).resolve()
+    root = PurePosixPath(container_root)
+    if root.is_relative_to("/archive"):
+        relative_root = root.relative_to("/archive")
+        source_root = (host_root / Path(*relative_root.parts)).resolve()
+    elif (
+        os.name == "nt"
+        and os.environ.get("ARCHIVE_HOST_ROOT")
+        and Path(container_root).is_relative_to(host_root)
+    ):
+        # A native Windows API can lease absolute paths on the worker's host.
+        source_root = Path(container_root).resolve()
+    else:
+        raise ValueError("Source root is outside the configured archive mount")
+    if not source_root.is_relative_to(host_root):
+        raise ValueError("Source root is outside the configured archive mount")
     relative = PurePosixPath(external_key)
     if relative.is_absolute() or ".." in relative.parts:
         raise ValueError("Recording path escapes the configured archive root")
@@ -289,12 +298,13 @@ def load_encoder():
 
 def load_reid_encoder(model_id):
     global REID_ENCODER
-    with MODEL_LOAD:
-        if REID_ENCODER is None or REID_ENCODER[0] != model_id:
-            from app.reid.registry import build, resolve
+    from app.reid.registry import build, verified_model
 
+    with MODEL_LOAD:
+        cfg = verified_model(model_id)
+        if REID_ENCODER is None or REID_ENCODER[0] != model_id:
             REID_ENCODER = None
-            encoder = build(resolve(model_id), device=processing_device())
+            encoder = build(cfg, device=processing_device())
             REID_ENCODER = (model_id, encoder)
         return REID_ENCODER[1]
 
@@ -324,9 +334,18 @@ def process_appearance(api, work):
     query = urlencode({"worker_id": work["lease_owner"], "attempt": work["attempt"]})
     path = "/v2/processing/" + str(work["work_id"]) + "/appearance-inputs?" + query
     response = api.request("GET", path)
-    from app.reid.registry import fingerprint, resolve
+    from app.reid.registry import (
+        appearance_preprocessing,
+        archive_identity,
+        fingerprint,
+        resolve,
+    )
 
-    if response["model"] != fingerprint(resolve(response["model"])):
+    cfg = resolve(response["model"])
+    identity = fingerprint(cfg), appearance_preprocessing("training" in cfg)
+    if (response["model"], response.get("preprocessing", identity[1])) != identity or (
+        "fingerprint" in work and archive_identity(work["fingerprint"]) != identity
+    ):
         raise ValueError("Appearance model fingerprint changed during processing")
     tracks = {}
     for item in response["items"]:
@@ -345,6 +364,8 @@ def process_appearance(api, work):
             "worker_id": work["lease_owner"],
             "attempt": work["attempt"],
             "items": items,
+            "model_id": identity[0],
+            "preprocessing": identity[1],
         },
         timeout=180,
     )
@@ -407,7 +428,7 @@ def text_query(api, *, appearance_only=False):
     path = "/v1/semantic-worker/poll?photos=true&appearance=true"
     if appearance_only:
         path += "&text_jobs=false"
-    job = api.request("POST", path, {})
+    job = api.request("POST", path)
     if not job:
         return False
     if job["action"] == "archive-appearance":
@@ -443,7 +464,7 @@ def text_query(api, *, appearance_only=False):
 
 
 def v1_semantic_batch(api):
-    batch = api.request("POST", "/v1/semantic-worker/batch", {})
+    batch = api.request("POST", "/v1/semantic-worker/batch")
     if not batch:
         return False
     try:

@@ -221,11 +221,15 @@ def _site_context(db, site):
     if allowed is not None:
         cameras = [camera for camera in cameras if camera["id"] in allowed]
         places = {camera["location_id"] for camera in cameras}
-        locations = [dict(place, parent_id=None) for place in locations if place["id"] in places]
+        locations = [
+            dict(place, parent_id=None) for place in locations if place["id"] in places
+        ]
         if preference:
             from app.api.access import visible_edges
 
-            preference = dict(preference, edges=visible_edges(preference["edges"] or [], allowed))
+            preference = dict(
+                preference, edges=visible_edges(preference["edges"] or [], allowed)
+            )
     return (
         row["timezone"],
         [dict(item) for item in locations],
@@ -250,16 +254,26 @@ def _fingerprint(value):
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _features():
+def _features(pinned_appearance=None):
     config = get_settings().model_config
     pipeline_path = Path(__file__).resolve().parents[2] / "configs/pipeline.yaml"
     pipeline = yaml.safe_load(pipeline_path.read_text(encoding="utf-8"))
-    from app.reid.registry import archive_model
+    from app.reid.registry import archive_identity, archive_model
     from app.reid.registry import fingerprint as model_fingerprint
     from app.reid.semantic import MODEL as semantic_model
 
-    encoder = archive_model()
-    appearance_model = model_fingerprint(encoder)
+    try:
+        if pinned_appearance is None:
+            encoder = archive_model()
+            appearance_model = model_fingerprint(encoder)
+            tuned = "training" in encoder
+        else:
+            appearance_model, _ = archive_identity(pinned_appearance)
+            tuned = pinned_appearance.startswith("stage2:")
+    except ValueError as exc:
+        raise HTTPException(
+            503, "Archive appearance encoder unavailable or invalid."
+        ) from exc
 
     tracking = _fingerprint(
         {
@@ -272,9 +286,13 @@ def _features():
     )
     return {
         "tracking": tracking,
-        "appearance": f"stage2:{appearance_model}:{tracking}"
-        if "training" in encoder
-        else _fingerprint({"model": appearance_model, "tracking_pipeline": tracking}),
+        "appearance": (
+            f"stage2:{appearance_model}:{tracking}"
+            if tuned
+            else _fingerprint(
+                {"model": appearance_model, "tracking_pipeline": tracking}
+            )
+        ),
         "semantic": _fingerprint(
             {"model": semantic_model, "tracking_pipeline": tracking}
         ),
@@ -302,14 +320,16 @@ def describe_input(parsed, revision):
     parsed["retrieval"] = ranking_info(parsed["input_mode"])
 
 
-def search_features(interpretation):
+def search_features(interpretation, pinned_appearance=None):
     mode = interpretation.get("input_mode", "text")
     if interpretation.get("photo_revision") and (
         mode not in ("image", "combined")
         or interpretation.get("retrieval") != ranking_info(mode)
     ):
         raise HTTPException(409, "Search ranking changed. Review a new plan.")
-    features = _features()
+    features = (
+        _features() if pinned_appearance is None else _features(pinned_appearance)
+    )
     if interpretation.get("input_mode") == "image":
         features.pop("semantic")
     return features
@@ -402,7 +422,8 @@ def _apply_mode(parsed, mode, revision):
         parsed["appearance_phrase"] = ""
         parsed["attributes"] = {"colors": [], "clothing": []}
     elif mode == "text" and not (
-        parsed.get("appearance_phrase") or any((parsed.get("attributes") or {}).values())
+        parsed.get("appearance_phrase")
+        or any((parsed.get("attributes") or {}).values())
     ):
         raise HTTPException(422, "Describe the person before switching to text only.")
 
@@ -610,7 +631,9 @@ def _report(site, db, parsed):
                 "completed_tracking_segments": measured,
                 "coverage": inspection["coverage"],
                 "limitations": [
-                    "Each camera counts distinct track IDs overlapping the whole selected interval. This measures recorded activity, not simultaneous occupancy or unique people.",
+                    "Each camera counts distinct track IDs overlapping the "
+                    "whole selected interval. This measures recorded activity, "
+                    "not simultaneous occupancy or unique people.",
                     "Counts may include the same person on multiple cameras.",
                     "Missing coverage and unindexed segments can lower the "
                     "observed count.",
@@ -680,7 +703,8 @@ def _review(site, db, parsed, prompt, conversation, *, approved=False):
         )
     db.execute(
         text("""UPDATE archive_processing_plans
-        SET local_owner=:owner, original_prompt=:prompt, interpretation=CAST(:data AS jsonb),
+        SET local_owner=:owner, original_prompt=:prompt,
+            interpretation=CAST(:data AS jsonb),
             topology_revision=:revision, prompt_turns=CAST(:turns AS jsonb)
         WHERE site_id=:site AND id=:plan"""),
         dict(

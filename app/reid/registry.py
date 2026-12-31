@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -48,10 +49,32 @@ def tuned_config(base, training):
     )
 
 
+@lru_cache(maxsize=16)
+def _archive_digest(path, signature):
+    return digest(path)
+
+
+def verified_model(model_id):
+    """Recheck registration even when the worker already has a loaded encoder."""
+    try:
+        cfg = resolve(model_id)
+        if "training" in cfg:
+            path = STORE / model_id / "visual.npz"
+            stat = path.stat()
+            signature = (stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+            if _archive_digest(path, signature) != cfg["training"].get(
+                "archive_sha256"
+            ):
+                raise ValueError("Changed visual weights")
+        return cfg
+    except (OSError, AttributeError, TypeError) as exc:
+        raise ValueError("Encoder registration unavailable or invalid") from exc
+
+
 def archive_model():
     """Resolve the installation default when creating a new archive plan."""
     value = os.getenv("ARCHIVE_REID_MODEL", "base").strip()
-    return resolve(None if value == "base" else value)
+    return verified_model(None if value == "base" else value)
 
 
 def appearance_preprocessing(tuned):
@@ -60,10 +83,12 @@ def appearance_preprocessing(tuned):
 
 def archive_identity(feature):
     """Keep legacy frozen work keys valid and pin new tuned work to its encoder."""
-    if feature.startswith("stage2:"):
+    if feature.startswith("stage2:") or feature == "stage2":
         _, model_id, tracking = feature.split(":")
         if not SHA.fullmatch(model_id) or not SHA.fullmatch(tracking):
             raise ValueError("Invalid stage2 work fingerprint")
+        if "training" not in verified_model(model_id):
+            raise ValueError("Expected a Stage 2 encoder")
         return model_id, appearance_preprocessing(True)
     return fingerprint(resolve()), appearance_preprocessing(False)
 

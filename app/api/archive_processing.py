@@ -10,9 +10,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints
 from sqlalchemy import text
 
-from app.api.on_demand import _owned_lease
+from app.api.on_demand import _owned_lease, require_archive_identity
 from app.api.runs import SessionDep
-from app.reid.registry import archive_identity
 from app.reid.semantic import MODEL as SEMANTIC_MODEL
 from app.storage import archive
 
@@ -57,6 +56,8 @@ class SemanticOutput(Attempt):
 
 
 class AppearanceOutput(Attempt):
+    model_id: str | None = None
+    preprocessing: str | None = None
     items: list[tuple[UUID, list[FiniteFloat]]] = Field(max_length=100_000)
 
 
@@ -234,8 +235,10 @@ def appearance_inputs(work: UUID, db: SessionDep, worker_id: Worker, attempt: in
         .mappings()
         .all()
     )
+    model, preprocessing = require_archive_identity(stage["fingerprint"])
     return {
-        "model": archive_identity(stage["fingerprint"])[0],
+        "model": model,
+        "preprocessing": preprocessing,
         "items": [dict(row) for row in rows],
     }
 
@@ -244,7 +247,13 @@ def appearance_inputs(work: UUID, db: SessionDep, worker_id: Worker, attempt: in
 def save_appearance(work: UUID, body: AppearanceOutput, db: SessionDep):
     lease = _owned_lease(db, work, body)
     stage = _stage(db, work, "appearance")
-    model_id, preprocessing = archive_identity(stage["fingerprint"])
+    model_id, preprocessing = require_archive_identity(stage["fingerprint"])
+    # Older frozen workers omitted both fields. Tuned work always requires both.
+    reported = body.model_id, body.preprocessing
+    if (
+        stage["fingerprint"].startswith("stage2:") or reported != (None, None)
+    ) and reported != (model_id, preprocessing):
+        raise HTTPException(409, "Appearance encoder does not match leased work")
     track_ids = [item[0] for item in body.items]
     if len(track_ids) != len(set(track_ids)):
         raise HTTPException(422, "Appearance track IDs must be unique")

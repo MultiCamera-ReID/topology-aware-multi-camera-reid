@@ -95,14 +95,28 @@ def link_barrier(graph, a, b):
     return None
 
 
-def resolve(graph, tracks, matrix, spatial=None, *, strict=False, trace=None):
+def resolve(
+    graph,
+    tracks,
+    matrix,
+    spatial=None,
+    *,
+    strict=False,
+    trace=None,
+    min_score=None,
+    margin=None,
+):
     """Mutual best per camera pair, followed by constrained component merging."""
+    floor = MIN_SCORE if min_score is None else float(min_score)
+    gap = MARGIN if margin is None else float(margin)
+    if not 0.0 <= floor <= 1.0 or not 0.0 <= gap <= 1.0:
+        raise ValueError("Association thresholds must lie in [0, 1]")
     cams = np.array([t.view.camera for t in tracks])
     barriers = {}
     if strict:
         matrix = matrix.copy()
         for i, row in enumerate(matrix):
-            for j in np.flatnonzero(row[i + 1 :] >= MIN_SCORE) + i + 1:
+            for j in np.flatnonzero(row[i + 1 :] >= floor) + i + 1:
                 reason = link_barrier(graph, tracks[i].view, tracks[j].view)
                 if reason:
                     barriers[i, j] = reason
@@ -113,9 +127,9 @@ def resolve(graph, tracks, matrix, spatial=None, *, strict=False, trace=None):
         ix = np.flatnonzero(cams == cam)
         for i, row in enumerate(matrix[:, ix]):
             best = row.argmax()
-            if row[best] < MIN_SCORE:
+            if row[best] < floor:
                 continue
-            if len(ix) > 1 and row[best] - np.partition(row, -2)[-2] < MARGIN:
+            if len(ix) > 1 and row[best] - np.partition(row, -2)[-2] < gap:
                 ambiguous.add((i, cam))
             else:
                 choices[i, cam] = int(ix[best])
@@ -130,7 +144,7 @@ def resolve(graph, tracks, matrix, spatial=None, *, strict=False, trace=None):
     if spatial:
         eligible = defaultdict(list)
         for i, j in sorted(spatial):
-            if matrix[i, j] >= MIN_SCORE:
+            if matrix[i, j] >= floor:
                 eligible[i, cams[j]].append(j)
                 eligible[j, cams[i]].append(i)
 
@@ -138,12 +152,12 @@ def resolve(graph, tracks, matrix, spatial=None, *, strict=False, trace=None):
             return all(
                 k == j
                 or not incompatible(graph, tracks[j].view, tracks[k].view)
-                or matrix[i, j] - matrix[i, k] >= MARGIN
+                or matrix[i, j] - matrix[i, k] >= gap
                 for k in eligible[i, cams[j]]
             )
 
         for i, j in spatial:
-            if matrix[i, j] >= MIN_SCORE and wins(i, j) and wins(j, i):
+            if matrix[i, j] >= floor and wins(i, j) and wins(j, i):
                 extra.add((-matrix[i, j], i, j))
         edges = sorted(extra | {edge for edge in edges if edge[1:] not in spatial})
     spatial_winners = {(i, j) for _, i, j in extra}
@@ -161,7 +175,7 @@ def resolve(graph, tracks, matrix, spatial=None, *, strict=False, trace=None):
                 strict
                 and cams[x] != cams[y]
                 and (
-                    matrix[x, y] < MIN_SCORE
+                    matrix[x, y] < floor
                     or (
                         ((x, cams[y]) in ambiguous or (y, cams[x]) in ambiguous)
                         and (min(x, y), max(x, y)) not in spatial_winners
@@ -186,7 +200,7 @@ def resolve(graph, tracks, matrix, spatial=None, *, strict=False, trace=None):
             return barriers[i, j]
         if not np.isfinite(matrix[i, j]):
             return "filtered"
-        if matrix[i, j] < MIN_SCORE:
+        if matrix[i, j] < floor:
             return "below_floor"
         if (i, j) in reasons:
             return reasons[i, j]

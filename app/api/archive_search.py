@@ -11,15 +11,20 @@ from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 
 from app.api.images import infer
-from app.api.on_demand import _existing_request, get_request, inspect_index_snapshot
+from app.api.on_demand import (
+    _existing_request,
+    get_request,
+    inspect_index_snapshot,
+    require_archive_identity,
+)
 from app.api.registry import require_site
 from app.api.runs import SessionDep
 from app.api.search_photos import encode_crop, photo_revision, selected_photo
 from app.api.search_plans import require_reviewed, search_features
 from app.api.search_replay import restore_rows, save_references
 from app.association.archive import associate_results
+from app.association.policy import resolve_archive_policy
 from app.core.archive_media import media_path
-from app.reid.registry import archive_identity
 from app.reid.semantic import MODEL
 from app.search.archive_ranking import DEPTH, checked_vector, fusion, ranking_info
 from app.storage.map_search import pinned_map, require_available, search_preference
@@ -63,7 +68,7 @@ def submit_search(
         raise HTTPException(410, "Search review expired. Update the proposal.")
     snapshot = row["scope"].get("indexed_work")
     if snapshot is None or row["scope"]["features"] != search_features(
-        row["interpretation"] or {}
+        row["interpretation"] or {}, row["scope"]["features"]["appearance"]
     ):
         raise HTTPException(409, "Search configuration changed. Update the proposal.")
     if not snapshot:
@@ -226,12 +231,20 @@ async def search_results(site: UUID, request: UUID, db: SessionDep, http: Reques
         if mode not in {"text", "image", "combined"} or (mode != "text") != bool(photo):
             raise HTTPException(409, "Review the search inputs again.")
         if status["indexed_only"] and plan["scope"]["features"] != search_features(
-            parsed
+            parsed, plan["scope"]["features"]["appearance"]
         ):
             raise HTTPException(
                 409, "Search configuration changed. Review a new search."
             )
-    appearance_model = archive_identity(plan["scope"]["features"].get("appearance", ""))
+    appearance_model = require_archive_identity(
+        plan["scope"]["features"].get("appearance", "")
+    )
+    try:
+        policy = resolve_archive_policy(appearance_model[0])
+    except (OSError, ValueError) as exc:
+        raise HTTPException(
+            503, "Appearance threshold policy unavailable or invalid."
+        ) from exc
     sort = plan["interpretation"].get("sort", "relevance")
     if sort not in {"relevance", "earliest", "latest"}:
         sort = "relevance"
@@ -313,6 +326,8 @@ async def search_results(site: UUID, request: UUID, db: SessionDep, http: Reques
         topology_edges,
         plan["topology_revision"] or 0,
         request,
+        encoder=f"{appearance_model[0]}:{appearance_model[1]}",
+        policy=policy,
     )
     if not replay and status["indexed_only"]:
         await run_in_threadpool(save_references, db, site, request, rows)
@@ -329,6 +344,9 @@ async def search_results(site: UUID, request: UUID, db: SessionDep, http: Reques
         "coverage": status["coverage"],
         "results": rows,
         "association": association,
+        "appearance_policy": policy.identity,
+        "auto_link_enabled": policy.auto_link_enabled,
+        "review_only": not policy.auto_link_enabled,
         "input_mode": mode,
         "saved_review": replay,
         **(parsed.get("retrieval") or ranking_info(mode)),

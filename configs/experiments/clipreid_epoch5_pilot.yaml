@@ -1,0 +1,94 @@
+# Phase 4 controlled A/B comparison config for CLIP-ReID epoch 5 qualification.
+# Keep production defaults on ARCHIVE_REID_MODEL=base. Never commit generated
+# outputs written under artifacts/epoch5_phase4/.
+
+experiment_id: clipreid-epoch5-phase4
+output_dir: artifacts/epoch5_phase4
+
+models:
+  control:
+    label: frozen
+    env_value: base
+    registry_id: null # resolved from configs/models.yaml via registry.resolve()
+    expected_preprocessing: clip-reid-frozen-cls-proj-v1
+    embedding_dimension: 1280
+  candidate:
+    label: epoch5
+    env_value: 0e3ab08e2f66254b2c3c2b3831b696200b4097aab44135e9f8dbee2d78b5ee4e
+    registry_id: 0e3ab08e2f66254b2c3c2b3831b696200b4097aab44135e9f8dbee2d78b5ee4e
+    expected_checkpoint_sha256: b6543c4470f29576ad472afe5a2f74085409ea37e2a1d586e143b36417ada0de
+    expected_manifest_sha256: e3a297ed67e90929af905a10e9705967e77ca5940c24649a411d835fe1239f38
+    expected_preprocessing: clip-reid-stage2-cls-proj-v1
+    embedding_dimension: 1280
+
+# Verified read-only source artifacts (never modified by Phase 4 scripts).
+sources:
+  registry_store: artifacts/replay05/registry
+  clip_reference: artifacts/clip_reference
+  models_root: models
+  development_manifest: artifacts/m17a/development.csv
+  verified_tracking_run: artifacts/runs/phase51_full
+  mot_annotations: ~/SCOUT_local/annotations/mot_format/sequence_1
+  topology_graph: artifacts/scout/topology/graph.json
+  partitions_dir: artifacts/scout-partitions
+  raw_mp4_dir: ~/SCOUT_sequence_1_MP4
+  timestamps_json: ~/SCOUT_local/timestamps/timestamps_sequence_1.json
+
+scopes:
+  pilot_2cam:
+    name: pilot_2cam
+    sequence: 1
+    cameras: [1, 2]
+    start_frame: 7800
+    end_frame_inclusive: 9599
+    description: >-
+      Repo-standard two-camera pilot (cameras 1 and 2) reusing verified
+      phase51_full tracking and selected crops.
+  expansion_8cam:
+    name: expansion_8cam
+    sequence: 1
+    cameras: [0, 1, 2, 3, 4, 5, 6, 7]
+    start_frame: 7800
+    end_frame_inclusive: 9599
+    description: >-
+      Full Sequence 1 validation-window expansion (cameras 0-7, frames
+      7800-9599 inclusive) reusing verified phase51_full tracking and crops.
+
+ground_truth:
+  iou_threshold: 0.50
+  min_matched_frames: 3
+  min_purity: 0.50
+  excluded_review_pids: [910, 3930]
+
+inference:
+  device: cpu
+  batch_size: 16
+  threads: 4
+
+# Predeclared engineering budgets recorded before examining candidate outputs.
+budgets:
+  max_false_accept_rate_delta: 0.0
+  max_inference_latency_ratio: 1.25
+  max_search_p95_ms: 50.0
+  max_peak_ram_mib: 2048.0
+  max_additional_disk_mib: 250.0
+  min_cross_camera_precision_at_matched_far: 0.50
+
+# Existing production operating defaults (read-only reference; do not mutate).
+production_defaults:
+  association_min_score: 0.85 # equivalent cosine = 0.70
+  association_margin: 0.01 # equivalent cosine delta = 0.02
+  rrf_depth: 768
+  rrf_k: 60
+  chronological_single_delta: 0.05
+  chronological_mixed_ratio: 0.80
+
+isolation:
+  compose_project: scout-epoch5-phase4
+  postgres_port: 15432
+  postgres_db: scout_epoch5_phase4_db
+  postgres_user: scout_phase4_user
+  api_port: 18000
+  web_port: 15173
+  streamlit_port: 18501
+  media_root: artifacts/epoch5_phase4/media_cache

@@ -6,6 +6,7 @@ from math import isfinite
 import networkx as nx
 import numpy as np
 
+from app.association.policy import classify_confidence
 from app.association.resolve import Segment, resolve
 from app.topology.scoring import View, score
 from app.topology.versions import MANUAL, scoring_config
@@ -124,12 +125,34 @@ def rank_reference(reference, candidates, edges):
     )
 
 
-def associate_results(rows, camera_ids, topology_edges, topology_revision, request_id):
+def associate_results(
+    rows,
+    camera_ids,
+    topology_edges,
+    topology_revision,
+    request_id,
+    *,
+    encoder=None,
+    policy=None,
+):
     """Return unchanged text results plus an appearance/topology comparison."""
+    selected_encoder = encoder or "clip-reid-frozen-cls-proj-v1"
+    if policy is not None and encoder is not None:
+        model_prefix = encoder.split(":", 1)[0]
+        policy.check_model(model_prefix)
+    floor = policy.min_score if policy is not None else None
+    margin = policy.margin if policy is not None else None
+    policy_id = policy.identity if policy is not None else None
+    auto_link = policy.auto_link_enabled if policy is not None else True
     if not rows:
         return [], {
             "topology_revision": topology_revision,
             "topology_configured": bool(topology_edges),
+            "encoder": selected_encoder,
+            "policy_identity": policy_id,
+            "auto_link_enabled": auto_link,
+            "review_only": not auto_link,
+            "suggested_links": 0,
             "candidate_pairs": [],
             "appearance_links": 0,
             "topology_links": 0,
@@ -137,7 +160,9 @@ def associate_results(rows, camera_ids, topology_edges, topology_revision, reque
         }
     permanent_graph = None
     if topology_revision:
-        permanent_graph, camera_index = _graph(camera_ids, topology_edges, permanent_only=True)
+        permanent_graph, camera_index = _graph(
+            camera_ids, topology_edges, permanent_only=True
+        )
     else:
         camera_index = {camera: i for i, camera in enumerate(sorted(set(camera_ids)))}
     has_effective_periods = any(
@@ -166,11 +191,14 @@ def associate_results(rows, camera_ids, topology_edges, topology_revision, reque
             start.timestamp() if timed else None,
             end.timestamp() if timed else None,
         )
+        row_encoder = row.get("appearance_encoder")
+        if row_encoder is not None and row_encoder != selected_encoder:
+            raise ValueError("Mixed appearance encoders in association input")
         tracks.append(
             Segment(
                 key=str(row["track_id"]),
                 run=str(request_id),
-                encoder="clip-reid-frozen-cls-proj-v1",
+                encoder=selected_encoder,
                 view=view,
                 vector=vector,
             )
@@ -245,11 +273,55 @@ def associate_results(rows, camera_ids, topology_edges, topology_revision, reque
                 }
             )
 
-    appearance_groups, _ = resolve(None, tracks, baseline)
-    topology_groups = (
-        resolve(permanent_graph, tracks, topology)[0]
-        if permanent_graph is not None else {}
-    )
+    if auto_link:
+        appearance_groups, _ = resolve(
+            None, tracks, baseline, min_score=floor, margin=margin
+        )
+        topology_groups = (
+            resolve(permanent_graph, tracks, topology, min_score=floor, margin=margin)[
+                0
+            ]
+            if permanent_graph is not None
+            else {}
+        )
+    else:
+        # When automatic linking is disabled (experimental candidate policy),
+        # keep every track in its own isolated group and emit review-only
+        # confidence annotations on candidate pairs.
+        appearance_groups = {
+            t.key: f"{t.run}-r{idx + 1:06d}" for idx, t in enumerate(tracks)
+        }
+        topology_groups = dict(appearance_groups) if permanent_graph is not None else {}
+
+    # Precompute runner-up cross-camera score per track for confidence margins.
+    runner_up = {}
+    if policy is not None:
+        key_to_idx = {t.key: idx for idx, t in enumerate(tracks)}
+        for pair in pairs:
+            ta, tb = key_to_idx[pair["track_a"]], key_to_idx[pair["track_b"]]
+            sa = pair["topology_score"]
+            if sa is None or not isfinite(sa):
+                sa = pair["appearance_score"]
+            for t_i, other_i in ((ta, tb), (tb, ta)):
+                cur = runner_up.get((t_i, other_i))
+                if cur is None:
+                    best_other = None
+                    for k_j in range(count):
+                        if k_j in (t_i, other_i):
+                            continue
+                        if tracks[k_j].view.camera == tracks[t_i].view.camera:
+                            continue
+                        cand = (
+                            topology[t_i, k_j]
+                            if permanent_graph is not None
+                            and np.isfinite(topology[t_i, k_j])
+                            else baseline[t_i, k_j]
+                        )
+                        if np.isfinite(cand):
+                            if best_other is None or float(cand) > best_other:
+                                best_other = float(cand)
+                    runner_up[(t_i, other_i)] = best_other
+
     for row in rows:
         row["appearance_group"] = appearance_groups[str(row["track_id"])]
         if topology_groups:
@@ -258,19 +330,63 @@ def associate_results(rows, camera_ids, topology_edges, topology_revision, reque
         row.pop("track_start", None)
         row.pop("track_end", None)
         row.pop("clock_revision", None)
-    links = [
-        {
+
+    conflict_reasons = {
+        "too_fast",
+        "blocked_path",
+        "non_overlapping",
+        "travel_bounds",
+        "overlap_conflict",
+    }
+    links = []
+    suggested_links = 0
+    key_to_idx = {t.key: idx for idx, t in enumerate(tracks)}
+    for pair in pairs:
+        entry = {
             **pair,
-            "appearance_linked": appearance_groups[pair["track_a"]]
-            == appearance_groups[pair["track_b"]],
-            "topology_linked": topology_groups[pair["track_a"]]
-            == topology_groups[pair["track_b"]],
+            "appearance_linked": (
+                auto_link
+                and appearance_groups[pair["track_a"]]
+                == appearance_groups[pair["track_b"]]
+            ),
+            "topology_linked": (
+                auto_link
+                and topology_groups[pair["track_a"]] == topology_groups[pair["track_b"]]
+            ),
         }
-        for pair in pairs
-    ]
+        if policy is not None:
+            ta, tb = key_to_idx[pair["track_a"]], key_to_idx[pair["track_b"]]
+            val = pair["topology_score"]
+            if val is None or not isfinite(val):
+                val = pair["appearance_score"]
+            ru_a = runner_up.get((ta, tb))
+            ru_b = runner_up.get((tb, ta))
+            worst_ru = (
+                max(ru_a, ru_b)
+                if ru_a is not None and ru_b is not None
+                else ru_a
+                if ru_a is not None
+                else ru_b
+            )
+            conf = classify_confidence(
+                policy,
+                float(val),
+                runner_up_score=worst_ru,
+                topology_conflict=pair["reason"] in conflict_reasons,
+            )
+            entry["confidence"] = conf
+            if conf["tier"] in ("high", "medium") and conf["review_recommended"]:
+                suggested_links += 1
+        links.append(entry)
+
     return rows, {
         "topology_revision": topology_revision,
         "topology_configured": bool(topology_edges),
+        "encoder": selected_encoder,
+        "policy_identity": policy_id,
+        "auto_link_enabled": auto_link,
+        "review_only": not auto_link,
+        "suggested_links": suggested_links,
         "candidate_pairs": sorted(
             links,
             key=lambda pair: (

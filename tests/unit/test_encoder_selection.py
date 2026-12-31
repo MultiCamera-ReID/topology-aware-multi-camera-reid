@@ -93,3 +93,29 @@ def test_checkpoint_roundtrip(monkeypatch, tmp_path):
     (reg.STORE / mid / "visual.npz").write_bytes(b"changed")
     with pytest.raises(ValueError, match="Changed"):
         reg.build(reg.resolve(mid))
+
+
+def test_stale_archive_registration(monkeypatch, tmp_path):
+    monkeypatch.setattr(reg, "STORE", tmp_path)
+    monkeypatch.delenv("ARCHIVE_REID_MODEL", raising=False)
+    base = reg.archive_model()
+    assert "training" not in base
+    with pytest.raises(ValueError):
+        reg.archive_identity(f"stage2:{reg.fingerprint(base)}:{'a' * 64}")
+    data = tmp_path / "visual.npz"
+    data.write_bytes(b"original")
+    cfg = reg.tuned_config(base, dict(kind="stage2", archive_sha256=reg.digest(data)))
+    mid = reg.fingerprint(cfg)
+    folder = tmp_path / mid
+    folder.mkdir()
+    data = data.rename(folder / data.name)
+    (folder / "model.json").write_text(json.dumps(cfg))
+    monkeypatch.setenv("ARCHIVE_REID_MODEL", mid)
+    assert reg.archive_model() == cfg
+    data.write_bytes(b"replaced weights")
+    with pytest.raises(ValueError, match="Changed"):
+        reg.archive_model()
+    data.unlink()
+    with pytest.raises(ValueError):
+        reg.archive_identity(f"stage2:{mid}:{'a' * 64}")
+    assert reg.archive_identity("app-v1")[0] == reg.fingerprint(base)
