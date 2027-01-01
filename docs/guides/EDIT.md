@@ -958,7 +958,7 @@ Add new items below as the product review continues. Use `Proposed` until the us
 
 ## M16 operator findings
 
-These 11 entries are the current testing batch. U1, U2, U4 and U5 have local results. See the [implementation checklist](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#m16-operator-improvements) for dependencies and later release checks.
+These 11 entries are the current testing batch. U1, U2, U4, U5 and U6 have local results. See the [implementation checklist](../architecture/FINAL_RELEASE_IMPLEMENTATION_PLAN.md#m16-operator-improvements) for dependencies and later release checks.
 
 | Work | Findings | Planned stage |
 |---|---|---|
@@ -1088,32 +1088,32 @@ The operator reported that the most confident matches did not appear first. Veri
 
 ### EDIT-067 - Review possible sightings in a numbered photo grid
 
-**Open | High priority | Lock person → Possible sightings**
+**[U6 locally tested](journey_review.md) | High priority | Lock person → Possible sightings**
 
 With 30 possible sightings, opening each item to compare it with the locked person is slow. Let the operator scan the photos together and pick matching sightings in seconds. Keep the existing timeline and footage views for closer checks.
 
 **Acceptance criteria**
 
-- [ ] Open Possible sightings in a responsive grid with the locked reference photo visible for comparison. Give each candidate a stable number, a clear person crop, camera and local time. Put numbers and selection marks outside the person's image.
-- [ ] Enlarge the unobstructed crop beside the reference on hover or keyboard focus. Provide a separate tap-to-preview control on touchscreens. Previewing never selects a sighting. Allow opening the source footage and returning to the same grid position.
-- [ ] One click, tap or Space toggles a match without opening a dialog. Allow multiple selections, show a live count and make deselection easy. Preserve choices across sorting, filters, tabs and view switches. Keep unselected sightings undecided unless explicitly rejected.
-- [ ] Immediately update both draft maps in EDIT-068 as matches are selected or removed. Keep the locked starting sighting. Show a single “Save review” action for the batch, with a visible unsaved state and recovery on save failure.
-- [ ] Test with 30 candidates across multiple cameras. Select several nonadjacent matches without opening individual detail pages, undo one, switch views, save and reopen. Verify the exact selections and measure time and clicks against the existing list.
+- [x] Open Possible sightings in a responsive grid with the locked reference photo visible for comparison. Give each candidate a stable number, a clear person crop, camera and local time. Put numbers and selection marks outside the person's image.
+- [x] Enlarge the unobstructed crop beside the reference on hover or keyboard focus. Provide a separate tap-to-preview control on touchscreens. Previewing never selects a sighting. Allow opening the source footage and returning to the same grid position.
+- [x] One click, tap or Space toggles a match without opening a dialog. Allow multiple selections, show a live count and make deselection easy. Preserve choices across sorting, filters, tabs and view switches. Keep unselected sightings undecided unless explicitly rejected.
+- [x] Immediately update both draft maps in EDIT-068 as matches are selected or removed. Keep the locked starting sighting. Show a single “Save review” action for the batch, with a visible unsaved state and recovery on save failure.
+- [x] Test with 30 candidates across multiple cameras. Select several nonadjacent matches without opening individual detail pages, undo one, switch views, save and reopen. Verify the exact selections and measure time and clicks against the existing list.
 
 ### EDIT-068 - Show and print the reviewed journey on the operator's camera map
 
-**Open | High priority | Journey maps and reports | Uses EDIT-067 selections**
+**[U6 locally tested](journey_review.md) | High priority | Journey maps and reports | Uses EDIT-067 selections**
 
 Keep the existing journey diagram. Add a second view that traces the same person's reviewed sightings directly on the camera map the operator configured. The existing diagram can use saved camera positions, but showing visited points alone loses the surrounding camera network.
 
 **Acceptance criteria**
 
-- [ ] Provide “Journey” and “On camera map” views. Preserve the operator's saved layout, camera names, locations, connections and arrow directions. Dim the background network and highlight the reviewed route. Never modify the saved map or silently enable its use for search.
-- [ ] Order visits by recording time regardless of click order or match score. Mark start, end, direction, repeated visits and local times. Link each chronological stop to its stable grid number and footage. Selecting a stop highlights the corresponding sighting.
-- [ ] Draw only the locked reference and operator-confirmed sightings as observed stops. Distinguish draft selections from saved decisions. Mark gaps and inferred travel clearly. Never present an intermediate camera as a confirmed sighting solely because it lies on a route.
-- [ ] Include **both maps by default** in print preview, printed reports and PDF. Offer separate image exports for each. Use the same saved review and map revision for both, with readable labels, a legend, time window and numbered visit list. Prompt to save pending changes before printing the updated route.
-- [ ] If no saved map is available, retain the journey diagram and explain how to configure a map. List unplaced cameras explicitly. Distinguish a missing layout from a layout disabled for search.
-- [ ] Test a route A → B → A with an unobserved connecting camera, a coverage gap and an excluded sighting. Verify both maps, the saved review, print preview and PDF agree after reopening, including after a later map edit.
+- [x] Provide “Journey” and “On camera map” views. Preserve the operator's saved layout, camera names, locations, connections and arrow directions. Dim the background network and highlight the reviewed route. Never modify the saved map or silently enable its use for search.
+- [x] Order visits by recording time regardless of click order or match score. Mark start, end, direction, repeated visits and local times. Link each chronological stop to its stable grid number and footage. Selecting a stop highlights the corresponding sighting.
+- [x] Draw only the locked reference and operator-confirmed sightings as observed stops. Distinguish draft selections from saved decisions. Mark gaps and inferred travel clearly. Never present an intermediate camera as a confirmed sighting solely because it lies on a route.
+- [x] Include **both maps by default** in print preview, printed reports and PDF. Offer separate image exports for each. Use the same saved review and map revision for both, with readable labels, a legend, time window and numbered visit list. Prompt to save pending changes before printing the updated route.
+- [x] If no saved map is available, retain the journey diagram and explain how to configure a map. List unplaced cameras explicitly. Distinguish a missing layout from a layout disabled for search.
+- [x] Test a route A → B → A with an unobserved connecting camera, a coverage gap and an excluded sighting. Verify both maps, the saved review, print preview and PDF agree after reopening, including after a later map edit.
 
 ### EDIT-069 - Show only strong matches after locking a person
 

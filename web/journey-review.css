@@ -362,6 +362,26 @@
 .sighting-grid button:hover, .sighting-grid button[aria-pressed="true"] { border-color: #09675f; }
 .sighting-grid .journey-crop { min-height: 115px; align-content: center; }
 .sighting-grid .journey-crop img { width: 100%; height: 115px; object-fit: contain; }
+.compare-grid { display: grid; grid-template-columns: minmax(260px,32%) minmax(0,1fr); gap: 12px; align-items: start; }
+.compare-pair {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px;
+  background: #143941; color: white; padding: 10px; border-radius: 12px;
+  position: sticky; top: 8px; z-index: 2; font-size: .85rem; overflow-wrap: anywhere;
+}
+.compare-pair > strong { grid-column: 1/-1; color: #9bf6dc; }
+.compare-pair .journey-crop img { width: 100%; height: clamp(100px,29vh,300px); object-fit: contain; }
+.compare-pair .journey-crop-small-note { display: none; }
+.sighting-grid > div > button { width: 100%; height: calc(100% - 44px); }
+.sighting-grid button[aria-pressed="true"] { background: #c1f6e6; }
+.tile-tools { display:flex; }
+.tile-tools button { flex:1; padding: 8px 2px; color: #075a55; min-height: 42px; }
+.camera-route canvas { width: 100%; min-width: 710px; }
+.camera-route ol { max-height: 240px; overflow:auto; padding-left: 32px; }
+.camera-route button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+@media(max-width: 900px) {
+  .compare-grid { grid-template-columns: minmax(0,1fr); }
+  .compare-pair .journey-crop img { height: 16vh; }
+}
 .arc .watch.journey-primary {
   display: inline-flex;
   align-items: center;

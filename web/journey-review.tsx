@@ -4,12 +4,14 @@ import { ArchiveJourneyMap } from "./archive-journey-map";
 import { ArchiveJourneyClip } from "./archive-journey-clip";
 import { chronological, hasRouteGap, type Gap } from "./archive-journey-route";
 import { JourneyReport } from "./archive-journey-report";
+import { CameraRoute, type Network } from "./camera-route";
 import { batchSize, reviewBatch } from "./sighting-review";
 import { formatSiteDateTime } from "./ui-format";
 import { useWorkspaceActive } from "./workspace-active";
 import "./journey-review.css";
 
 export type JourneyEvidence = {
+  gridNumber?: number;
   camera_id?: string;
   track_id: string;
   media_id: string;
@@ -61,6 +63,7 @@ type Evaluation = {
   timezone: string;
 };
 type JourneyResult = {
+  display_map?: Network | null;
   reference: JourneyEvidence;
   appearance_model: string;
   layout: Record<string, { x: number; y: number }>;
@@ -239,6 +242,9 @@ export function JourneyReview({
   const [minimum, setMinimum] = useState<number | null>(null);
   const [includeWeaker, setIncludeWeaker] = useState(false);
   const [shown, setShown] = useState(batchSize);
+  const [compare, setCompare] = useState("");
+  const [networkView, setNetworkView] = useState(false);
+  const returnButton = useRef<HTMLButtonElement | null>(null);
   function filterBy(value: number | null) {
     setMinimum(value);
     setIncludeWeaker(false);
@@ -322,7 +328,7 @@ export function JourneyReview({
     }
   }
 
-  function preview(event: FormEvent<HTMLFormElement>) {
+  function previewScope(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setProposal(undefined);
     void act(async () =>
@@ -385,7 +391,7 @@ export function JourneyReview({
     };
   }
   const referenceVisit = describe(anchor);
-  const candidates = (result?.candidates ?? []).map(describe);
+  const candidates = (result?.candidates ?? []).map((row, i) => ({ ...describe(row), gridNumber: i + 1 }));
   const visits = chronological([
     referenceVisit,
     ...candidates.filter((item) => verdicts[item.track_id] === "accepted"),
@@ -393,8 +399,10 @@ export function JourneyReview({
   const savedVisits = chronological([referenceVisit,
     ...candidates.filter(item => current?.decisions[item.track_id] === "accepted")]);
   const savedRejected = candidates.filter(item => current?.decisions[item.track_id] === "rejected").length;
-  const batch = reviewBatch(candidates, verdicts, minimum, includeWeaker, shown);
-  const possible = chronological(batch.visible);
+  const batch = reviewBatch(candidates.filter(item => verdicts[item.track_id] !== "rejected"), {}, minimum, includeWeaker, shown);
+  const preview = batch.visible.find(item => item.track_id === compare) ?? batch.visible[0];
+  const pending = batch.visible.filter(item => !verdicts[item.track_id]);
+  const possible = chronological(pending);
   const rejected = chronological(candidates.filter((item) => verdicts[item.track_id] === "rejected"));
   const rows = layer === "possible" ? possible : layer === "rejected" ? rejected : visits;
   const availableRows = rows.length ? rows : visits;
@@ -570,7 +578,7 @@ export function JourneyReview({
       </div>
       <details className="journey-scope" open={result ? undefined : true}>
         <summary>Investigation scope · {zone}</summary>
-        <form onSubmit={preview}>
+        <form onSubmit={previewScope}>
         <fieldset disabled={busy} className="journey-window">
           <legend>Set investigation scope</legend>
           <label>
@@ -704,29 +712,46 @@ export function JourneyReview({
           <p>Choose −1 to 1. Higher values show closer visual matches. {result.topology_revision ? "The camera map can change their order." : "Best match first."}</p>
           <p role="status"><strong>{!batch.qualifying && batch.weaker ? "No strong matches found" :
             !batch.total ? "No sightings left to review" :
-            `Showing ${possible.length} of ${batch.total} possible sightings`}</strong>
+            `Showing ${batch.visible.length} of ${batch.total} possible sightings`}</strong>
             {minimum !== null && ` · ${batch.qualifying} at or above ${minimum} · ${batch.weaker} below`}
           </p>
           {!!batch.weaker && <button type="button" className="watch" aria-pressed={includeWeaker}
             onClick={() => { setIncludeWeaker(!includeWeaker); setShown(batchSize); }}>
             {includeWeaker ? "Hide weaker matches" : "Review weaker matches"}
           </button>}
-          {!!possible.length && <>
-            <p>Check the clip and choose Accept sighting to add a visit. Save your review, then print the map.</p>
-            <button type="button" className="watch journey-primary" onClick={() => inspect(batch.visible[0].track_id)}>Review next sighting</button>
+          {!!batch.visible.length && <>
+            <p>Select matching photos to add them to the route. Select again to remove.</p>
+            {!!pending.length && <button type="button" className="watch journey-primary" onClick={() => inspect(pending[0].track_id)}>Review next sighting</button>}
+            <div className="compare-grid">
+            <aside className="compare-pair" aria-label="Compare sightings">
+              <div><strong>Locked person</strong>
+                <EvidenceCrop url={`${root}/journeys/${current.id}/evidence/${anchor.media_id}`} camera={anchor.camera} /></div>
+              <div><strong>#{preview.gridNumber} · {preview.camera}</strong>
+                <EvidenceCrop url={`${root}/journeys/${current.id}/evidence/${preview.media_id}`} camera={preview.camera} /></div>
+              <strong role="status">{visits.length - 1} selected {dirty ? " · Unsaved" : ""}</strong>
+            </aside>
             <div className="sighting-grid">
               {batch.visible.map((item, index) => (
-                <button type="button" key={item.track_id} onClick={() => inspect(item.track_id)}
-                  aria-pressed={selected.track_id === item.track_id}>
-                  <strong>#{index + 1} · {item.camera}</strong>
+                <div key={item.track_id} onPointerEnter={e => { if (e.pointerType === "mouse") setCompare(item.track_id); }}
+                  onFocus={() => setCompare(item.track_id)}>
+                <button type="button" disabled={busy} aria-label={`Match #${item.gridNumber} ${item.camera}`}
+                  onClick={() => decide(item.track_id, verdicts[item.track_id] ? undefined : "accepted")}
+                  aria-pressed={verdicts[item.track_id] === "accepted"}>
+                  <strong>#{item.gridNumber} · {item.camera} {verdicts[item.track_id] && "✓ Selected"}</strong>
                   <EvidenceCrop url={`${root}/journeys/${current.id}/evidence/${item.media_id}`} camera={item.camera} />
                   <span>{stamp(item.observed_at)}</span>
                   <b>{index >= batch.qualifying ? "Weaker · " : ""}Similarity {item.similarity.toFixed(4)}</b>
                 </button>
+                <div className="tile-tools">
+                  <button type="button" onClick={() => setCompare(item.track_id)}>Preview</button>
+                  <button type="button" onClick={e => { returnButton.current = e.currentTarget; inspect(item.track_id); }}>Footage</button>
+                </div>
+                </div>
               ))}
             </div>
-            {possible.length < batch.total && <button type="button" className="watch"
-              onClick={() => setShown(shown + batchSize)}>Show more sightings ({batch.total - possible.length} remaining)</button>}
+            </div>
+            {batch.visible.length < batch.total && <button type="button" className="watch"
+              onClick={() => setShown(shown + batchSize)}>Show more sightings ({batch.total - batch.visible.length} remaining)</button>}
           </>}
         </div>
       )}
@@ -756,10 +781,17 @@ export function JourneyReview({
       </div>
       <div className="journey-workspace" data-mobile-view={mobileView}>
         <div className="journey-view-map">
+          <div className="journey-controls">
+            <button className="watch" aria-pressed={!networkView} onClick={() => setNetworkView(false)}>Journey</button>
+            <button className="watch" aria-pressed={networkView} onClick={() => setNetworkView(true)}>On camera map</button>
+            {dirty ? "Draft route" : current?.reviewed_at ? "Saved route" : "Preview"}
+          </div>
+          {networkView ? <CameraRoute network={result?.display_map} visits={visits} coverage={gaps}
+            zone={timeZone} selected={selected.track_id} inspect={inspect} searchRevision={result?.topology_revision} /> :
           <ArchiveJourneyMap reviewed={visits} extra={layer === "possible" ? possible : layer === "rejected" ? rejected : []}
             extraKind={layer === "rejected" ? "rejected" : "possible"}
             layout={result?.layout ?? {}} coverage={gaps} selected={selected.track_id}
-            reference={anchor.track_id} stamp={stamp} select={(id) => selectVisit(id, true)} />
+            reference={anchor.track_id} stamp={stamp} select={(id) => selectVisit(id, true)} />}
         </div>
         <section className="journey-timeline journey-view-timeline" aria-label="Journey timeline">
           <h4>{layer === "possible" ? "Possible sightings" : layer === "rejected" ? "Rejected sightings" : "Reviewed timeline"}</h4>
@@ -774,7 +806,7 @@ export function JourneyReview({
                     aria-pressed={visit.track_id === selected.track_id} onClick={() => selectVisit(visit.track_id, true)}>
                     <span className="journey-visit-number" aria-hidden="true">{layer === "reviewed" ? index + 1 : layer === "rejected" ? "×" : "?"}</span>
                     <span>{layer === "reviewed" && <span className="journey-visually-hidden">Visit {index + 1} · </span>}
-                      <strong>{visit.camera}</strong> · {visit.location ?? "Location unassigned"}<br />
+                      <strong>{visit.gridNumber && `#${visit.gridNumber} · `}{visit.camera}</strong> · {visit.location ?? "Location unassigned"}<br />
                       {stamp(visit.observed_at)} · {visit.track_id === anchor.track_id ? "Reference" :
                         layer === "reviewed" ? "Accepted sighting" : layer === "rejected" ? "Rejected" : "Unreviewed"}
                     </span>
@@ -794,6 +826,10 @@ export function JourneyReview({
               <button className="watch" disabled={position >= availableRows.length - 1} onClick={() => selectVisit(availableRows[position + 1].track_id)}>Next</button>
             </div>
           </div>
+          {current && <button className="watch" onClick={() => {
+            const target = returnButton.current?.isConnected ? returnButton.current : reviewStep.current;
+            target?.focus({preventScroll: true}); target?.scrollIntoView({block:"center"});
+          }}>Back to sightings</button>}
           <div className="journey-evidence">{evidence(selected)}</div>
           <ArchiveJourneyClip key={selected.track_id} site={site} visit={selected} active={active && workspaceActive} mobileView={mobileView} />
           {selectedCandidate && <>
@@ -823,6 +859,7 @@ export function JourneyReview({
               rejectedCount={savedRejected}
               referenceId={anchor.track_id}
               layout={result.layout}
+              network={result.display_map}
               coverage={result.coverage.map((row) => ({
                 ...row,
                 camera: cameraLabel(row.camera_id),

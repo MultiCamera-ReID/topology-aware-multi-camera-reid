@@ -3,8 +3,10 @@ import { createPortal } from "react-dom";
 import type { JourneyEvidence } from "./journey-review";
 import { diagram, hasRouteGap, visitLayout, type RouteCoverage } from "./archive-journey-route";
 import { formatSiteDateTime } from "./ui-format";
+import { networkCanvas, missingMap, stopLabel, type Network } from "./camera-route";
 
 type Report = {
+  network?: Network | null;
   site: string;
   pendingCount: number;
   rejectedCount: number;
@@ -114,7 +116,7 @@ function drawMap(report: Report) {
     82,
   );
   ctx.fillText(
-    `Site time zone ${report.zone}  |  ${mapLabel(report.topologyRevision)}`,
+    `Site time zone ${report.zone}  |  ${mapLabel(report.topologyRevision)}${report.network ? " · Layout revision " + report.network.revision : ""}`,
     32,
     108,
   );
@@ -183,7 +185,7 @@ function drawMap(report: Report) {
   ctx.font = "17px system-ui";
   for (const [index, visit] of report.visits.entries()) {
     ctx.fillText(
-      `${index + 1}. ${labelFor(visit.camera_id, visit.camera, visit.location)} · ${visit.location ?? "Location unassigned"}  |  ${stamp(visit.observed_at, report.zone)}${visit.track_id === report.referenceId ? "  |  Reference" : "  |  Accepted sighting"}${report.missingMedia.has(visit.revision_id) ? "  |  " + report.missingMedia.get(visit.revision_id) : ""}`,
+      `${index + 1}. ${stopLabel(visit,index,report.visits,report.zone)}${report.missingMedia.has(visit.revision_id) ? "  |  " + report.missingMedia.get(visit.revision_id) : ""}`,
       32,
       (y += 24),
       WIDTH - 64,
@@ -205,10 +207,13 @@ function drawMap(report: Report) {
   return canvas;
 }
 
-async function pdfBytes(report: Report, map: HTMLCanvasElement) {
+async function pdfBytes(report: Report, map: HTMLCanvasElement, network: HTMLCanvasElement | null) {
   const { PDFDocument } = await import("pdf-lib");
   const labelFor = cameraLabeler(report);
   const pdf = await PDFDocument.create();
+  for (const diagram of [map,network]) {
+  if (!diagram) continue;
+  const map = diagram;
   const mapImage = await pdf.embedPng(map.toDataURL("image/png"));
   const mapPage = pdf.addPage([792, Math.max(612, (map.height * 792) / WIDTH)]);
   mapPage.drawImage(mapImage, {
@@ -217,7 +222,9 @@ async function pdfBytes(report: Report, map: HTMLCanvasElement) {
     width: 792,
     height: (map.height * 792) / WIDTH,
   });
+  }
   const lines = [
+    ...(!network ? [missingMap] : []),
     `Site time zone ${report.zone}. ${mapLabel(report.topologyRevision)}.`,
     `Appearance model ${report.model || "Unavailable"}`,
     "Evidence images and recordings follow the site's storage policy.",
@@ -277,6 +284,10 @@ export function JourneyReport({
   }, [data.site, revisions]);
   const dialog = useRef<HTMLDialogElement>(null);
   const printMap = useRef<HTMLCanvasElement>(null);
+  const printNetwork = useRef<HTMLCanvasElement>(null);
+  const network = useMemo(() => networkCanvas({...report, searchRevision:report.topologyRevision},
+    `${stamp(report.scope.starts_at, report.zone)} – ${stamp(report.scope.ends_at, report.zone)} · ${report.zone} · Saved review`),
+    [report.network, report.visits, report.coverage, report.zone, report.scope, report.topologyRevision]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const map = useMemo(
@@ -301,19 +312,20 @@ export function JourneyReport({
   useEffect(() => {
     // Keep the diagram together and paginate the full timeline as text.
     printMap.current?.getContext("2d")?.drawImage(map, 0, 0);
-  }, [map]);
+    if (network) printNetwork.current?.getContext("2d")?.drawImage(network,0,0);
+  }, [map,network]);
 
-  async function download(format: "pdf" | "png") {
+  async function download(format: "pdf" | "png" | "network") {
     setBusy(true);
     setError("");
     try {
       const blob =
         format === "pdf"
-          ? new Blob([new Uint8Array(await pdfBytes(report, map)).buffer], {
+          ? new Blob([new Uint8Array(await pdfBytes(report, map, network)).buffer], {
               type: "application/pdf",
             })
           : await new Promise<Blob>((resolve, reject) =>
-              map.toBlob(
+              (format === "network" && network || map).toBlob(
                 (value) =>
                   value
                     ? resolve(value)
@@ -324,7 +336,7 @@ export function JourneyReport({
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `journey-${report.id.slice(0, 8)}.${format}`;
+      link.download = `journey-${report.id.slice(0, 8)}.${format === "network" ? "camera-map.png" : format}`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
     } catch (reason) {
@@ -344,10 +356,13 @@ export function JourneyReport({
     {createPortal(
       <section className="journey-print">
         <canvas ref={printMap} width={WIDTH} height={666} />
+        {network ? <canvas ref={printNetwork} width={WIDTH} height={660} /> : <p>{missingMap}</p>}
+        {report.network && Object.entries(report.network.cameras).filter(([id])=>!report.network?.layout[id]).map(([id,c])=>
+          <p key={id}>Unplaced · {c.name}</p>)}
         <h2>Visit timeline</h2>
-        <ol>{report.visits.map(visit => (
+        <ol>{report.visits.map((visit,index) => (
           <li key={visit.track_id}>
-            {labelFor(visit.camera_id, visit.camera, visit.location)} · {visit.location ?? "Location unassigned"} · {stamp(visit.observed_at, report.zone)}
+            {stopLabel(visit,index,report.visits,report.zone)}
             {visit.track_id === report.referenceId ? " · Reference" : " · Accepted sighting"}
           </li>
         ))}</ol>
@@ -391,6 +406,7 @@ export function JourneyReport({
         >
           Download PNG
         </button>
+        {network && <button className="watch" disabled={busy || !missingMedia} onClick={()=>void download("network")}>Download camera map PNG</button>}
         <button
           className="watch"
           disabled={busy || !missingMedia}
@@ -406,6 +422,7 @@ export function JourneyReport({
         src={map.toDataURL("image/png")}
         alt="Reviewed journey map with numbered visits and coverage summary"
       />
+      {network ? <img src={network.toDataURL()} alt="Reviewed journey on the published camera map" /> : <p>{missingMap}</p>}
     </dialog>
     </>
   );

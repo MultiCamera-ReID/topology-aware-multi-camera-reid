@@ -43,9 +43,7 @@ class JourneyScope(Reference):
 class Review(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int = Field(ge=0)
-    decisions: dict[UUID, Literal["accepted", "rejected"]] = Field(
-        max_length=SHORTLIST
-    )
+    decisions: dict[UUID, Literal["accepted", "rejected"]] = Field(max_length=SHORTLIST)
 
 
 SEARCH = text("""
@@ -190,6 +188,62 @@ def _checked_snapshot(db, site, scope, *, strict=True):
     return inspection
 
 
+def _display_map(db, site, revision):
+    # A published map can be shown even when search weighting is disabled.
+    snapshot = (
+        db.execute(
+            text("""SELECT revision,layout,edges FROM archive_topology_revisions
+                WHERE site_id=:site AND (:revision=0 OR revision=:revision)
+                ORDER BY revision DESC LIMIT 1"""),
+            {"site": site, "revision": revision or 0},
+        )
+        .mappings()
+        .first()
+    )
+    if not snapshot:
+        return None
+    cameras = db.execute(
+        text("""SELECT cam.id,cam.name,place.name AS location FROM archive_cameras cam
+                LEFT JOIN archive_locations place ON place.site_id=cam.site_id
+                AND place.id=cam.location_id
+                WHERE cam.site_id=:site ORDER BY cam.id"""),
+        {"site": site},
+    ).mappings()
+    return {
+        "revision": snapshot["revision"],
+        "layout": snapshot["layout"] or {},
+        "edges": [
+            {
+                key: edge[key]
+                for key in ("source_camera_id", "target_camera_id", "relationship")
+            }
+            for edge in snapshot["edges"]
+        ],
+        "cameras": {
+            str(row["id"]): {"name": row["name"], "location": row["location"]}
+            for row in cameras
+        },
+    }
+
+
+def _visible_map(snapshot, allowed):
+    if not snapshot:
+        return None
+    from app.api.access import visible_edges
+
+    ids = set(snapshot["cameras"])
+    if allowed is not None:
+        ids.intersection_update(map(str, allowed))
+    return {
+        **snapshot,
+        **{
+            key: {k: v for k, v in snapshot[key].items() if k in ids}
+            for key in ("layout", "cameras")
+        },
+        "edges": visible_edges(snapshot["edges"], ids),
+    }
+
+
 def _evaluate(db, site, media, anchor_scope, scope, revision):
     anchor = _checked_snapshot(db, site, anchor_scope, strict=False)
     inspection = _checked_snapshot(db, site, scope)
@@ -292,12 +346,16 @@ def _evaluate(db, site, media, anchor_scope, scope, revision):
                 ),
             }
         )
+    display = _visible_map(
+        _display_map(db, site, revision), db.info.get("operator_cameras")
+    )
     return {
         "reference": reference,
+        "display_map": display,
         "scope": {key: scope[key] for key in ("camera_ids", "starts_at", "ends_at")},
         "coverage": inspection["coverage"],
         "topology_revision": revision,
-        "layout": topology["layout"] if topology else {},
+        "layout": display["layout"] if display else {},
         "appearance_model": model,
         "policy_identity": policy.identity,
         "auto_link_enabled": policy.auto_link_enabled,
@@ -403,7 +461,15 @@ def _journey(db, site, request, journey, *, lock=False):
     return row
 
 
-def _public(row):
+def _public(row, db):
+    if row["result"]:
+        result = dict(row["result"])
+        allowed = db.info.get("operator_cameras")
+        result["display_map"] = _visible_map(result.get("display_map"), allowed)
+        if allowed is not None:
+            ids = set(map(str, allowed))
+            result["layout"] = {k: v for k, v in result["layout"].items() if k in ids}
+        row = dict(row, result=result)
     return {
         key: row[key]
         for key in (
@@ -423,7 +489,7 @@ def evaluate_journey(site: UUID, request: UUID, journey: UUID, db: SessionDep):
     require_site(db, site, lock=True)
     row = _journey(db, site, request, journey, lock=True)
     if row["result"] is not None:
-        return _public(row)
+        return _public(row, db)
     original = _original(db, site, request)
     result = jsonable_encoder(
         _evaluate(
@@ -454,7 +520,7 @@ def evaluate_journey(site: UUID, request: UUID, journey: UUID, db: SessionDep):
         .one()
     )
     db.commit()
-    return _public(saved)
+    return _public(saved, db)
 
 
 @router.get("/search-requests/{request}/journeys")
@@ -477,7 +543,7 @@ def list_journeys(site: UUID, request: UUID, db: SessionDep):
 
 @router.get("/search-requests/{request}/journeys/{journey}")
 def get_journey(site: UUID, request: UUID, journey: UUID, db: SessionDep):
-    return _public(_journey(db, site, request, journey))
+    return _public(_journey(db, site, request, journey), db)
 
 
 @router.put("/search-requests/{request}/journeys/{journey}/review")
@@ -513,7 +579,7 @@ def save_review(site: UUID, request: UUID, journey: UUID, body: Review, db: Sess
         .one()
     )
     db.commit()
-    return _public(saved)
+    return _public(saved, db)
 
 
 @router.get("/search-requests/{request}/journeys/{journey}/evidence/{media}")
