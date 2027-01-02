@@ -39,6 +39,7 @@ type Interpretation = {
   input_mode?: string;
   conflicts?: string[];
   prompt_window?: { starts_at: string; ends_at: string } | null;
+  suggested_window?: { starts_at: string; ends_at: string };
   area?: Area;
   status: string;
   intent?: string;
@@ -162,6 +163,8 @@ type AssociationSummary = {
   changed_pairs: number;
 };
 type SearchResults = {
+  upper_color?: string;
+  garment_check?: string;
   input_mode?: string;
   saved_review?: boolean;
   status: string;
@@ -182,6 +185,8 @@ type SearchResults = {
   association?: AssociationSummary;
   ranking?: string;
 };
+class SearchStarting extends Error {}
+
 const api = async <T,>(
   path: string,
   method = "GET",
@@ -196,6 +201,8 @@ const api = async <T,>(
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json().catch(() => ({}));
+  if (response.status === 503 && response.headers.get("X-Search-State") === "warming")
+    throw new SearchStarting("Search is still starting. Retry this review shortly.");
   if (!response.ok)
     throw new Error(
       typeof data.detail === "string"
@@ -319,7 +326,7 @@ function ProcessingEstimate({
               : "Ready to search cached footage"}
       </strong>
       <p>
-        {plan.segment_count} segments · {counts.cached} cached jobs ·{" "}
+        {plan.segment_count} {plan.segment_count === 1 ? "segment" : "segments"} · {counts.cached} cached jobs ·{" "}
         {counts.shared} shared · {counts.to_queue} new
       </p>
       {counts.to_queue > 0 && (
@@ -504,6 +511,7 @@ export function SearchPlan({
   const key = useRef({plan:"",value:""});
   const liveResults = useRef<{request:string; promise:Promise<SearchResults>; controller:AbortController} | undefined>(undefined);
   const [waitingFor, setWaitingFor] = useState("");
+  const [startingFor, setStartingFor] = useState("");
   const submitted = useRef({request:"",headers:{} as Record<string,string>});
   const [needsPhoto, requirePhoto] = useState(false);
   const [showOrigin, setShowOrigin] = useState(Boolean(capture));
@@ -536,7 +544,7 @@ export function SearchPlan({
   }, [capture, showOrigin]);
   const selectionStart = useRef(0);
   useEffect(() => {
-    if (!attachment.ready) { selectionStart.current=0; return; }
+    if (!attachment.hasSource) { selectionStart.current=0; return; }
     if (!selectionStart.current) selectionStart.current = Date.now();
     const delay = Math.min(900000,selectionStart.current+3600000-Date.now());
     const timer = setTimeout(()=>{
@@ -544,7 +552,7 @@ export function SearchPlan({
       requirePhoto(true);
     },Math.max(0,delay));
     return () => clearTimeout(timer);
-  },[attachment.ready, result, requestId]);
+  },[attachment.hasSource, result, requestId]);
   const site = sites.find((item) => item.id === siteId);
   const plannedIds =
     result?.interpretation.camera_scope?.included_camera_ids ?? [];
@@ -654,6 +662,9 @@ export function SearchPlan({
   function changed(field: string) {
     markDirty(true);
     if (field === "time") setExactWindow(undefined);
+    // A single timestamp has no runnable bounds. Keep the explicit choice
+    // of a window while the operator adjusts its endpoints before review.
+    if (field === "time" && result?.interpretation.suggested_window) return;
     resolve((old) => old.filter((key) => key !== field));
   }
   function filters() {
@@ -718,6 +729,12 @@ export function SearchPlan({
     );
   }
   const reviewText = pending && pending !== "Review scope" ? pending : prompt;
+  const suggested = result?.interpretation.suggested_window;
+  const reviewBlocker = !site ? "Waiting for the site to load."
+    : busy ? "Please wait for the current request to finish."
+    : attachment.blocked ? attachment.blocker
+    : area && area.mode !== "all" && !area.ids.length ? "Choose a location or clear the location filter."
+    : "";
   const clockDate = from.slice(0, 10) || reviewText.match(/\d{4}-\d{2}-\d{2}/)?.[0];
   const editor = (
     <fieldset className="filter-editor" disabled={busy}>
@@ -1022,6 +1039,10 @@ export function SearchPlan({
         if (revised.length <= 2000) setPrompt(revised);
       }
       if (value.statistic) setPrompt(message);
+      if (value.status === "unsupported") {
+        setFollowUp("");
+        return;
+      }
       if (value.interpretation.time_range && !value.interpretation.conflicts?.includes("time")) {
         setFrom(localInput(value.interpretation.time_range.starts_at, zone));
         setUntil(localInput(value.interpretation.time_range.ends_at, zone));
@@ -1192,13 +1213,36 @@ export function SearchPlan({
         // Share in-flight ranking across workspace changes. Later visits replay the saved IDs.
         if (liveResults.current?.request !== requestId) {
           const controller = new AbortController();
-          const promise = api<SearchResults>(
-            `/v2/sites/${siteId}/search-requests/${requestId}/results`,
-            "GET", undefined, submitted.current.request === requestId ? submitted.current.headers : {},
-            controller.signal,
-          ).finally(() => {
+          const headers = submitted.current.request === requestId ? submitted.current.headers : {};
+          const loadResults = async () => {
+            const deadline = Date.now() + 180_000;
+            for (;;) {
+              try {
+                return await api<SearchResults>(
+                  `/v2/sites/${siteId}/search-requests/${requestId}/results`,
+                  "GET", undefined, headers, controller.signal,
+                );
+              } catch (error) {
+                if (!(error instanceof SearchStarting) || Date.now() >= deadline) throw error;
+                setStartingFor(requestId);
+                await new Promise<void>(resolve => {
+                  const finish = () => {
+                    window.clearTimeout(timer);
+                    controller.signal.removeEventListener("abort", finish);
+                    resolve();
+                  };
+                  const timer = window.setTimeout(finish, 2500);
+                  controller.signal.addEventListener("abort", finish);
+                  if (controller.signal.aborted) finish();
+                });
+                controller.signal.throwIfAborted();
+              }
+            }
+          };
+          const promise = loadResults().finally(() => {
             if (liveResults.current?.controller === controller) {
               liveResults.current = undefined;
+              setStartingFor("");
               setWaitingFor("");
             }
           });
@@ -1374,17 +1418,15 @@ export function SearchPlan({
         <div className="search-next">
           <button
             className="plan-button"
-            disabled={
-              busy || attachment.blocked ||
-              !site ||
-              (area && area.mode !== "all" && !area.ids.length)
-            }
+            disabled={busy || !!reviewBlocker}
+            aria-describedby={reviewBlocker ? fieldId + "-blocked" : undefined}
           >
             <Search size={17} />
             {busy ? "Preparing review..." : "Review search"}
           </button>
           <a href={assigned ? "#assigned-coverage" : `/coverage?site=${siteId}`}>Check searchable coverage</a>
         </div>
+        {reviewBlocker && <p id={fieldId + "-blocked"} role="status">{reviewBlocker}</p>}
         <details className="capability-list">
           <summary>Available search capabilities</summary>
           <div>
@@ -1430,8 +1472,8 @@ export function SearchPlan({
             </span>
           </div>
           {attachment.ready && <div className="photo-summary">{attachment.thumbnail}
-            <p>{prompt || "Selected person"}</p></div>}
-          {!attachment.ready && !!prompt.trim() && <p className="review-description">{prompt}</p>}
+            <p>{reviewText || "Selected person"}</p></div>}
+          {!attachment.ready && !!reviewText.trim() && <p className="review-description">{reviewText}</p>}
           {result.processing?.indexed_only && !dirty && !scopeChanged && (
             <SearchSummary cameraNames={cameraNames} plan={result} zone={zone}>
               {!requestId && <>
@@ -1475,7 +1517,24 @@ export function SearchPlan({
               {!requestId && <button type="button" className="watch" disabled={busy} onClick={editSearch}>Edit search</button>}
             </section>
           )}
+          {result.interpretation.limitations?.map(item =>
+            <p className="plan-note limitation" key={item}>{item}</p>
+          )}
           {result.status === "unsupported" && <button type="button" className="watch" disabled={busy} onClick={editSearch}>Edit search</button>}
+          {suggested && result.status === "clarification" && !dirty && (
+            <div className="plan-note filter-actions">
+              Suggested time in {zone} · {reviewRange(suggested.starts_at, suggested.ends_at, zone)}
+              <button type="button" className="watch" disabled={busy} onClick={() => {
+                setDay("");
+                setExactWindow(undefined);
+                setFrom(localInput(suggested.starts_at, zone));
+                setUntil(localInput(suggested.ends_at, zone));
+                resolve(old => [...new Set([...old, "time"])]);
+                markDirty(true);
+                openPanel("time");
+              }}>Use and edit this time</button>
+            </div>
+          )}
           {result.interpretation.clarifications?.map((item) => {
             const field = /place|area|location/i.test(item)
               ? "location"
@@ -1485,6 +1544,17 @@ export function SearchPlan({
             return (
               <div className="plan-note filter-actions" key={item}>
                 {item}
+                {item.startsWith("Did you mean white?") && /\bwite\b/i.test(reviewText) &&
+                  <button type="button" className="watch" disabled={busy} onClick={() => {
+                    const corrected = reviewText.replace(/\bwite\b/gi, "white");
+                    if (context && pending && pending !== "Review scope") {
+                      setPending(corrected);
+                      setFollowUp(corrected);
+                    } else {
+                      editSearch();
+                      setPrompt(corrected);
+                    }
+                  }}>Use white</button>}
                 {field === "time" && clockDate && /around twelve/i.test(reviewText) &&
                   (["00", "12"] as const).map(hour => (
                     <button key={hour} type="button" disabled={busy} onClick={() => {
@@ -1572,11 +1642,6 @@ export function SearchPlan({
               coverage.
             </p>
           )}
-          {result.interpretation.limitations?.map((item) => (
-            <p className="plan-note limitation" key={item}>
-              {item}
-            </p>
-          ))}
           {result.interpretation.warnings?.map((item) => (
             <p className="plan-note warning" key={item}>
               {item}
@@ -1604,7 +1669,7 @@ export function SearchPlan({
                 <span>
                   {result.statistic.unit} across{" "}
                   {result.statistic.completed_tracking_segments} completed
-                  tracking segment(s)
+                  tracking {result.statistic.completed_tracking_segments === 1 ? "segment" : "segments"}
                 </span>
               </p>
               {result.statistic.leaders.length > 0 && (
@@ -1632,7 +1697,7 @@ export function SearchPlan({
                   <strong>{item.camera}</strong>
                   <span>
                     {item.tracklets} tracklets ·{" "}
-                    {item.completed_tracking_segments} processed segment(s)
+                    {item.completed_tracking_segments} processed {item.completed_tracking_segments === 1 ? "segment" : "segments"}
                   </span>
                 </p>
               ))}
@@ -1716,8 +1781,7 @@ export function SearchPlan({
                         </p>
                       ) : result.processing.indexed_only ? (
                         <p>
-                          {result.processing.segment_count ?? 0} indexed
-                          segments ready
+                          {result.processing.segment_count ?? 0} indexed {result.processing.segment_count === 1 ? "segment" : "segments"} ready
                         </p>
                       ) : (
                         <ProcessingEstimate plan={result.processing} />
@@ -1909,7 +1973,8 @@ export function SearchPlan({
             <span className="status-pill">{inputLabel(saved?.input_mode)}</span>
           </div>
           {waitingFor && waitingFor === requestId && <div className="plan-note" role="status">
-            Checking matches. The first search may take longer while models load.{" "}
+            {startingFor === requestId ? "Starting search. This review will continue automatically when the model is ready." :
+              "Checking matches. The first search may take longer while models load."}{" "}
             <button className="watch" onClick={() => {
               if (liveResults.current?.request === requestId) liveResults.current.controller.abort();
             }}>Stop waiting</button>
@@ -1936,6 +2001,13 @@ export function SearchPlan({
           {searchResults?.status==="partial_results" && <p>Partial coverage. Only searchable intervals are included.</p>}
           {searchResults && searchResults.status !== "processing" && <>
             <h3>{searchResults.results.length ? "Possible matches" : "No matches"}</h3>
+            {searchResults.upper_color && !!searchResults.results.length && (
+              <p>
+                {searchResults.garment_check
+                  ? <>Showing possible matches for a {searchResults.upper_color} {searchResults.garment_check}. {searchResults.garment_check === "hoodie" ? "Hoods can be hard to see." : ["shirt", "t-shirt"].includes(searchResults.garment_check) ? "Includes shirts and T-shirts." : "Includes jackets and coats."} Try “{searchResults.upper_color} top” for more results.</>
+                  : <>Showing possible matches with {searchResults.upper_color} visible on the upper body. Lighting and overlapping people can affect this check.</>}
+              </p>
+            )}
             {!!searchResults.results.length && <p>Check the clip to confirm each sighting. Similarity scores rank possible matches.</p>}
           </>}
           {reviewTitle && (!saved?.input_mode || saved.input_mode==="text") && (
@@ -2117,8 +2189,11 @@ export function SearchPlan({
           {searchResults?.status !== "processing" &&
             searchResults?.results.length === 0 && (
               <p>
-                No matching person observations were returned from the indexed
-                scope. Check coverage gaps and processing status.
+                {searchResults.garment_check
+                  ? <>No clear {searchResults.upper_color} {searchResults.garment_check} match among the top candidates. Try “{searchResults.upper_color} top” to include other garments, or change the time range.</>
+                  : searchResults.upper_color
+                  ? <>No clear {searchResults.upper_color} upper-body colour was visible in the top candidates. Small or obscured images can be missed. Try removing the colour or changing the time range.</>
+                  : "No matching person observations were returned from the indexed scope. Check coverage gaps and processing status."}
               </p>
             )}
           {!assigned && indexedOnly && !journeyOpen && (

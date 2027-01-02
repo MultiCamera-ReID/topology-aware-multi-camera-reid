@@ -502,7 +502,7 @@ export function IndexingPanel({
       ? "Finishing current work" : "Paused";
     if (camera.source_unavailable) return "Folder unavailable";
     if (schedules.some(row => row.state === "failed")) return "Needs attention";
-    if (!camera.eligible_seconds) return "Waiting for recordings";
+    if (!camera.eligible_seconds) return workspace?.registering ? "Connecting recordings" : "No eligible footage";
     if (camera.searchable_seconds >= camera.eligible_seconds) return "Up to date";
     if (!schedules.length) return "No active schedule";
     if (schedules.every(row => row.state === "paused")) return "Schedule paused";
@@ -542,7 +542,7 @@ export function IndexingPanel({
         </p>
         {row.backlog > 0 && (
           <p>
-            {row.backlog} segments outstanding
+            {row.backlog} {row.backlog === 1 ? "segment" : "segments"} outstanding
             {row.oldest_pending &&
               ` · Oldest begins ${stamp(row.oldest_pending)}`}
           </p>
@@ -604,15 +604,17 @@ export function IndexingPanel({
       <div className="ops-card index-overview">
         <div className="ops-line">
           <div>
-            <h3>{!coverage ? "Checking coverage" : !eligibleSeconds ? (workspace?.registering ? "Registering recordings" : "Waiting for recordings") :
+            <h3>{!coverage ? "Checking coverage" : !eligibleSeconds ? (workspace?.registering ? "Registering recordings" : "No footage ready to index") :
               formatSearchablePercent(
                 searchableSeconds,
                 eligibleSeconds,
                 !workspace?.registering && !(workspace?.progress?.current.length) &&
                   !active.some(row => row.running || row.queued || row.backlog),
               )}</h3>
+            {coverage && !eligibleSeconds && !workspace?.registering &&
+              <p>Check <a href="#archive-folder">recording folders</a> for connection errors and confirm the recording dates.</p>}
             {eligibleSeconds > 0 && <p>Ready for search · {duration(searchableSeconds)} out of {duration(eligibleSeconds)}</p>}
-            {status !== "Idle" && <p className="indexStatus" role="status">{status}</p>}
+            <p className="indexStatus" role="status"><strong>Indexing status</strong> {status}</p>
             {!pollError && coverage && !searchableSeconds && (workspace?.registering || eligibleSeconds > 0) &&
               <p>{status === "Processor offline" ? "Start the local worker to prepare footage for search." :
                 "Search opens after the first section finishes tracking, photo and text preparation."}
@@ -626,10 +628,12 @@ export function IndexingPanel({
             {remainingSeconds > 0 && estimate.value && <small>{estimate.value}</small>}
             {eligibleSeconds > 0 && <a href={"/coverage?site=" + site}>See searchable times by camera</a>}
           </div>
-          {workspace && <button type="button" disabled={!!action || !!pollError}
-            onClick={() => changePause(!workspace.paused)}>
-            {workspace.paused ? "Resume all" : "Pause all"}
-          </button>}
+          {workspace && <div className="index-actions" role="group" aria-label="Site indexing controls">
+            <button type="button" disabled={!!action || !!pollError}
+              onClick={() => changePause(!workspace.paused)}>
+              {workspace.paused ? "Resume all" : "Pause all"}
+            </button>
+          </div>}
         </div>
         {eligibleSeconds > 0 && <progress aria-label="Searchable archive coverage"
           value={searchableSeconds} max={eligibleSeconds}/>}
@@ -667,7 +671,7 @@ export function IndexingPanel({
           {remainingSeconds > 0 && !workspace?.paused && estimate.reason && <small>{estimate.reason}</small>}
           {checkedAt && <small>Last successful update {stamp(checkedAt.toISOString())}</small>}
         {!!active.length && <small>
-          {finishedSteps} processing steps finished on current schedules · {running} running · {outstanding} segments left
+          {finishedSteps} processing steps finished on current schedules · {running} running · {outstanding} {outstanding === 1 ? "segment" : "segments"} left
         </small>}
         {lastActivity && <small>Last segment processed {stamp(lastActivity)}</small>}
 
@@ -778,7 +782,9 @@ export function IndexingPanel({
         <details className="ops-card" open={!workspace.workers.recent_workers || workspace.volume.paused}>
           <summary>Worker and disk status</summary>
         <div role="status">
-          {workspace.workers.recent_workers ? (
+          <dl className="worker-readings">
+            <dt>Worker status</dt>
+            <dd>{workspace.workers.recent_workers ? (
             <strong>
               {workspace.workers.recent_workers} indexing worker
               {workspace.workers.recent_workers === 1 ? "" : "s"} recently
@@ -786,12 +792,12 @@ export function IndexingPanel({
             </strong>
           ) : (
             <strong>Waiting for an indexing worker</strong>
-          )}
+            )}</dd>
+            <dt>Last contact</dt>
+            <dd>{workspace.workers.last_seen ? stamp(workspace.workers.last_seen) : "No contact recorded"}</dd>
+          </dl>
           {!workspace.workers.recent_workers && (
             <p>Start the local indexing worker on the server. Existing searchable footage remains available.</p>
-          )}
-          {workspace.workers.last_seen && (
-            <small>Last contact {stamp(workspace.workers.last_seen)}</small>
           )}
           {workspace.volume.paused && (
             <p>

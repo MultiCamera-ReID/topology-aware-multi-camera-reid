@@ -198,6 +198,11 @@ def safe_candidate(
     root: str, relative_path: str, allowed_root: str | None = None
 ) -> tuple[Path, Path]:
     base = configured_root(root, allowed_root)
+    return base, candidate_under_root(base, relative_path)
+
+
+def candidate_under_root(base: Path, relative_path: str) -> Path:
+    """Check one file beneath a canonical directory returned by configured_root."""
     relative = Path(relative_path)
     if relative.is_absolute() or ".." in relative.parts:
         raise DiscoveryError("Candidate path must remain inside the configured root")
@@ -210,7 +215,7 @@ def safe_candidate(
         ) from error
     if not path.is_file() or path.suffix.lower() not in VIDEO_EXTENSIONS:
         raise DiscoveryError("Candidate is not a supported video file")
-    return base, path
+    return path
 
 
 def _fingerprint(path: Path, size: int) -> str:

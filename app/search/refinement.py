@@ -3,7 +3,7 @@
 import re
 
 from app.search.appearance import QUESTION, phrase, refine_appearance, summarize
-from app.search.prompts import quantity_fields
+from app.search.prompts import CONFIRM_WHITE, LOCK_REFERENCE, quantity_fields
 
 MISSING_TIME = "What date or time window should I search?"
 PERSON_CLARIFICATION = "Add a photo or describe the person."
@@ -89,6 +89,10 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
         "excluded_camera_ids": sorted(excluded_ids),
         "basis": "conversation_refinement",
     }
+    if scope.get("basis") == "unavailable":
+        result["camera_scope"] = scope
+        result["location"] = []
+        result["topology_aware"] = False
 
     if not updated.get("time_range") and previous.get("time_range"):
         result["time_range"] = dict(previous["time_range"])
@@ -129,6 +133,14 @@ def merge_followup(previous: dict, updated: dict, prompt: str) -> dict:
         if item != MISSING_TIME
         and not (item == PERSON_CLARIFICATION and previous.get("subject") == "person")
     ]
+    # A time or camera edit does not resolve a missing reference or colour.
+    unresolved = previous.get("clarifications", [])
+    if not re.match(r"^(actually|instead|replace)\b", lower):
+        if CONFIRM_WHITE in unresolved and not new_attributes.get("colors"):
+            clarifications.append(CONFIRM_WHITE)
+        if LOCK_REFERENCE in unresolved:
+            clarifications.append(LOCK_REFERENCE)
+        clarifications = list(dict.fromkeys(clarifications))
     if ambiguous_place_ref:
         clarifications.append(
             "Choose which camera or location you mean instead of using all cameras."

@@ -143,6 +143,10 @@
 .folderHeading,.folderRow,.adminModes {display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between}
 .registryPage .folderHeading h2,.registryPage .archive-ops h2 {margin:0}
 .folderRow {padding:12px 0 6px}
+.folderDetails .registrationAttempt {padding:10px 0;overflow-wrap:anywhere}
+.folderDetails .registrationAttempt + .registrationAttempt {border-top:1px solid #d8e7e5}
+.folderDetails .registrationAttempt p {margin:4px 0}
+.folderDetails details > summary {cursor:pointer;color:#17655e;padding:8px 0}
 .folderRow>div {display:grid;gap:4px;min-width:0;flex:1 1 175px}
 .folderRow small,.registryPage .guidedArchive small {color:#476467;line-height:1.5}
 .folderBadge {color:#116354;background:#ddf6ec;border-radius:18px;padding:5px 11px;font-weight:600;font-size:13px}

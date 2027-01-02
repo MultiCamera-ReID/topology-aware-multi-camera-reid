@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException
@@ -21,7 +22,7 @@ from app.api.registry import require_site
 from app.api.runs import SessionDep
 from app.storage.database import get_session_factory
 from app.storage.discovery import DiscoveryError, configured_root, safe_candidate
-from app.storage.guided_archive import is_settling, scan_page
+from app.storage.guided_archive import is_settling, recording_time, scan_page
 
 router = APIRouter(tags=["Guided archive imports"])
 SETUP = "/v2/sites/{site}/archive-setup"
@@ -67,18 +68,36 @@ def enqueue(site: UUID, body: Batch, db: SessionDep):
             422, "Each selected file needs one reviewed camera mapping."
         )
     require_site(db, site)
+    zone = db.scalar(
+        text("SELECT timezone FROM archive_sites WHERE id=:site"), {"site": site}
+    )
+    if (body.timezone or body.local_times) and zone != body.timezone:
+        raise HTTPException(409, "Site time zone changed. Scan again.")
     if body.local_times:
         from app.api.search_plans import absolute_local
 
-        zone = db.scalar(
-            text("SELECT timezone FROM archive_sites WHERE id=:site"), {"site": site}
-        )
-        if zone != body.timezone:
-            raise HTTPException(409, "Site time zone changed. Scan again.")
         for name, local in body.local_times.items():
             if name not in files or files[name].starts_at is not None:
                 raise HTTPException(422, "Choose one time per selected recording.")
             files[name].starts_at = absolute_local(local, zone)
+    for item in body.files:
+        if item.starts_at is None:
+            item.starts_at, _ = recording_time(
+                Path(item.relative_path), body.filename_time_format, zone
+            )
+            if item.starts_at is None:
+                raise HTTPException(
+                    422, "Confirm each recording start before connecting."
+                )
+    # Reject impossible starts before creating a source or any camera bindings.
+    # The importer still checks the exact end after probing the file duration.
+    now = datetime.now(UTC)
+    if any(item.starts_at and item.starts_at >= now for item in body.files):
+        raise HTTPException(
+            422,
+            "A selected video starts in the future. Check the recording date, "
+            "year and time before connecting.",
+        )
     for item in body.files:
         try:
             _, path = safe_candidate(body.root, item.relative_path, mounted_root())
@@ -135,8 +154,14 @@ def imports(site: UUID, db: SessionDep):
     return (
         db.execute(
             text(f"""
-        SELECT {JOB_FIELDS} FROM archive_import_jobs
-        WHERE site_id=:site ORDER BY (done<item_count) DESC,created_at DESC LIMIT 20
+        SELECT {JOB_FIELDS} FROM (
+            SELECT *, row_number() OVER (
+                PARTITION BY source_id ORDER BY created_at DESC, id DESC
+            ) AS attempt
+            FROM archive_import_jobs WHERE site_id=:site
+        ) recent
+        WHERE attempt <= 20 OR done < item_count
+        ORDER BY created_at DESC, id DESC
     """),
             {"site": site},
         )

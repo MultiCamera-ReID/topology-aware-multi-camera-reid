@@ -1,4 +1,5 @@
 import { formatSiteDateTime } from "./ui-format";
+import { instant } from "./search-window";
 import { useWorkspaceActive } from "./workspace-active";
 import { useEffect, useState, type FormEvent } from "react";
 
@@ -17,6 +18,7 @@ type Recording = {
   settling: boolean;
 };
 type Scan = {
+  clockOffset: number;
   continued?: boolean;
   root: string;
   cameras: Mapping[];
@@ -59,6 +61,10 @@ async function request<T>(path: string, body?: object, method = body ? "POST" : 
     body: JSON.stringify(body),
   });
   const data = await response.json();
+  if (response.ok && path.endsWith("/scan")) {
+    const server = Date.parse(response.headers.get("Date") ?? "");
+    data.clockOffset = Number.isFinite(server) ? server - performance.now() : Date.now() - performance.now();
+  }
   if (!response.ok) {
     throw new Error(typeof data.detail === "string" ? data.detail : "Check the archive setup fields.");
   }
@@ -297,9 +303,18 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
       (file.needs_review && !selected.has(file.relative_path)))
   ).length ?? 0;
 
+  const now = performance.now() + (scan?.clockOffset ?? 0);
+  function startOf(file: Recording) {
+    const time = times[file.relative_path];
+    return time ? instant(time, scan!.timezone) : Date.parse(file.starts_at ?? "");
+  }
+  const future = pending.filter(file => startOf(file) >= now);
+  const invalid = pending.filter(file => !Number.isFinite(startOf(file)));
+  const onlyShared = sharedStart && pending.every(file => shared.includes(file) && !overrides[file.relative_path]);
+  const starts = [...new Set(pending.map(startOf).filter(Number.isFinite))].sort((a,b)=>a-b);
   async function register(event: FormEvent) {
     event.preventDefault();
-    if (!scan || !pending.length) return;
+    if (!scan || !pending.length || invalid.length || future.length) return;
     setError("");
     setBusy(true);
     try {
@@ -345,6 +360,13 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
   }
   const editing=loaded && (!sources.length || showConnection || !!scan || !!root);
   const dates=scan?.files.flatMap(f=>f.starts_at?[new Date(f.starts_at).toLocaleDateString("sv-SE",{timeZone:scan.timezone})]:[]).sort()??[];
+  function outcome(job: Job) {
+    const failed = Object.keys(job.failures).length;
+    const count = job.done - failed;
+    if (job.done < job.item_count) return "Registering recordings";
+    if (!count) return "Registration failed";
+    return failed ? "Partly registered" : "Registration complete";
+  }
   const pendingJobs=jobs.filter(job=>job.done<job.item_count);
   return <section className="guidedArchive" id="archive-folder">
     {!loaded&&!error&&<p role="status">Checking folders...</p>}
@@ -362,15 +384,22 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
         .filter((date):date is string=>!!date).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
       const unavailable=source.accessible===false || (source.accessible==null && source.summary?.state==="unreachable") || !!checks[source.source_id]?.missing.length;
       const worker=source.probe_result && !source.probe_result.readable;
-      const failed=jobs.find(j=>j.source_id===source.source_id);
-      const review=source.summary?.awaiting_review || Object.keys(failed?.failures??{}).length;
+      const latest=jobs.find(j=>j.source_id===source.source_id);
+      const reasons = [...new Set(Object.values(latest?.failures ?? {}))];
+      const review=source.summary?.awaiting_review || Object.keys(latest?.failures??{}).length;
       return <div className="folderRow" key={source.source_id}>
         <div><strong>{displayPath(source.root)}</strong>
-          <small>{count} {count===1?"camera":"cameras"} &middot; {last?(last===scanned?"Last scan ":"Last import ")+formatSiteDateTime(last,zone):"No scan time recorded"}</small>
+          <small>{count} {count===1?"camera":"cameras"}
+            {last && (last===scanned || !latest) && <> &middot; {last===scanned?"Last scan ":"Last import "}{formatSiteDateTime(last,zone)}</>}
+          </small>
+          {latest && <small>Latest attempt &middot; {outcome(latest)} &middot; {latest.done-Object.keys(latest.failures).length} of {latest.item_count} registered &middot; {formatSiteDateTime(latest.created_at,zone)}</small>}
+          {latest && latest.done === latest.item_count && reasons.length > 0 &&
+            <p role="alert">{Object.keys(latest.failures).length === 1 ? "One video" : Object.keys(latest.failures).length + " videos"} could not connect. {reasons[0]} Review the recordings and try again.</p>}
         </div>
         {unavailable ? <><span role="alert">Folder or files unavailable. Reconnect the drive.</span>
           <button type="button" disabled={busy||!!queued} onClick={()=>rescan(source)}>Retry</button></> :
           worker ? <><span role="alert">Worker access failed</span><button type="button" disabled={source.probe_pending||!source.sample} onClick={()=>void sourceAction(source,"probe")}>Retry</button></> :
+          latest && latest.done < latest.item_count ? <span>Connecting</span> :
           review ? <button type="button" disabled={busy||!!queued} onClick={()=>rescan(source)}>Review {review} {review===1?"recording":"recordings"}</button> :
           <span className="folderBadge">Connected</span>}
       </div>
@@ -485,6 +514,10 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
           <input type="datetime-local" step="1" disabled={busy || !!queued} value={sharedStart}
             onChange={event => changeSharedStart(event.target.value)}/>
         </label>
+        {sharedStart && Number.isFinite(instant(sharedStart, scan.timezone)) &&
+          <strong>Shared start &middot; {formatSiteDateTime(instant(sharedStart, scan.timezone), scan.timezone)}
+            {instant(sharedStart, scan.timezone) >= now && " (future start)"}
+          </strong>}
         {sharedStart ? <button type="button" className="setupSecondary" disabled={busy || !!queued}
           onClick={() => changeSharedStart("")}>Clear shared time</button> :
           <small>Different starts? Enter them individually below.</small>}
@@ -515,7 +548,9 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
             return <div className="topologyEdge" key={name}>
               <strong>{name}</strong>
               {done ? <span>Registered</span> : <>
-                {file.starts_at && <time dateTime={file.starts_at}>{formatSiteDateTime(file.starts_at, scan.timezone)} · {scan.timezone}</time>}
+                {Number.isFinite(startOf(file)) && <time dateTime={new Date(startOf(file)).toISOString()}>
+                  {formatSiteDateTime(startOf(file), scan.timezone)}{startOf(file) >= now && " (future start)"}
+                </time>}
                 {file.needs_review && <span role="alert">Previously registered file changed or needs clock review. Confirm before selecting it.</span>}
                 {file.issue && !times[name] && <span>{file.issue}</span>}
                 {sharedStart && shared.includes(file) && !overrides[name] && <span>Using shared start time</span>}
@@ -542,7 +577,24 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
         </div>
       </details>}
       {!!pending.length && <small>Selected videos will be prepared for search using server processing and storage. Pauses and date limits still apply.</small>}
-      <button disabled={busy || !!queued || !pending.length}>
+      {!!starts.length && !onlyShared && <p aria-live="polite">Selected recording {starts.length === 1 ? "start" : "starts"} ({scan.timezone}) &middot; <strong>
+        {formatSiteDateTime(starts[0],scan.timezone)}
+        {starts.length > 1 && <> to {formatSiteDateTime(starts[starts.length-1],scan.timezone)}</>}
+      </strong></p>}
+      {!!invalid.length && <p role="alert" className="plan-note warning">
+        Choose a valid, unambiguous start for {invalid[0].relative_path} in {scan.timezone}.
+      </p>}
+      {!!future.length && <p role="alert" className="plan-note warning">
+        {future.length === 1 ? "One selected video starts" : `${future.length} selected videos start`} in the future.
+        {" "}Check the date, year and time in {scan.timezone} before connecting.
+        {" "}Server time here is {formatSiteDateTime(now,scan.timezone)}.
+        {" "}{future[0].relative_path} starts at {formatSiteDateTime(startOf(future[0]),scan.timezone)}.
+      </p>}
+      {!!Object.keys(failures).length && !queued && <p role="alert" className="plan-note warning">
+        Last attempt failed for {Object.keys(failures).length} videos. {Object.values(failures)[0]}
+        {" "}Correct the start time or review individual videos, then try again.
+      </p>}
+      <button disabled={busy || !!queued || !pending.length || !!invalid.length || !!future.length}>
           {queued ? "Connecting recordings…" : pending.length ? "Connect and start indexing" : "Select videos to connect"}
       </button>
       {scan.next_path && <button type="button" disabled={busy || !!queued}
@@ -554,6 +606,7 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
       const elapsed = Math.floor(job.elapsed_seconds);
       const channel = job.id === queued?.id && mappings.find(m=>m.folder===job.current_channel)?.name;
       return <div className="connectionProgress" key={job.id}>
+        <strong>{displayPath(sources.find(source=>source.source_id===job.source_id)?.root ?? scan?.root ?? "Recording folder")} &middot; {formatSiteDateTime(job.created_at,zone)}</strong>
         <strong role="status">{job.done-failed} of {job.item_count} videos connected
           {failed > 0 && <> · {failed} need attention</>}</strong>
         <progress aria-label="Videos checked" value={job.done} max={job.item_count}/>
@@ -569,15 +622,28 @@ export function ArchiveSetup({ site, zone, bindings, locations, cameras, refresh
       <summary>Folder details and history</summary>
     {jobs.length > 0 && <section aria-label="Registration progress">
       <h3>Registration progress</h3>
-      {jobs.map(job => {
-        const failed = Object.entries(job.failures);
-        return <details key={job.id} open={job.id === queued?.id || (jobs[0].id === job.id && failed.length > 0)}>
-          <summary>{job.done - failed.length} registered · {job.item_count - job.done} waiting · {failed.length} need attention
-            {job.done===job.item_count && Number.isFinite(job.elapsed_seconds) && <> · {Math.round(job.elapsed_seconds)}s elapsed</>}</summary>
-          <progress value={job.done} max={job.item_count}/>
-          {job.waiting_reason && <p role="status">{job.waiting_reason}</p>}
-          {failed.map(([name, error]) => <p key={name}>{name} &middot; {error}</p>)}
-        </details>;
+      {sources.map(source => {
+        const [latest, ...previous] = jobs.filter(job=>job.source_id===source.source_id);
+        if (!latest) return null;
+        function attempt(job: Job) {
+          const failed = Object.entries(job.failures);
+          return <div key={job.id} className="registrationAttempt">
+            <strong>{outcome(job)}</strong> &middot; <time dateTime={job.created_at}>{formatSiteDateTime(job.created_at,zone)}</time>
+            <p>{job.done - failed.length} of {job.item_count} registered &middot; {job.item_count-job.done} waiting &middot; {failed.length} need attention
+              {job.done===job.item_count && Number.isFinite(job.elapsed_seconds) && <> &middot; {Math.round(job.elapsed_seconds)}s elapsed</>}</p>
+            {job.waiting_reason && <p>{job.waiting_reason}</p>}
+            {failed.map(([name, error]) => <p key={name}>{name} &middot; {error}</p>)}
+          </div>;
+        }
+        return <section key={source.source_id}>
+          <h4>{displayPath(source.root)}</h4>
+          <strong>Latest attempt</strong>
+          {attempt(latest)}
+          {!!previous.length && <details>
+            <summary>Previous attempts ({previous.length})</summary>
+            {previous.map(attempt)}
+          </details>}
+        </section>;
       })}
     </section>}
     {sources.length > 0 && <section>

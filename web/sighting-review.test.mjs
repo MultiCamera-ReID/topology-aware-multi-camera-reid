@@ -1,6 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { batchSize, reviewBatch } from "./sighting-review.ts";
+import { batchSize, rememberDecision, reviewBatch, withVerdict } from "./sighting-review.ts";
+
+test("undo restores the exact decision by track, including absent decisions", () => {
+  const original = Object.freeze({ b: "accepted", c: "rejected" });
+  let decisions = original;
+  let history = [];
+  const previousStates = [];
+  for (const [track, verdict, layer] of [
+    ["a", "rejected", "possible"],
+    ["b", "rejected", "reviewed"],
+    ["c", "accepted", "rejected"],
+    ["b", undefined, "rejected"],
+    ["b", "accepted", "possible"],
+  ]) {
+    previousStates.push({ decisions, layer });
+    history = rememberDecision(history, track, decisions[track], layer);
+    decisions = withVerdict(decisions, track, verdict);
+  }
+  assert.deepEqual(decisions, { a: "rejected", b: "accepted", c: "accepted" });
+  while (history.length) {
+    const edit = history.pop();
+    decisions = withVerdict(decisions, edit.track, edit.previous);
+    assert.deepEqual({ decisions, layer: edit.layer }, previousStates.pop());
+  }
+  assert.deepEqual(decisions, original);
+});
 
 function fixture(count) {
   return Array.from({ length: count }, (_, index) => ({

@@ -1,10 +1,28 @@
 # PersonReId master roadmap and implementation plan
 
-**You are here - 1 January 2027 - M16 on projectV3.** [U6 journey review and printing](../guides/journey_review.md) passed local tests. Independent usability sign-off remains open. U3 full indexing was interrupted.
+**You are here — 2 January 2027 — M16, Day 3 completed locally on projectV3.** [Day 3 candidate verification](../guides/scout_rehearsal_benchmark.md#day-3-candidate--workflow-verification--2-january-2027) verified paused playback, selection, locking, sighting review, paired `Map Off` vs `Map On` topology scoring, 3-page PDF export, and cut cold 21-camera retrieval median from `15.000 s` to `2.703 s` (`EDIT-082`).
 
-**Next session** - Continue on projectV3. Verify U4 with an operator, check the [U3 recovery notes](../guides/connection_readiness.md) and run U7 independent operator acceptance. Preserve the original sites.
+**Next session** — Start **Day 4** end-to-end 21-camera replay across partial coverage, concurrent indexing, playback and search; close remaining `EDIT-083` garment checks on wider windows; then run **Day 5** (`U7f` human trial, real Edge `125%/150%/200%` zoom, native print, worker interruption and `I3` restore).
 
 [Delivery order](#delivery-order) · [Existing product](#existing-product) · [All 20 product features](#all-20-product-features) · [Current improvement checklist](#m16-operator-improvements) · [Handoff](#resume-here) · [Verification history](#progress-log)
+
+## One-week plan
+
+The proposed target is a tested Windows release candidate for the current investigation workflow. The full roadmap below tracks the remaining product and distribution commitments. A candidate can be demonstrated with documented limits. Final release still requires the applicable acceptance and recovery checks.
+
+| Day | Work | Evidence to keep |
+|---|---|---|
+| 1 | Confirm the feature list and inventory the converted Sequence 2 files on the HDD. Check the available timestamp mappings, disk budget and installed model fingerprints. Capture baseline queries and start a limited indexing pilot on a separate site. | Record missing inputs and estimate the full run from measured throughput. Start indexing early if the pilot and disk checks pass. Use local clips for development if the drive is unavailable. |
+| 2 | Build the highest-priority search improvements. Start with white and red shirts, weak matches, repeated sightings and cases where nobody matches. Check which encoder serves each search mode. | Compare relevant results among the first five, false matches on absent queries and missed matches on labelled development examples. Preserve the original ranking for comparison. |
+| 3 | Finish the selected investigation features from paused playback through locking, review, map and export. Include an isolated FAISS experiment only if timing shows vector lookup is a bottleneck. | Save a reproducible build and freeze feature scope. Keep unfinished experiments disabled. |
+| 4 | Test that build end to end across the available cameras. Replay text, photo, combined, ambiguous and no-match queries. Check partial coverage, simultaneous indexing, playback and search. | Log time to first searchable footage, result quality, failures, median and p95 latency, RAM and disk usage. Record tested camera count and duration. |
+| 5 | Test corrections, saved journeys, map revisions, native PDF printing, real Edge zoom, access, worker interruption and restore. Run an uncoached operator trial. | Record task completion, assistance, errors and reproducible defects. Compare with the earlier U7f failures. |
+| 6 | Fix blockers and rerun affected workflows and the regression suite. | Freeze a candidate with its revision, model, index versions, configuration, test results and rollback procedure. |
+| 7 | Review the evidence and demonstrate the complete workflow. | Record a release or hold decision, unresolved risks and the supported configuration. Defer packaging if release checks remain open. |
+
+Use the designated rehearsal interval for development. Keep reserved evaluation cases sealed. Do not treat a short clip run as proof of 22-camera capacity. If time runs short, cut optional experiments before cutting regression or recovery checks.
+
+**Retrieval experiment.** Keep [PostgreSQL and pgvector](../decisions/ADRs/0002-postgresql-pgvector.md) as the baseline. Measure query encoding, worker wait, filtered vector lookup and reranking separately. Compare FAISS on the same vectors, model, camera and time filters. Check recall at 20 against exact results, latency, memory, rebuild cost and exclusion of unauthorized or deleted records. Assess clothing relevance separately. A faster lookup alone cannot correct an irrelevant embedding.
 
 ## Delivery order
 
@@ -18,7 +36,7 @@ Read down this table for the recommended order. A stage is complete only when it
 | **4** | U2 verified locally, **U3 full timing open** - EDIT-059 to EDIT-061 | Choose the recording folder, detect cameras and times, enter a shared start for synchronized clips and register together. Reduce the wait and show connection, indexing and first searchable footage separately. |
 | 5 | U4 · Locally tested · EDIT-063–064 | Correct invalid dates inline, offer searchable times and show exactly which cameras and intervals will be searched before submitting. |
 | 6 | U5 · Locally tested · EDIT-066, EDIT-069 | Rank by query match, distinguish detection confidence and hide weak sightings behind an optional control. Test cutoff behaviour now. Validate the final model threshold at A5. |
-| 7 | U6 locally tested → U7 pending · EDIT-067–068 | Compare numbered thumbnails with the locked person, enlarge and select several, then print the reviewed journey and operator map together. Gather remaining map feedback and repeat the complete workflow without coaching. |
+| 7 | U7a–e locally tested → [U7f open](OPERATOR_ACCEPTANCE_REMEDIATION_PLAN.md) · EDIT-070–081 | Preserve investigation state → protect search constraints → simplify photo selection → clarify registration → improve feedback and layout → repeat browser and human acceptance. |
 | 8 | D1 → D2 → D3 and I4 · Open | D1 can start in parallel when the drive is available. Verify inputs, pilot the base model and repeat full-site tests on the updated build. Sign off M16 only after independent I3, U1–U7 and D1–D3 pass. |
 | 9 | R12 → R13 · L1–L4 · Planned | Improve English interpretation, compare an optional local language model, then add camera questions, navigation, follow-ups and authorized commands. |
 | 10 | R14a → M17a → R14b · A1–A5 · Planned | Measure the current model, test grouping and corrections, fine-tune CLIP-ReID, compare against the base model, select an encoder and calibrate thresholds. R14a can start alongside R12 after M16. |
@@ -77,9 +95,9 @@ Use this file first on any machine. It owns **sequence, progress and handoff** a
 | Field | Last recorded state · 1 January 2027 |
 |---|---|
 | Integration baseline | U2 833dc44 integrated into main and projectV3. Continue on projectV3. |
-| Current work | U6 local review and print checks passed. U3 recovery, U4 operator acceptance and independent I3 remain open. |
-| First action | Review the U3 recovery notes and U4/U5 test guides. Preserve both benchmark sites. |
-| Next implementation | [U7 - Local operator acceptance](#m16-operator-improvements). D1 inventory can proceed separately. |
+| **Current work** | Day 3 verified locally on `projectV3` (`536` unit tests + `5` Node tests + `tsc` clean; 21-camera paused-frame, lock, batch sighting review, paired `Map Off` vs `Map On` topology ranking, 3-page PDF export, and `5.5x` cold search speedup in `artifacts/qa/day3-candidate`). U7 human trial and full 22-camera acceptance remain open. |
+| **First action** | Freeze `day3-candidate` (and optionally promote it to port `5239`), then start **Day 4** end-to-end 21-camera replay (text, photo, combined, ambiguous, no-match, partial coverage, concurrent indexing). |
+| **Next implementation** | Complete Day 4–5 validation (`EDIT-083` wider-window labels, [U7f human trial](OPERATOR_ACCEPTANCE_REMEDIATION_PLAN.md#u7f-retest-record), real Edge zoom, native print, [U3 recovery](../guides/connection_readiness.md), U4, and second-machine `I3`). |
 | Open gates | Independent I3, U3, U4, U7 and D1 through D3 before I4. Full-site verification needs the external drive. |
 | Protect | Leave the primary deployment (`personreid_r0`), original recordings, working indexes and reserved evaluation data intact. Use isolated copies for tests and migrations. |
 
@@ -146,6 +164,8 @@ Use [EDIT-059 through EDIT-069](../guides/EDIT.md#m16-operator-findings) as the 
 - [x] **U5 · Ranking and candidate controls · EDIT-066, EDIT-069.** [Local evidence](../guides/sighting_review.md). After U4, compare API and visible ordering across cameras and pages. Separate match score from detection confidence. Test the reversible cutoff with fixtures, including three qualifying sightings out of 30, none and more than 30. Keep weaker candidates accessible. Use a provisional default only with validation evidence. Defer final calibration to A5.
 - [x] **U6 · Review and print journeys · EDIT-067, EDIT-068.** [Local verification](../guides/journey_review.md). After U5, time a 30-sighting grid review with zoom, multi-select and undo. Check saved decisions against the chronological diagram and the operator's saved map, including repeat visits, gaps and missing layouts. Verify both maps in print and PDF. Repeat with integrated journeys at J1–J4.
 - [ ] **U7 · Local operator acceptance.** After U1–U6, have a first-time operator connect, search while indexing, lock, review, save and print without coaching. Record assistance, errors, timings and the tested revision. Repeat affected I3 recovery checks. Carry the same scenarios into D3 before I4.
+
+Track [U7a through U7f](OPERATOR_ACCEPTANCE_REMEDIATION_PLAN.md) individually. Record the tested revision, remaining issues and next action in the progress log after each stage. Only close U7 after [independent operator evidence](../guides/operator_acceptance.md).
 
 For independent I3 acceptance, a second operator follows the [installation](../guides/local_installation.md) and [recovery](../guides/local_recovery.md) guides offline on another supported Windows machine. Keep this separate from U7. Record elapsed times, errors and assistance.
 
@@ -272,3 +292,14 @@ Append one row per handoff. Include the exact reproduction command or link to a 
 | 2027-01-01 | U4 local review | [Desktop and mobile checks](../guides/search_review.md) covered date correction, camera changes and full, partial and zero coverage. A desktop search returned matches on retry. | U3 ended at 30/32 and 21/32. Check cold-start latency and independent usability. | U5 ranking and filtering. |
 | 2027-01-01 | U5 local ranking | [Edge and unit checks](../guides/sighting_review.md) verified three search modes, saved order, filtering and decisions beyond 30. | Manual cutoff only until labelled validation at A5. | U6 rapid review and printing. |
 | 2027-01-01 | U6 local review | [Grid and paired exports](../guides/journey_review.md) passed in Edge. Saved map revision survived a subsequent edit. | Cold worker timeout recovered on retry. No independent acceptance yet. | U7 operator walkthrough. |
+| 2027-01-01 | U7 browser baseline | Six photo and combined searches completed. The [remediation plan](OPERATOR_ACCEPTANCE_REMEDIATION_PLAN.md) tracks all 12 findings. | Assisted setup, manual checks and independent acceptance remain open. | U7a draft and decision regression tests. |
+| 2027-01-01 | U7a local checks | Draft restoration, both Undo paths, PDF and reopen passed. | U7f human verification remains open. | U7b search interpretation. |
+| 2027-01-01 | U7b local checks | Prediction and order guards, clarification, date suggestions and follow-up scope passed. | P41 transient disable did not recur. Keep the U7e state checks. | U7c photo selection. |
+| 2027-01-01 | U7c local checks | Explicit preview, crop cancellation, expiry, photo and combined search replay passed in Edge. | U7f human verification remains open. | U7d registration and recording dates. |
+| 2027-01-01 | U7d local checks | Future dates blocked before writes. Eight shared starts, one-file retry and previous attempts verified. | U7f human verification remains open. | U7e feedback and responsive layout. |
+| 2027-01-01 | U7e local checks | Worker and storage labels, review blockers and 390 px playback timing and recovery checked in Edge. | Original P41 trigger unconfirmed. | U7f regression and human acceptance. |
+| 2027-01-01 | U7f in progress | Fixed stale paused-frame capture. Replayed 46 prompts, six photo searches, journey exports and recovery. | One extra concurrent search timed out. Human acceptance, native printing and browser zoom remain open. | Follow the [U7f retest record](OPERATOR_ACCEPTANCE_REMEDIATION_PLAN.md#u7f-retest-record). |
+| 2027-01-01 | U7f independent trial prepared | Fresh accept-fixed installation on localhost port 5234. Verified setup mode, empty accounts and sites, eight clips and text worker readiness. | No independent outcome yet. | Record the [uncoached retest](../guides/operator_acceptance.md#independent-retest-on-accept-fixed) separately from the assisted trial. |
+| 2027-01-01 | D1 metadata only | [Timestamp precheck](../guides/scout_frames_to_video.md#local-timestamp-precheck--1-january-2027) covered all 22 cameras and 11,960 frame numbers. | Sequence 2 media drive unavailable. No local volume has the estimated 29 GB output space. | Check actual sources, output capacity, frame maps and backup when mounted. |
+| 2027-01-02 | D1 partial, D2 pilot measured | [21 converted videos staged and 21 rehearsal clips registered](../guides/scout_rehearsal_benchmark.md). Cameras 0 and 2 indexed in 276.19 s. Remaining clips enabled. | Camera 24 missing. Two false white-shirt matches. Full coverage and independent evaluation pending. | Verify completion and repeat retrieval without touching the reserved interval. |
+| 2027-01-02 | Day 3 candidate (`projectV3` uncommitted) | Cut cold 21-cam search median `15.000 s -> 2.703 s` (`EDIT-082`: single legacy crop read, 16-worker 32-deep filter, worker `TEXT_VECTORS` cache; `12 s cam_0` fresh hint overhead `1,645 B`). Verified 21-cam paused search, overlap preview, lock, `120/1685` sighting review, paired `Map Off -> Map On` (`travel_prior`), 3-page PDF, `536` unit + `5` Node tests + `tsc` in [benchmark](../guides/scout_rehearsal_benchmark.md#day-3-candidate--workflow-verification--2-january-2027). | `EDIT-083` absent/wider-window garment checks, Day 4 stress replay, `U7f` human trial, real zoom, native print, `I3`, Cam 24 / `D1–D3` open. | Day 4 replay & `U7f` human trial before candidate freeze. |

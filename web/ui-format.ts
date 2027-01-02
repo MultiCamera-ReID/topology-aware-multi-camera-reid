@@ -96,7 +96,7 @@ export function describeStorageLimit(input: {
   }
   return {
     key: "healthy",
-    limitingResource: "None — space available",
+    limitingResource: "Within storage limits",
     title: "Space available for indexing",
     action: "The site is within its search storage limit and the server disk meets its reserve.",
   };

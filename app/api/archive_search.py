@@ -1,7 +1,10 @@
 """Execute confirmed archive searches and retrieve ranked person evidence."""
 
 import asyncio
+import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from time import perf_counter
 from typing import Annotated
 from uuid import UUID
 
@@ -27,7 +30,11 @@ from app.association.policy import resolve_archive_policy
 from app.core.archive_media import media_path
 from app.reid.semantic import MODEL
 from app.search.archive_ranking import DEPTH, checked_vector, fusion, ranking_info
+from app.search.clothing_color import has_valid_hint, legacy_check, may_match, torso_matches
+from app.search.garments import FAMILIES, GARMENTS, comparison_prompts
 from app.storage.map_search import pinned_map, require_available, search_preference
+
+_log = logging.getLogger("uvicorn.error")
 
 router = APIRouter(prefix="/v2/sites/{site}", tags=["Archive search"])
 
@@ -139,7 +146,9 @@ def query_description(interpretation):
     return "a person"
 
 
-async def query_vectors(site, http, parsed, photo, appearance_model):
+async def query_vectors(
+    site, http, parsed, photo, appearance_model, *, garment_vectors=None
+):
     """Encode only the reviewed inputs and fail the whole query on a missing input."""
     image_vector = vector = None
     try:
@@ -157,14 +166,34 @@ async def query_vectors(site, http, parsed, photo, appearance_model):
                 image_vector = checked_vector(encoded, 1280)
                 photo_revision(site, http, parsed)
             if parsed.get("input_mode") != "image":
+                prompts = (
+                    comparison_prompts(
+                        parsed.get("upper_color"), parsed.get("garment_check")
+                    )
+                    if garment_vectors is not None and not photo
+                    else []
+                )
                 query = await infer(
                     query_description(parsed).encode(),
                     MODEL,
                     "text",
                     archive_query=True,
                     request=http,
+                    **({"comparisons": prompts} if prompts else {}),
                 )
                 vector = checked_vector(query, 512)
+                if prompts:
+                    batch = query.get("comparisons")
+                    if not isinstance(batch, dict) or set(batch) != set(prompts):
+                        raise HTTPException(
+                            503, "Update the search worker to compare clothing."
+                        )
+                    garment_vectors.update(
+                        {
+                            item: checked_vector({"vector": batch[prompt]}, 512)
+                            for item, prompt in zip(GARMENTS, prompts, strict=True)
+                        }
+                    )
     except TimeoutError as error:
         raise HTTPException(
             503,
@@ -266,8 +295,14 @@ async def search_results(site: UUID, request: UUID, db: SessionDep, http: Reques
         )
     else:
         await run_in_threadpool(db.close)
+        encoding_start = perf_counter()
+        garment_vectors = {}
         vector, image_vector = await query_vectors(
-            site, http, parsed, photo, appearance_model
+            site, http, parsed, photo, appearance_model, garment_vectors=garment_vectors
+        )
+        _log.info(
+            "Search query encoding including pickup ms=%.1f",
+            (perf_counter() - encoding_start) * 1000,
         )
         if status["indexed_only"]:
             latest = await run_in_threadpool(get_request, site, request, db)
@@ -286,6 +321,9 @@ async def search_results(site: UUID, request: UUID, db: SessionDep, http: Reques
             limit,
             appearance_model,
             image_vector=image_vector,
+            upper_color=parsed.get("upper_color"),
+            garment=parsed.get("garment_check"),
+            garment_vectors=garment_vectors,
         )
         if photo:
             photo_revision(site, http, parsed)
@@ -349,6 +387,8 @@ async def search_results(site: UUID, request: UUID, db: SessionDep, http: Reques
         "review_only": not policy.auto_link_enabled,
         "input_mode": mode,
         "saved_review": replay,
+        "upper_color": parsed.get("upper_color"),
+        "garment_check": parsed.get("garment_check"),
         **(parsed.get("retrieval") or ranking_info(mode)),
     }
 
@@ -427,7 +467,7 @@ def _rank_slice(
             ORDER BY t.id,similarity DESC,
                 coalesce((o.evidence->>'quality')::real,0) DESC,m.id
         )
-        SELECT track_id,local_key,observation_id,media_id,camera,camera_id,
+        SELECT track_id,local_key,observation_id,media_id,locator,camera,camera_id,
                clock_revision,track_start,track_end,
                observed_at,similarity,evidence,revision_id,recording_start,recording_end
         FROM ranked
@@ -470,6 +510,48 @@ def _near_best(rows):
     ]
 
 
+# Share a bounded number of reads across requests on mounted media.
+_crop_reads = ThreadPoolExecutor(max_workers=16, thread_name_prefix="shirt-color")
+
+
+def _visible_color(site, row, color):
+    hint = has_valid_hint(row)
+    if hint is not None:
+        return color in hint and torso_matches(site, row["locator"], color)
+    if not row.get("media_id"):
+        return may_match(site, row, color) and torso_matches(
+            site, row["locator"], color
+        )
+    matched, live = legacy_check(site, row["media_id"], row["locator"], color)
+    if not matched:
+        return False
+    return True if live else torso_matches(site, row["locator"], color)
+
+
+def _garment_candidates(db, site, model, rows, garment, vectors):
+    """Compare the same media as the ranked list, keeping original order and scores."""
+    if not rows:
+        return []
+    family = next(group for group in FAMILIES if garment in group)
+    # The names and parameter indexes come only from the fixed vocabulary.
+    params = {"ids": [row["media_id"] for row in rows], "site": site, "model": model}
+    wanted, other = [], []
+    for i, item in enumerate(GARMENTS):
+        params[f"v{i}"] = str(vectors[item])
+        target = wanted if item in family else other
+        target.append(f"(v.embedding <=> CAST(:v{i} AS vector))")
+    statement = text(f"""
+        SELECT v.owner_id FROM archive_semantic_vectors v
+        JOIN archive_model_versions m ON m.site_id=v.site_id AND m.id=v.model_id
+        WHERE v.site_id=:site AND v.owner_id=ANY(:ids)
+          AND m.fingerprint=:model AND m.metric='cosine' AND m.dimensions=512
+          AND m.preprocessing='clip-vit-b16-rgb-pad224-v1'
+          AND LEAST({",".join(wanted)}) <= LEAST({",".join(other)})
+    """)
+    accepted = set(db.scalars(statement, params))
+    return [row for row in rows if row["media_id"] in accepted]
+
+
 def retrieve(
     db,
     site,
@@ -482,6 +564,9 @@ def retrieve(
     *,
     slice_size=2048,
     image_vector=None,
+    upper_color=None,
+    garment=None,
+    garment_vectors=None,
 ):
     segments = db.scalars(
         text("""
@@ -495,7 +580,7 @@ def retrieve(
     ).all()
     mixed = image_vector is not None and vector is not None
     chronological = sort in {"earliest", "latest"}
-    depth = DEPTH if mixed or chronological else limit
+    depth = DEPTH if mixed or chronological or upper_color else limit
 
     def candidates(query, appearance=None):
         # Each track belongs to one segment. Merge the per-slice top K globally.
@@ -529,7 +614,52 @@ def retrieve(
             ]
         return best
 
+    ranking_start = perf_counter()
     rows = candidates(vector) if vector is not None else []
+    ranked_at = perf_counter()
+    if upper_color and image_vector is None:
+        if garment and garment_vectors:
+            rows = _garment_candidates(db, site, model, rows, garment, garment_vectors)
+        # Inspect only the bounded global shortlist, before limiting or time sorting.
+        visible = []
+        target = len(rows) if chronological else min(len(rows), limit)
+        window = max(32, min(len(rows), limit))
+        futures = [_crop_reads.submit(_visible_color, site, row, upper_color) for row in rows[:target]]
+        submitted = len(futures)
+        saw_miss = False
+        for index, future in enumerate(futures):
+            if saw_miss or chronological:
+                limit_in_flight = index + window
+                while submitted < len(rows) and submitted < limit_in_flight:
+                    futures.append(
+                        _crop_reads.submit(
+                            _visible_color, site, rows[submitted], upper_color
+                        )
+                    )
+                    submitted += 1
+            if future.result():
+                visible.append(rows[index])
+                if not chronological and len(visible) >= limit:
+                    for remaining in futures[index + 1 :]:
+                        remaining.cancel()
+                    break
+            else:
+                saw_miss = True
+                limit_in_flight = index + 1 + window
+                while submitted < len(rows) and submitted < limit_in_flight:
+                    futures.append(
+                        _crop_reads.submit(
+                            _visible_color, site, rows[submitted], upper_color
+                        )
+                    )
+                    submitted += 1
+        rows = visible
+        _log.info(
+            "Search text shortlist_ms=%.1f crop_filter_ms=%.1f visible=%d",
+            (ranked_at - ranking_start) * 1000,
+            (perf_counter() - ranked_at) * 1000,
+            len(visible),
+        )
     if image_vector is not None:
         visual = candidates(image_vector, appearance_model)
         if mixed and bool(rows) != bool(visual):

@@ -56,6 +56,7 @@ with sync_playwright() as pw:
         person = button("Select person 1")
         expect(person).to_be_visible()
         person.press("Enter")
+        button("Use this person").press("Enter")
         expect(page.get_by_text("Person selected", exact=True)).to_be_visible()
         button("Review search").press("Enter")
         expect(page.get_by_text(re.compile("What date or time"))).to_be_visible()

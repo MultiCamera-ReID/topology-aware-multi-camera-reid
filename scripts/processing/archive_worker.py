@@ -9,12 +9,14 @@ import math
 import os
 import socket
 import time
+from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from threading import Event, Lock, Thread
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
+from weakref import WeakKeyDictionary
 
 import cv2
 import yaml
@@ -23,6 +25,7 @@ from app.core.contracts import Frame
 from app.detection.yolo import PersonDetector
 from app.processing.selection import select
 from app.reid.semantic import MODEL
+from app.search.clothing_color import COLOR_KEY, crop_colors
 from app.tracking.bytetrack import Tracker
 from dotenv import load_dotenv
 
@@ -31,6 +34,9 @@ LOG = logging.getLogger("scout.archive_worker")
 DETECTORS = {}
 ENCODER = None
 REID_ENCODER = None
+TEXT_VECTORS = WeakKeyDictionary()
+TEXT_CACHE_LOCK = Lock()
+TEXT_CACHE_LIMIT = 256
 # Share frozen, eval-only encoders. Serialize cold loads to bound peak RAM,
 # but never make the interactive poller wait for a whole recording segment.
 MODEL_LOAD = Lock()
@@ -221,6 +227,12 @@ def process_tracking(work, *, capture_factory=None):
             locator = observation["crop_locator"]
             if locator:
                 observation["crop_bytes"] = sizes[locator]
+                try:
+                    colors = crop_colors(media_path(locator, site))
+                except (OSError, ValueError):
+                    # A failed optional hint must not block tracking publication.
+                    continue
+                observation["evidence"][COLOR_KEY] = list(colors)
     return track_rows, observation_rows
 
 
@@ -424,9 +436,11 @@ def appearance_query(job):
     }
 
 
-def text_query(api, *, appearance_only=False):
+def text_query(api, *, appearance_only=False, warming=False):
     path = "/v1/semantic-worker/poll?photos=true&appearance=true"
-    if appearance_only:
+    if warming:
+        path = "/v1/semantic-worker/poll?photos=true&text_jobs=false&warming=true"
+    elif appearance_only:
         path += "&text_jobs=false"
     job = api.request("POST", path)
     if not job:
@@ -454,8 +468,30 @@ def text_query(api, *, appearance_only=False):
     try:
         encoder = load_encoder()
         description = base64.b64decode(job["image"], validate=True).decode("utf-8")
-        vector = encoder.text([description])[0].tolist()
-        result = {"model_id": MODEL, "vector": vector}
+        comparisons = job.get("comparisons", [])
+        if not isinstance(comparisons, list) or len(comparisons) > 5:
+            raise ValueError("Invalid text comparison batch")
+        prompts = list(dict.fromkeys([description, *comparisons]))
+        with TEXT_CACHE_LOCK:
+            cache = TEXT_VECTORS.setdefault(encoder, OrderedDict())
+            missing = [prompt for prompt in prompts if prompt not in cache]
+        if missing:
+            encoded = dict(zip(missing, encoder.text(missing), strict=True))
+            with TEXT_CACHE_LOCK:
+                cache = TEXT_VECTORS.setdefault(encoder, OrderedDict())
+                for prompt, vec in encoded.items():
+                    cache[prompt] = vec
+                    if len(cache) > TEXT_CACHE_LIMIT:
+                        cache.popitem(last=False)
+                vectors = {prompt: cache[prompt] for prompt in prompts}
+        else:
+            with TEXT_CACHE_LOCK:
+                for prompt in prompts:
+                    cache.move_to_end(prompt)
+                vectors = {prompt: cache[prompt] for prompt in prompts}
+        result = {"model_id": MODEL, "vector": vectors[description].tolist()}
+        if comparisons:
+            result["comparisons"] = {p: vectors[p].tolist() for p in comparisons}
     except Exception:
         LOG.exception("Text query encoding failed")
         result = {"error": "Check CLIP worker or shorten the description."}
@@ -533,11 +569,30 @@ def answer_archive_probe(api):
     )
 
 
+def warm_text(ready):
+    started = time.monotonic()
+    try:
+        load_encoder().text(["person"])
+        LOG.info("Text search ready after %.1f seconds", time.monotonic() - started)
+    except Exception:
+        LOG.exception("Text warmup failed. Retrying on the next text request.")
+    finally:
+        ready.set()
+
+
 def serve_queries(api, stopped, *, appearance_only=False):
     """One interactive consumer with its own HTTP client and bounded retry."""
+    ready = Event()
+    if not appearance_only and os.getenv("ARCHIVE_WARM_TEXT") == "1":
+        Thread(target=warm_text, args=(ready,), daemon=True, name="warm-text").start()
+    else:
+        ready.set()
     while not stopped.is_set():
         try:
-            if not text_query(api, appearance_only=appearance_only):
+            if not ready.is_set():
+                text_query(api, warming=True)
+                stopped.wait(1)
+            elif not text_query(api, appearance_only=appearance_only):
                 stopped.wait(0.2)
         except Exception:
             LOG.exception("Interactive query poll failed")

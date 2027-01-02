@@ -33,7 +33,7 @@ export function usePresentation() {
           !node.seeking
         ) {
           if (stamp.current === undefined) stamp.current = node.currentTime;
-          setFrameReady(true);
+          setFrameReady(node.paused);
         }
       }, 60);
     };
@@ -46,7 +46,7 @@ export function usePresentation() {
         if (node && node.readyState >= 2 && node.videoWidth > 0 && !node.seeking) {
           window.clearTimeout(fallbackTimer);
           stamp.current = frame.mediaTime;
-          setFrameReady(true);
+          setFrameReady(node.paused);
         }
         watch();
       });
@@ -56,6 +56,11 @@ export function usePresentation() {
       stamp.current = undefined;
       setFrameReady(false);
     }
+    // The wall renders the capture button before its playback effect pauses
+    // the video. Make each settled pause a new readiness transition, even
+    // when the clock is already in sync and no seek event will fire.
+    const playing = () => setFrameReady(false);
+    node.addEventListener("play", playing);
     node.addEventListener("seeking", reset);
     node.addEventListener("emptied", reset);
     node.addEventListener("seeked", syncFallback);
@@ -66,6 +71,7 @@ export function usePresentation() {
     return () => {
       window.clearTimeout(fallbackTimer);
       if (handle && node.cancelVideoFrameCallback) node.cancelVideoFrameCallback(handle);
+      node.removeEventListener("play", playing);
       node.removeEventListener("seeking", reset);
       node.removeEventListener("emptied", reset);
       node.removeEventListener("seeked", syncFallback);

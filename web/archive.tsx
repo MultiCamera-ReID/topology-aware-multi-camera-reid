@@ -20,7 +20,7 @@ import {
   X,
   RefreshCw,
 } from "lucide-react";
-import { formatSiteDateTime, pluralCount } from "./ui-format";
+import { formatSiteDateTime, formatSiteDateTimeWithMs, pluralCount } from "./ui-format";
 import { Registry, SiteForm } from "./registry";
 import { indexState, type ArchiveDay } from "./archive-coverage";
 import { CoverageView } from "./coverage-view";
@@ -99,8 +99,10 @@ async function read<T>(url: string, method = "GET", body?: object, signal?: Abor
 function Load<T>({
   url,
   children,
+  loadingLabel,
 }: {
   url: string;
+  loadingLabel?: string;
   children: (value: T) => ReactNode;
 }) {
   const [data, set] = useState<{ url: string; value?: T; error?: string; status?: number }>();
@@ -110,6 +112,13 @@ function Load<T>({
     if (!active) return;
     let live = true;
     const controller = new AbortController();
+    const deadline = loadingLabel ? window.setTimeout(() => {
+      controller.abort();
+      set(previous => ({
+        ...(previous?.url === url ? previous : {url}),
+        error: "Camera recordings took too long to load. Check the server connection.",
+      }));
+    }, 15000) : undefined;
     read<T>(url, "GET", undefined, controller.signal)
       .then((value) => live && set({ url, value }))
       .catch((e) => {
@@ -117,18 +126,23 @@ function Load<T>({
         const status = e instanceof RequestError ? e.status : undefined;
         set(previous => previous?.url === url
           ? { ...previous, error: e.message, status } : { url, error: e.message, status });
-      });
+      })
+      .finally(() => window.clearTimeout(deadline));
     return () => {
+      window.clearTimeout(deadline);
       live = false;
       controller.abort();
     };
-  }, [url, retry, active]);
-  if (!data || data.url !== url) return <p role="status">Loading…</p>;
+  }, [url, retry, active, loadingLabel]);
+  if (!data || data.url !== url) return <p role="status">{loadingLabel ?? "Loading…"}</p>;
   return <>
     {data.error && (
       <p role="alert">
         {data.error}{" "}
-        <button onClick={() => refresh(retry + 1)}>Try again</button>
+        <button onClick={() => {
+          if (loadingLabel && data.value === undefined) set(undefined);
+          refresh(retry + 1);
+        }}>Try again</button>
         {(data.status === 403 || data.status === 404) && (
           <>{" "}<a className="watch" href="/">Choose an authorized site</a></>
         )}
@@ -371,6 +385,9 @@ function ArchiveWorkspaces({
   const entries = useRef(new Map([[initial.key, initial]]));
   const mounted = useRef(new Map<string, HTMLDivElement>());
   const selected = useRef(initial);
+  // History and Coverage deep links have their own return path. They must
+  // never replace the operator's choice of Search draft in the sidebar.
+  const searchTab = useRef<string | undefined>(undefined);
   const dirtySources = useRef(new Map<string, string>());
   const unsavedRegistry = useRef({
     setDirty: (source: string, label: string | null) => {
@@ -459,6 +476,9 @@ function ArchiveWorkspaces({
   }, [menuOpen]);
 
   function show(next: Workspace, hash: string) {
+    if (next.url.pathname === "/investigate" && !next.origin) {
+      searchTab.current = next.key;
+    }
     if (selected.current !== next) {
       const previous = selected.current;
       previous.scroll = [window.scrollX, window.scrollY];
@@ -473,7 +493,9 @@ function ArchiveWorkspaces({
 
   function lookup(url: URL, key?: string) {
     const next = workspace(url);
-    const found = entries.current.get(key ?? next.key);
+    // Back can point at a cancelled capture whose URL matches plain Search.
+    // Reuse the mounted draft instead of creating a duplicate React key.
+    const found = (key && entries.current.get(key)) || entries.current.get(next.key);
     if (found) return found;
     entries.current.set(next.key, next);
     setOpen(all => [...all, next]);
@@ -530,7 +552,8 @@ function ArchiveWorkspaces({
     if (site) url.searchParams.set("site", site);
     const isTab = link.hasAttribute("data-workspace-tab");
     const fallback = url.pathname === "/investigate" && isTab
-      ? entries.current.get("/investigate?") ??
+      ? (searchTab.current && entries.current.get(searchTab.current)) ||
+        entries.current.get("/investigate?") ||
         [...entries.current.values()].find(entry => entry.url.pathname === "/investigate" && !entry.capture && !entry.origin)
       : undefined;
     const next = link.getAttribute("href")?.startsWith("#") ? selected.current : fallback ?? lookup(url);
@@ -575,6 +598,8 @@ function ArchiveWorkspaces({
     history.pushState({ archiveWorkspace: next.key }, "", next.url);
     show(next, "");
   }
+
+  const drafts = open.filter(entry => entry.url.pathname === "/investigate" && !entry.origin);
 
   return (
     <UnsavedWorkContext.Provider value={unsavedRegistry.current}>
@@ -712,6 +737,18 @@ function ArchiveWorkspaces({
               if (element) mounted.current.set(entry.key, element);
               else mounted.current.delete(entry.key);
             }} onFocusCapture={event => { entry.focus = event.target as HTMLElement; }}>
+              {current && visible && drafts.includes(entry) && drafts.length > 1 && drafts.some(draft => draft.capture) &&
+                <div className="draft-switcher" role="group" aria-label="Other searches">
+                  {drafts.filter(draft => draft !== entry).map(draft =>
+                    <button key={draft.key} type="button" className="watch" onClick={() => {
+                      history.pushState({ archiveWorkspace: draft.key }, "", draft.url);
+                      show(draft, draft.url.hash);
+                    }}>
+                      {draft.capture
+                        ? `Resume paused frame · ${draft.capture.camera} · ${formatSiteDateTimeWithMs(draft.capture.observed, current.timezone)}`
+                        : "Resume previous search"}
+                    </button>)}
+                </div>}
               {path === "/registry" ? <Registry current={current} /> :
                 !current ? <div className="sheet"><h1>Connect your first archive</h1>
                   <a href="/registry">Set up a site and cameras →</a></div> :
@@ -1100,6 +1137,7 @@ function Cameras({ site, info, initialDay }: { site: Site; info: Info; initialDa
         </a>
       </div>
       <Load<ArchiveDay>
+        loadingLabel="Loading camera recordings..."
         url={
           base(site.id) +
           "/archive" +

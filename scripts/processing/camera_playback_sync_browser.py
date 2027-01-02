@@ -193,6 +193,16 @@ def check_controls_and_handoff(browser, url: str, site: str) -> dict:
     prompt.fill("Existing operator draft")
     page.get_by_role("navigation", name="Main navigation").get_by_role("link", name="Cameras", exact=True).click()
     page.get_by_role("button", name="Pause all", exact=True).click()
+    # Repeated pauses without seeking must enable capture on a settled frame.
+    first_tile = page.locator(".cameraTile").first
+    for _ in range(6):
+        page.get_by_role("button", name="Play all", exact=True).click()
+        page.wait_for_function(
+            "() => { const v = document.querySelector('.cameraTile video'); "
+            "return v && !v.paused && !v.seeking && v.readyState >= 2; }"
+        )
+        page.get_by_role("button", name="Pause all", exact=True).click()
+        expect(first_tile.get_by_role("button", name="Find this person", exact=True)).to_be_enabled()
     page.get_by_label("Archive position", exact=True).fill("1200")
     page.wait_for_function(
         "() => { const v = document.querySelectorAll('.cameraTile video')[0]; return v && !v.seeking && v.readyState >= 2 && Math.abs(v.currentTime - 120) < 0.2; }",

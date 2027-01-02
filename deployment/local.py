@@ -273,6 +273,7 @@ def start_services(service, cfg, state, services_only, worker_key):
         ARCHIVE_HOST_ROOT=cfg["archive"],
         ARCHIVE_MEDIA_ROOT=str(state / "media"),
         ARCHIVE_ROLE="all",
+        ARCHIVE_WARM_TEXT="1",
         PERSONREID_WORKER_KEY=worker_key,
         ARCHIVE_DEVICE="cpu",
         API_BASE_URL=f"http://127.0.0.1:{cfg['api']}",

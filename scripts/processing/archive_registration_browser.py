@@ -4,6 +4,7 @@ import argparse
 import os
 import re
 import shutil
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import monotonic, time
 from uuid import uuid4
@@ -54,6 +55,16 @@ def run(page, base, name, growing, expect_automatic):
     expect(page.get_by_text("No camera folder found.", exact=True)).to_be_visible()
     expect(page.get_by_text("Recently modified.", exact=False)).to_be_visible()
     connect = page.get_by_role("button", name="Connect and start indexing", exact=True)
+    expect(connect).to_be_enabled()
+    # A manual override must supersede the parsed filename until cleared.
+    override = page.locator(".guidedFiles .topologyEdge").filter(
+        has_text="cam_0/2026-12-25_124604.mp4"
+    ).get_by_label("Recording start override", exact=True)
+    future = datetime.now(UTC) + timedelta(days=2)
+    override.fill(future.strftime("%Y-%m-%dT12:00"))
+    expect(connect).to_be_disabled()
+    expect(page.get_by_text("One selected video starts in the future", exact=False)).to_be_visible()
+    override.fill("")
     expect(connect).to_be_enabled()
     page.get_by_text("Camera names, locations and previews",exact=True).click()
     page.get_by_role("button", name="Preview first frame").first.click()

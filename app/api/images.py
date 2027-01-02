@@ -33,8 +33,14 @@ async def poll():
 
 @router.post("/semantic-worker/poll")
 async def semantic_poll(
-    photos: bool = False, appearance: bool = False, text_jobs: bool = True
+    photos: bool = False,
+    appearance: bool = False,
+    text_jobs: bool = True,
+    warming: bool = False,
 ):
+    if warming:
+        last_poll["warming"] = time.monotonic()
+        text_jobs = False
     for action, supported in (
         ("text", text_jobs),
         ("detect", photos),
@@ -76,16 +82,26 @@ async def finish(token: UUID, result: dict):
         future.set_result(result)
 
 
-async def infer(image, model_id, action, *, archive_query=False, request=None):
+def search_warming(action):
+    now = time.monotonic()
+    return (
+        now - last_poll.get("warming", float("-inf")) < 6
+        and now - last_poll.get(action, float("-inf")) >= 2
+    )
+
+
+async def infer(
+    image, model_id, action, *, archive_query=False, request=None, comparisons=None
+):
     worker = "Text" if action == "text" else "Image"
     if len(pending) >= 3:
         raise HTTPException(429, f"{worker} worker busy. Try again shortly.")
     token = uuid4()
     future = asyncio.get_running_loop().create_future()
-    pending[token] = (
-        dict(image=b64encode(image).decode(), model_id=model_id, action=action),
-        future,
-    )
+    job = dict(image=b64encode(image).decode(), model_id=model_id, action=action)
+    if comparisons:
+        job["comparisons"] = comparisons
+    pending[token] = (job, future)
     try:
         if (
             archive_query
@@ -97,6 +113,12 @@ async def infer(image, model_id, action, *, archive_query=False, request=None):
                 elapsed = time.monotonic() - queued_at[token]
                 if request is not None and await request.is_disconnected():
                     raise HTTPException(499, "Search review closed.")
+                if pending[token][0] is not None and search_warming(action):
+                    raise HTTPException(
+                        503,
+                        "Search is starting. Retry shortly.",
+                        headers={"X-Search-State": "warming"},
+                    )
                 if pending[token][0] is not None and elapsed >= ARCHIVE_CLAIM_SECONDS:
                     busy = any(
                         job is None and not f.done() for job, f in pending.values()

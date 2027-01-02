@@ -26,6 +26,8 @@ from app.api.registry import require_site
 from app.api.runs import SessionDep
 from app.api.search_photos import photo_revision
 from app.search.archive_ranking import ranking_info
+from app.search.clothing_color import upper_color
+from app.search.garments import simple_garment
 from app.search.prompts import _local_time, interpret
 from app.search.refinement import followup_mode, merge_followup
 from app.storage.database import get_settings
@@ -355,6 +357,8 @@ def reviewed_preview(preview, interpretation):
 
 def _limit_to_selection(parsed, body, cameras):
     scope = parsed["camera_scope"]
+    if scope.get("basis") == "unavailable":
+        return
     if body.camera_ids:
         selected = set(map(str, body.camera_ids))
         registered = {str(camera["id"]) for camera in cameras}
@@ -482,7 +486,9 @@ def plan_prompt(site: UUID, body: InitialRequest, db: SessionDep, http: Request)
             and parsed["camera_scope"]["included_camera_ids"] == []
         ):
             parsed["clarifications"].extend(previous["clarifications"])
-        if not parsed.get("camera_scope", {}).get("included_camera_ids"):
+        if parsed["status"] != "unsupported" and not parsed.get("camera_scope", {}).get(
+            "included_camera_ids"
+        ):
             parsed["clarifications"].append("Choose at least one camera.")
             parsed["status"] = (
                 "clarification" if not parsed["limitations"] else "unsupported"
@@ -654,6 +660,12 @@ def require_reviewed(parsed):
 
 def _review(site, db, parsed, prompt, conversation, *, approved=False):
     """Only a validated decision can create a runnable reduced plan."""
+    parsed.pop("upper_color", None)
+    parsed.pop("garment_check", None)
+    if color := upper_color(parsed):
+        parsed["upper_color"] = color
+        if garment := simple_garment(parsed):
+            parsed["garment_check"] = garment
     pending = bool(parsed.get("omitted")) and not approved
     parsed.pop("reduction_approved", None)
     if pending and not (

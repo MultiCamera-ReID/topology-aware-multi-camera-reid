@@ -8,6 +8,7 @@ type Camera = { id: string; name: string; location_id: string | null };
 type Clip = { id: string; camera: string; start: string; end: string; issue: string | null; native: boolean; segments?: Segment[] };
 type TimedClip = Clip & { from: number; to: number };
 type Day = { start: string; end: string; recordings: Clip[] };
+const PREVIEW_TIMEOUT_MS = 15_000;
 const CLIP_MS = 12_000;
 const MAX_LIVE_DECODERS = 8;
 const LAYOUT_OPTIONS = [1, 4, 8, 9, 16, 25] as const;
@@ -60,13 +61,26 @@ function useInView() {
   return { ref, inView };
 }
 
-function ClockVideo({ url, target, playing, speed, staggerMs = 0, onError, presentation }: {
+function ClockVideo({ url, target, playing, speed, staggerMs = 0, onError, onWaitingChange, presentation }: {
   presentation: ReturnType<typeof usePresentation>;
+  onWaitingChange: (waiting: boolean) => void;
   url: string; target: number; playing: boolean; speed: number; staggerMs?: number; onError: () => void;
 }) {
   const ref = presentation.video;
   const [status, setStatus] = useState("Loading preview");
   const playRejected = useRef(false);
+  const active = useWorkspaceActive();
+  const waiting = status === "Loading preview" || status === "Buffering";
+  useEffect(() => onWaitingChange(waiting), [waiting, onWaitingChange]);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!active || !waiting) return;
+    const hint = window.setTimeout(() => setSlow(true), 3000);
+    return () => {
+      window.clearTimeout(hint);
+      setSlow(false);
+    };
+  }, [active, waiting]);
   const latest = useRef({ target, playing, speed });
   latest.current = { target, playing, speed };
 
@@ -117,17 +131,31 @@ function ClockVideo({ url, target, playing, speed, staggerMs = 0, onError, prese
       onPlaying={() => setStatus("")}
       onWaiting={() => setStatus("Buffering")}
       onError={onError}/>
-    {status && <span className="previewStatus">{status}</span>}
+    {status && <span className="previewStatus previewLoading" role="status">
+      {slow && waiting ? "Still loading footage..." : status}
+    </span>}
   </>;
+}
+
+// A stalled preview must time out even as playback advances to the next URL.
+function usePreviewDeadline(waiting: boolean, setFailed: (failed: boolean) => void) {
+  const active = useWorkspaceActive();
+  useEffect(() => {
+    if (!active || !waiting) return;
+    const timer = window.setTimeout(() => setFailed(true), PREVIEW_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [active, waiting, setFailed]);
 }
 
 function RecordingView({ site, clip, time, playing, speed, compact, staggerMs = 0, presentation }: {
   presentation: ReturnType<typeof usePresentation>;
   site: string; clip: TimedClip; time: number; playing: boolean; speed: number; compact: boolean; staggerMs?: number;
 }) {
+  const [waiting, setWaiting] = useState(true);
   const [fallback, setFallback] = useState(compact || !clip.native);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  usePreviewDeadline(waiting && !failed, setFailed);
   const elapsed = Math.max(0, time - clip.from);
   const chunk = Math.floor(elapsed / CLIP_MS) * CLIP_MS;
   const offset = fallback ? chunk : 0;
@@ -143,12 +171,13 @@ function RecordingView({ site, clip, time, playing, speed, compact, staggerMs = 
       setFailed(false);
     }}>Retry preview</button>
   </div>;
-  return <ClockVideo presentation={presentation} key={attempt + ":" + url} url={url} playing={playing}
+  return <ClockVideo onWaitingChange={setWaiting} presentation={presentation} key={attempt + ":" + url} url={url} playing={playing}
     speed={speed} target={(elapsed - offset) / 1000} staggerMs={staggerMs}
     onError={() => { if (fallback) setFailed(true); else setFallback(true); }}/>;
 }
 
-function LightPosterPreview({ site, clip, time, playing }: {
+function LightPosterPreview({ site, clip, time, playing, inView }: {
+  inView: boolean;
   site: string; clip: TimedClip; time: number; playing: boolean;
 }) {
   // Poster frames stay bounded when >8 tiles are visible so browser decoders never saturate.
@@ -158,15 +187,16 @@ function LightPosterPreview({ site, clip, time, playing }: {
   const [attempt, setAttempt] = useState(0);
   const url = `/v2/sites/${site}/archive/${clip.id}/playback?poster=true&preview=true&seconds=1&offset=${bucketSec}${attempt ? "&r=" + attempt : ""}`;
 
-  useEffect(() => { setFailed(false); }, [url]);
+  const [loaded, setLoaded] = useState("");
+  usePreviewDeadline(inView && !failed && loaded !== url, setFailed);
 
   if (failed) return <div className="previewMessage">
     <span>Light preview unavailable</span>
     <button type="button" onClick={() => { setAttempt(n => n + 1); setFailed(false); }}>Retry preview</button>
   </div>;
   return <>
-    <img src={url} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)}/>
-    <span className="previewStatus lightPreviewBadge">Light preview</span>
+    <img key={url} src={url} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(url)} onError={() => setFailed(true)}/>
+    <span className="previewStatus lightPreviewBadge">{loaded === url ? "Light preview" : "Loading preview"}</span>
   </>;
 }
 
@@ -274,6 +304,7 @@ function TilePreview({
       title={canToggleExpand ? "Double-click or press Enter to expand" : undefined}
       onDoubleClick={canToggleExpand ? onToggleExpand : undefined}
       onKeyDown={canToggleExpand ? event => {
+        if (event.target !== event.currentTarget) return;
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onToggleExpand();
@@ -283,7 +314,7 @@ function TilePreview({
       {suspendLive ? (
         <span className="previewStatus">Playback dialog open</span>
       ) : lightOnly ? (
-        <LightPosterPreview site={site} clip={clip} time={time} playing={livePlaying}/>
+        <LightPosterPreview inView={inView} site={site} clip={clip} time={time} playing={livePlaying}/>
       ) : (
         <RecordingView presentation={presentation} site={site} clip={clip} time={time}
           playing={livePlaying} speed={speed} compact={compact} staggerMs={staggerMs}/>
@@ -617,7 +648,7 @@ export function CameraWall({ site, zone, day, minute, cameras, locations, saveLo
           time={time} playing={playing && workspaceActive && !viewerOpen} speed={speed}
           compact={effectiveCompact} lightOnly={lightOnly}
           focused={Boolean(focused)} size={size} suspendLive={viewerOpen}
-          staggerMs={focused || visible.length <= 1 ? 0 : (index + 1) * 150}
+          staggerMs={focused || visible.length <= 1 ? 0 : index * 150}
           saveLocation={saveLocation}
           onToggleExpand={() => setFocus(old => old === camera.id ? undefined : camera.id)}
           details={details}/>;

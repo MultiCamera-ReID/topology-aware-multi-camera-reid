@@ -59,6 +59,12 @@ Create a site, choose its time zone and choose **Scan folder** in Setup and revi
 
 Keep `installation.json` private. It contains the installation identity, port settings, source location, reserve and generated database password. Media and videos reside alongside it. The database lives in a separate external Docker volume. Preserve all three when backing up.
 
+### First search after startup
+
+The local CPU launcher loads the text encoder and runs a short text example during startup. The worker logs `Text search ready after … seconds` when this completes. Web health alone only confirms that the pages and API are reachable.
+
+When the worker reports startup, keep the review open. PersonReId checks the same request again every 2.5 seconds for up to three minutes. **Stop waiting** cancels the browser wait. **Retry review** opens the same request again. No additional search submission is needed. A missing worker, expired photo or unrelated server error requires separate attention. A failed warmup is logged and the next request can still attempt to load the encoder.
+
 ## Restart or upgrade
 
 Press Ctrl+C in the worker terminal. For a normal restart, run the commands below. For an upgrade, first stop the old installation and [save, verify and test a snapshot](local_recovery.md) using its own launcher. Keep the original package for rollback. Then load the new images, point $launcher at the new release and run check and start with the same state path and compatible PostgreSQL major version.

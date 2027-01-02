@@ -37,6 +37,26 @@ To resume after an interruption, run the same command again. It skips a camera o
 
 ## D1 full-source check
 
+### Local timestamp precheck · 1 January 2027
+
+The local `timestamps_sequence_2.json` (SHA-256 `09a7a9f143e4e04c50b4addd8f4ffc8fddd921f654927d89215c348655addfaf`) contains every frame number from 0 through 11959. Each row has cameras 0, 2 and 5 through 24. All 263,120 timestamps are finite. Within each camera, adjacent frame comparisons found zero backward steps, 4,706 equal pairs and 218 jumps of at least one second. The largest jump was 4.25 seconds on camera 12 from frame 2581 to 2582.
+
+The rehearsal window alone contains 23 jumps of at least one second between frames within 10500–11959. Check those against the sidecars when the drive arrives. Preserve the original timestamps. A clock jump alone cannot establish whether an image is missing. This precheck covers metadata only. Source completeness, media checksums, decoded timing, output space and independent backup remain open.
+
+### Sequence 2 working set
+
+On 2 January 2027 the owner approved proceeding with cameras 0, 2 and 5–23. Camera 24 has timestamps and annotations but no converted MP4, CSV or conversion manifest in the supplied video folder. State the 21-camera scope in every comparison. Keep the complete 22-camera audit pending.
+
+The local copy under `%USERPROFILE%\SCOUT_local` contains the following files.
+
+- `videos\Sequence_2_mp4_final\MP4 videos` holds the 21 full videos (29,481,325,076 bytes) and derived JSONL frame maps. The originals on the HDD are unchanged. The sibling CSV and conversion JSON files are the source of the frame IDs and hashes.
+- `staging-verification.json` lists the 142 copied files and their hashes. The MP4 and CSV hashes matched the supplied conversion manifests. All 21 containers had 11,960 video packets at 10 fps and 1,196 seconds of playback. The supplied manifests report full decode checks. The local check also decoded camera 0 independently.
+- `rehearsal\recordings` contains only the last 146 seconds of each camera, copied from the keyframe at 1,050 seconds without re-encoding. Each clip has 1,460 packet timestamps from 0 to 145.9 seconds. Add 10,500 to a zero-based clip frame to look up the original source frame. The test site uses 30 December 2026, 00:17:30–00:19:56 Asia/Kolkata as a synthetic playback window. Use the frame maps for capture time comparisons.
+
+The rehearsal server mounts only the clip folder. Keep source frames 0–10499 out of development searches and tuning. Retain the full videos for later evaluation. Original JPEG coverage and independent backup verification remain separate from the converted-file checks.
+
+### When the drive is connected
+
 For a separate drive, point --images at the folder directly containing cam_0, cam_2 and cam_5 through cam_24. Keep --dataset pointed at the local metadata tree. Replace the example drive letters below. Use an empty output location outside the source tree with sufficient space. The camera 0 pilot extrapolates to about 29 GB across 22 cameras. Other scenes can be larger. Allow headroom and reserve additional space for indexing.
 
     $python = '.\.venv-main\Scripts\python.exe'

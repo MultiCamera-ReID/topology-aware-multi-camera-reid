@@ -332,6 +332,10 @@
   border-radius: 5px;
   padding: 4px 8px;
 }
+.arc .still .previewLoading {
+  top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: max-content; max-width: 90%; text-align: center; pointer-events: none;
+}
 .previewMessage { display: grid; justify-items: center; gap: 6px; }
 .arc .locationAction {
   display: block;

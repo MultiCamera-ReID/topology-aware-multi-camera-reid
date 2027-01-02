@@ -5,7 +5,7 @@ import { ArchiveJourneyClip } from "./archive-journey-clip";
 import { chronological, hasRouteGap, type Gap } from "./archive-journey-route";
 import { JourneyReport } from "./archive-journey-report";
 import { CameraRoute, type Network } from "./camera-route";
-import { batchSize, reviewBatch } from "./sighting-review";
+import { batchSize, rememberDecision, reviewBatch, withVerdict, type Layer, type ReviewEdit, type Verdict } from "./sighting-review";
 import { formatSiteDateTime } from "./ui-format";
 import { useWorkspaceActive } from "./workspace-active";
 import "./journey-review.css";
@@ -74,9 +74,6 @@ type JourneyResult = {
   coverage: Coverage[];
   candidates: Candidate[];
 };
-type Verdict = "accepted" | "rejected";
-type Layer = "reviewed" | "possible" | "rejected";
-type ReviewEdit = { track: string; previous?: Verdict; layer: Layer };
 const reasons: Record<string, string> = {
   appearance_only: "Appearance similarity",
   same_camera: "Another track on the same camera",
@@ -504,13 +501,8 @@ export function JourneyReview({
 
   function decide(track: string, verdict?: Verdict) {
     if (verdict && verdicts[track] === verdict) return;
-    setEdits((items) => [...items.slice(-49), { track, previous: verdicts[track], layer }]);
-    setVerdicts((previous) => {
-      const next = { ...previous };
-      if (verdict) next[track] = verdict;
-      else delete next[track];
-      return next;
-    });
+    setEdits(items => rememberDecision(items, track, verdicts[track], layer));
+    setVerdicts(previous => withVerdict(previous, track, verdict));
     setSelectedId(track);
     setLayer(verdict === "accepted" ? "reviewed" : verdict === "rejected" ? "rejected" : "possible");
   }
@@ -518,12 +510,7 @@ export function JourneyReview({
   function undoDecision() {
     const edit = edits.at(-1);
     if (!edit) return;
-    setVerdicts((previous) => {
-      const next = { ...previous };
-      if (edit.previous) next[edit.track] = edit.previous;
-      else delete next[edit.track];
-      return next;
-    });
+    setVerdicts(previous => withVerdict(previous, edit.track, edit.previous));
     setEdits(edits.slice(0, -1));
     setSelectedId(edit.track);
     setLayer(edit.layer);
@@ -720,7 +707,7 @@ export function JourneyReview({
             {includeWeaker ? "Hide weaker matches" : "Review weaker matches"}
           </button>}
           {!!batch.visible.length && <>
-            <p>Select matching photos to add them to the route. Select again to remove.</p>
+            <p>Select a photo to add it to the route. Select again to remove it. Preview and Footage let you check without adding.</p>
             {!!pending.length && <button type="button" className="watch journey-primary" onClick={() => inspect(pending[0].track_id)}>Review next sighting</button>}
             <div className="compare-grid">
             <aside className="compare-pair" aria-label="Compare sightings">
@@ -737,10 +724,11 @@ export function JourneyReview({
                 <button type="button" disabled={busy} aria-label={`Match #${item.gridNumber} ${item.camera}`}
                   onClick={() => decide(item.track_id, verdicts[item.track_id] ? undefined : "accepted")}
                   aria-pressed={verdicts[item.track_id] === "accepted"}>
-                  <strong>#{item.gridNumber} · {item.camera} {verdicts[item.track_id] && "✓ Selected"}</strong>
+                  <strong>#{item.gridNumber} · {item.camera}</strong>
                   <EvidenceCrop url={`${root}/journeys/${current.id}/evidence/${item.media_id}`} camera={item.camera} />
                   <span>{stamp(item.observed_at)}</span>
                   <b>{index >= batch.qualifying ? "Weaker · " : ""}Similarity {item.similarity.toFixed(4)}</b>
+                  <strong>{verdicts[item.track_id] ? "✓ Selected · Remove" : "+ Add to route"}</strong>
                 </button>
                 <div className="tile-tools">
                   <button type="button" onClick={() => setCompare(item.track_id)}>Preview</button>

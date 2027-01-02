@@ -101,6 +101,13 @@
 .plan-result > details > summary { padding-block: 10px; font-weight: 600; }
 .match-card .watch { width: fit-content; max-width: 100%; }
 
+.draft-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
 .paused-source {
   display:flex;
   flex-wrap:wrap;

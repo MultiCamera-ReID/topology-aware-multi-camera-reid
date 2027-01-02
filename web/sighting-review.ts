@@ -1,5 +1,21 @@
 export const batchSize = 12;
 
+export type Verdict = "accepted" | "rejected";
+export type Layer = "reviewed" | "possible" | "rejected";
+export type ReviewEdit = { track: string; previous?: Verdict; layer: Layer };
+
+// A pending sighting has no decision key, including in the saved review.
+export function withVerdict(current: Record<string, Verdict>, track: string, verdict?: Verdict) {
+  const next = { ...current };
+  if (verdict) next[track] = verdict;
+  else delete next[track];
+  return next;
+}
+
+export function rememberDecision(edits: ReviewEdit[], track: string, previous: Verdict | undefined, layer: Layer) {
+  return [...edits.slice(-49), { track, previous, layer }];
+}
+
 type Sighting = {
   track_id: string;
   similarity: number;

@@ -67,6 +67,57 @@ def search():
     return images.infer(b"test", "model", "text", archive_query=True)
 
 
+def test_warmup_defers_search_without_claiming_and_ready_poll_recovers(queue):
+    async def run():
+        assert await images.semantic_poll(warming=True, photos=True) is None
+        with pytest.raises(HTTPException) as exc:
+            await search()
+        assert exc.value.headers == {"X-Search-State": "warming"}
+        assert not images.pending
+        assert not images.search_warming("detect")
+        await images.semantic_poll()
+        retry = asyncio.create_task(search())
+        await asyncio.sleep(0)
+        job = await images.semantic_poll()
+        await images.finish(job["token"], {"model_id": "model"})
+        assert await retry == {"model_id": "model"}
+        images.last_poll.clear()
+        images.last_poll["warming"] = -10
+        assert not images.search_warming("text")
+
+    asyncio.run(run())
+
+
+def test_worker_reports_startup_until_encoder_ready(monkeypatch):
+    from scripts.processing import archive_worker as worker
+
+    started, release, stop = Event(), Event(), Event()
+    calls = []
+
+    class Encoder:
+        def text(self, queries):
+            started.set()
+            assert release.wait(4)
+
+    def poll(api, **options):
+        calls.append(options)
+        if options.get("warming"):
+            assert started.wait(4)
+            release.set()
+        else:
+            stop.set()
+        if len(calls) > 3:
+            stop.set()
+        return True
+
+    monkeypatch.setenv("ARCHIVE_WARM_TEXT", "1")
+    monkeypatch.setattr(worker, "load_encoder", Encoder)
+    monkeypatch.setattr(worker, "text_query", poll)
+    worker.serve_queries(None, stop)
+    assert calls[0] == {"warming": True}
+    assert calls[-1] == {"appearance_only": False}
+
+
 def test_claim_after_cold_query_preserves_waiting_request(queue):
     async def run():
         first = asyncio.create_task(search())

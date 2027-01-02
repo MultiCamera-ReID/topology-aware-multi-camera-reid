@@ -14,7 +14,7 @@ from app.search.appearance import (
     phrase,
     summarize,
 )
-from app.search.constraints import constraints
+from app.search.constraints import VEHICLE_LIMIT, constraints
 
 NUMBERS = {
     "one": 1,
@@ -126,6 +126,12 @@ _RANGE = re.compile(
 )
 _BOUND = re.compile(rf"\b(before|after)\s+({_CLOCK})(?![\w:])")
 _MISSING_TIME = "What date or time window should I search?"
+_INCOMPLETE_TIME = (
+    "Give a complete start and end time. Check the date and clock format."
+)
+CONFIRM_WHITE = "Did you mean white? Edit the description to confirm the colour."
+LOCK_REFERENCE = "Choose a sighting and select Lock person to compare other cameras."
+_OTHER_CAMERA = re.compile(r"\b(?:another|a different|other)\s+cameras?\b")
 
 
 def _day(token, today):
@@ -165,6 +171,34 @@ def _clock(token, shared=None):
         return time(hour, int(m or 0), int(sec or 0)), None
     except ValueError:
         return None, "Enter a valid time with minutes and seconds from 00 to 59."
+
+
+def _suggest_window(prompt, timezone, now, meridiem):
+    """Offer an editable minute around one dated instant. Never execute it."""
+    lower = prompt.lower()
+    dates = _DATE.findall(lower)
+    if len(dates) != 1:
+        return None
+    text = _DATE.sub(" ", lower)
+    match = re.search(rf"\b(?:at|around)\s+({_CLOCK})(?![\w:])", text)
+    if not match or re.search(
+        r"\d:|\b(?:am|pm|noon|midnight|before|after|until|to|at|around)\b",
+        text[:match.start()] + " " + text[match.end():],
+    ):
+        return None
+    clock, error = _clock(match[1], meridiem)
+    if error:
+        return None
+    zone = ZoneInfo(timezone)
+    day = _day(dates[0], now.astimezone(zone).date())
+    if not day or day.year == 9999:
+        return None
+    instant, error = _local_time(day, clock, zone)
+    if error or instant >= now:
+        return None
+    center = instant.astimezone(UTC)
+    delta = timedelta(seconds=30)
+    return {"starts_at": center - delta, "ends_at": min(center + delta, now)}
 
 
 def _time_window(prompt, timezone, now, context=None, meridiem=None):
@@ -233,9 +267,7 @@ def _time_window(prompt, timezone, now, context=None, meridiem=None):
         r"\d\s*:|\b\d+\s*(?:am|pm)\b|\b(?:noon|midnight|before|after)\b|\b(?:at|around|between|from)\s+\d|\d[./-]\d",
         rest,
     ):
-        return None, [
-            "Give a complete start and end time. Check the date and clock format."
-        ]
+        return None, [_INCOMPLETE_TIME]
     if len(days) == 2 and not match:
         return None, ["Specify a time range for these dates."]
     if (
@@ -595,6 +627,7 @@ def _locations(
         candidates = recognized_ids
     for left, right in occupied:
         lower = lower[:left] + "@" * (right - left) + lower[right:]
+    lower = _OTHER_CAMERA.sub("@", lower)
     unknown_places = re.finditer(
         r"\b(near|around|inside|outside|in|at|by)\s+"
         r"(?:the\s+|a\s+|an\s+)?([a-z]+)",
@@ -765,6 +798,26 @@ def interpret(
         None,
     )
     limitations.extend(blocked)
+    if re.search(r"\b(?:then|followed by|before|after|subsequently|within)\b", lower):
+        masked, selected, *_ = _camera_scope(lower, cameras)
+        ordered = re.search(
+            r"(?:@[^.!?@]*|^)\b(?:then|followed by|subsequently)\b[^.!?@]*@"
+            r"|@\s+(?:before|after)\s+(?:the\s+)?@",
+            masked,
+        )
+        timed = re.search(
+            r"\bwithin\s+[\w.]+\s*(?:s|secs?|seconds?|mins?|minutes?|hours?)\b",
+            lower,
+        )
+        if ordered or (timed and (len(selected) > 1 or (appearance_turn and selected))):
+            limitations.append(
+                "Search cannot verify camera order or travel time. List the cameras "
+                "without an order, then use Lock person to review the journey."
+            )
+    if _OTHER_CAMERA.search(lower):
+        clarifications.append(LOCK_REFERENCE)
+    if re.search(r"\bwite\b", lower):
+        clarifications.append(CONFIRM_WHITE)
     route_or_follow_guidance = bool(
         re.search(
             r"\bwhere\s+(?:did|does|will|were|was)\b.*\b(?:go next|before this|next|earlier|come from|spotted earlier)\b"
@@ -876,6 +929,13 @@ def interpret(
     time_range, time_clarifications = _time_window(
         normalized, timezone, current, window or inherited, meridiem
     )
+    suggested = None
+    if time_clarifications == [_INCOMPLETE_TIME] and not (
+        window and "time" in overrides
+    ):
+        suggested = _suggest_window(normalized, timezone, current, meridiem)
+        if suggested:
+            time_clarifications = ["Choose a time window around this timestamp."]
     conflicts = []
     prompt_range = time_range
     if window:
@@ -978,7 +1038,9 @@ def interpret(
         intent == "person_search"
         and not has_photo
         and not re.search(
-            r"\b(person|people|someone|somebody|man|woman|visitor|individual)\b", lower
+            r"\b(person|people|someone|somebody|man|woman|visitor|"
+            r"individual|sightings?)\b",
+            lower,
         )
     ):
         if (
@@ -1018,7 +1080,12 @@ def interpret(
     )
     if time_range is None:
         status = "unsupported" if limitations else "clarification"
+    if VEHICLE_LIMIT in limitations:
+        camera_ids, excluded_ids, locations_found = [], [], []
+        explicit = "unavailable"
+        warnings = []
     return {
+        **({"suggested_window": suggested} if suggested else {}),
         "status": status,
         "intent": intent,
         "omitted": omitted,

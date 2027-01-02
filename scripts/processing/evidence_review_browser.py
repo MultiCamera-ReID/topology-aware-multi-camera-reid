@@ -170,6 +170,18 @@ def check_photo_search_and_overlap_selection(page, base: str, site: str) -> None
     z2 = int(box2.evaluate("el => getComputedStyle(el).zIndex || '0'"))
     assert z1 > z2, f"Expected smaller overlapping box zIndex ({z1}) > larger box ({z2})"
 
+    # Numbered choices preview, including repeated clicks, until confirmed.
+    first = page.get_by_role("button", name="Choose number 1", exact=True)
+    second = page.get_by_role("button", name="Choose number 2", exact=True)
+    first.click()
+    second.click()
+    second.click()
+    expect(page.get_by_role("img", name="Enlarged crop of person 2")).to_be_visible()
+    page.get_by_role("button", name="Cancel preview").click()
+    expect(second).to_be_focused()
+    expect(page.locator(".person-preview-image svg")).to_have_count(0)
+    assert not selected_boxes
+
     # Desktop click on overlapping box1 previews Person 1 cleanly without submitting box2
     box1.click()
     chart = page.locator(".person-preview-card")
@@ -186,7 +198,17 @@ def check_photo_search_and_overlap_selection(page, base: str, site: str) -> None
     thumb_vb = page.get_by_role("img", name="Selected person").get_attribute("viewBox")
     assert thumb_vb == "300 180 120 240", thumb_vb
 
-    # Keyboard selection: re-upload -> focus box2 -> preview matches -> Enter selects box2
+    crop = page.get_by_role("button", name="Crop", exact=True)
+    crop.click()
+    page.get_by_label("Left", exact=True).press("ArrowRight")
+    page.get_by_role("button", name="Cancel crop").click()
+    expect(crop).to_be_focused()
+    expect(page.get_by_role("img", name="Selected person")).to_have_attribute(
+        "viewBox", thumb_vb
+    )
+    assert len(selected_boxes) == 1
+
+    # Keyboard selection: re-upload -> focus box2 -> preview matches -> Enter moves to confirmation
     page.locator('input[type="file"]').set_input_files(
         {"name": "cam0_retry.png", "mimeType": "image/png", "buffer": img_bytes}
     )
@@ -194,6 +216,9 @@ def check_photo_search_and_overlap_selection(page, base: str, site: str) -> None
     box2.focus()
     expect(chart.get_by_role("img", name="Enlarged crop of person 2")).to_be_visible()
     box2.press("Enter")
+    expect(page.get_by_role("button", name="Use this person")).to_be_focused()
+    assert len(selected_boxes) == 1
+    page.keyboard.press("Enter")
     expect(page.get_by_text("Person selected", exact=True)).to_be_visible()
     assert selected_boxes[-1] == "260,140,560,560", selected_boxes
 
@@ -209,6 +234,18 @@ def check_photo_search_and_overlap_selection(page, base: str, site: str) -> None
     page.get_by_role("button", name="Use this person").click()
     assert selected_boxes[-1] == "300,180,420,420", selected_boxes
 
+    boxes.clear()
+    page.locator('input[type="file"]').set_input_files(
+        {"name": "empty.png", "mimeType": "image/png", "buffer": img_bytes}
+    )
+    expect(page.get_by_text("No person detected", exact=False).first).to_be_visible()
+    crop.click()
+    page.get_by_role("button", name="Cancel crop").press("Escape")
+    expect(crop).to_be_focused()
+    expect(page.get_by_role("button", name="Use full image")).to_be_visible()
+    assert len(selected_boxes) == 3
+    page.get_by_role("button", name="Remove", exact=True).click()
+    expect(page.locator(".photo-picker")).to_have_count(0)
     page.unroute(f"**/v2/sites/{site}/search-photo/detect", handle_photo_detect)
     page.unroute(f"**/v2/sites/{site}/search-photo", handle_photo_select)
 

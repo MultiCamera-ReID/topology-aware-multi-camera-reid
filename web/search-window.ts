@@ -11,7 +11,7 @@ export function durationLabel(ms: number) {
 
 // Resolve wall times in the site's zone, independent of the browser's clock.
 // Try offsets either side of a daylight-saving transition and round-trip.
-function instant(input: string, zone: string) {
+export function instant(input: string, zone: string) {
   const wall = Date.parse(input + "Z");
   if (!Number.isFinite(wall)) return NaN;
   const formatter = new Intl.DateTimeFormat("sv-SE", {

@@ -46,19 +46,24 @@ _NEGATIVE = re.compile(
     + r")\b",
     re.I,
 )
+VEHICLE_LIMIT = "Vehicle searches are unavailable."
 _BLOCKS = [
     (
         r"vehicles?|cars?|vans?|trucks?|buses|bus|scooters?|motorcycles?|"
         r"bikes?|bicycles?|cycl(?:ing|ist)|suv|sedan|license plate",
-        "Vehicle searches are unavailable.",
+        VEHICLE_LIMIT,
     ),
     (
         r"gun|guns|knife|knives|weapon|weapons|pistol|rifle|box|boxes|parcel|package|phone",
         "The search cannot verify weapons or other carried objects.",
     ),
     (
-        r"predict\w*|will be|will go|will appear|forecast|future|tomorrow|next week",
-        "Search recorded footage only. Future activity cannot be predicted.",
+        r"predict\w*|forecast|future|tomorrow|next week|"
+        r"will\b[^.!?]*?\b(?:be|go|appear|head|move|arrive|show up|visit|"
+        r"reach|see|pass|travel|walk|come|end up)|"
+        r"(?:where|when|which camera)\b[^.!?]*?\bgoing to (?:go|be|appear|head)",
+        "Future activity cannot be predicted. Search recorded footage for a "
+        "description or photo, then use Lock person to review earlier sightings.",
     ),
     (
         r"name|named|identity|who is|who's|identify by name|called",
@@ -84,7 +89,8 @@ def constraints(prompt):
     """Mask only secondary appearance-incompatible terms, preserving offsets."""
     blocked = [reason for pattern, reason in _BLOCKS if pattern.search(prompt)]
     name = re.search(
-        r"\b(?i:find|locate|show me|search for)\s+([A-Z][a-z]+)\s+([A-Z][a-z]+)\b",
+        r"\b(?i:find|locate|show\s+me|search\s+for|what\s+(?:is|was))\s+"
+        r"([A-Z][a-z]+)\s+([A-Z][a-z]+)\b",
         prompt,
     )
     if name and not any(

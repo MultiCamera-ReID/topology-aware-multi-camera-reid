@@ -42,6 +42,7 @@ for mode in ["text", "image", "combined"]:
             click("Share image")
         chooser.value.set_files(photo)
         click("Choose number 1")
+        click("Use this person")
         expect(p.get_by_text("Person selected", exact=True)).to_be_visible()
     click("Set date and time")
     for i, t in enumerate(["12:45", "12:47"]):

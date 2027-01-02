@@ -1,19 +1,68 @@
 """Bounded work planning and dependency-aware claims for on-demand archive work."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import text
 
 from app.storage.discovery import (
-    DiscoveryError,
+    candidate_under_root,
     check_channel_path,
-    safe_candidate,
+    configured_root,
 )
 
 FEATURES = {"tracking", "appearance", "semantic"}
 MAX_SEGMENTS = 20_000
 PLAN_TTL = timedelta(minutes=10)
+
+_file_checks = ThreadPoolExecutor(max_workers=8, thread_name_prefix="archive-stat")
+
+
+def _recording_issue(row, root):
+    if row["adapter"] != "local-folder":
+        return "source adapter does not provide local bounded reads"
+    unavailable = "recording file is unavailable under its configured root"
+    if root is None:
+        return unavailable
+    try:
+        path = candidate_under_root(root, row["external_key"])
+        check_channel_path(root, path, row["channel"], row["settings"])
+        signature = path.stat()
+        if (
+            row["file_bytes"] is None
+            or row["file_revision_id"] != row["revision_id"]
+            or row["fingerprint"] != row["content_fingerprint"]
+            or row["file_bytes"] != signature.st_size
+            or row["modified_ns"] != signature.st_mtime_ns
+        ):
+            return unavailable
+    except (KeyError, OSError, ValueError, RuntimeError):
+        return unavailable
+    return None
+
+
+def _recording_checks(rows):
+    """Reuse roots only during one inspection. Keep DB operations on the caller."""
+    roots = {}
+    allowed = os.getenv("ARCHIVE_ROOT", "/archive")
+    for start in range(0, len(rows), 32):
+        batch = rows[start : start + 32]
+        checks = []
+        for row in batch:
+            root = None
+            if row["adapter"] == "local-folder":
+                value = row["settings"].get("root")
+                if isinstance(value, str) and value:
+                    if value not in roots:
+                        try:
+                            roots[value] = configured_root(value, allowed)
+                        except (OSError, ValueError, RuntimeError):
+                            roots[value] = None
+                    root = roots[value]
+            checks.append(_file_checks.submit(_recording_issue, row, root))
+        for row, check in zip(batch, checks, strict=True):
+            yield row, check.result()
 
 
 def _merge(intervals):
@@ -96,41 +145,13 @@ def inspect_scope(conn, site, scope, *, indexed=False, snapshot=None):
     source_intervals = {camera: [] for camera in camera_ids}
     usable_revisions = set()
     unavailable = []
-    for row in recording_rows:
-        if row["adapter"] != "local-folder":
+    for row, issue in _recording_checks(recording_rows):
+        if issue:
             unavailable.append(
                 {
                     "camera_id": str(row["camera_id"]),
                     "revision_id": str(row["revision_id"]),
-                    "reason": "source adapter does not provide local bounded reads",
-                }
-            )
-            continue
-        settings = row["settings"]
-        try:
-            root, path = safe_candidate(
-                settings.get("root", ""),
-                row["external_key"],
-                os.getenv("ARCHIVE_ROOT", "/archive"),
-            )
-            check_channel_path(root, path, row["channel"], settings)
-            signature = path.stat()
-            if (
-                row["file_bytes"] is None
-                or row["file_revision_id"] != row["revision_id"]
-                or row["fingerprint"] != row["content_fingerprint"]
-                or row["file_bytes"] != signature.st_size
-                or row["modified_ns"] != signature.st_mtime_ns
-            ):
-                raise DiscoveryError(
-                    "recording changed after discovery; scan and register it again"
-                )
-        except (DiscoveryError, KeyError, OSError, ValueError):
-            unavailable.append(
-                {
-                    "camera_id": str(row["camera_id"]),
-                    "revision_id": str(row["revision_id"]),
-                    "reason": "recording file is unavailable under its configured root",
+                    "reason": issue,
                 }
             )
             continue
@@ -439,8 +460,10 @@ def lease_one(conn, *, worker_id, lease_seconds=300):
                            AND w.attempt<3))
                   AND NOT EXISTS (
                     SELECT 1 FROM archive_segments segment
-                    JOIN archive_recording_revisions revision ON revision.id=segment.revision_id
-                    JOIN archive_channel_bindings binding ON binding.id=revision.binding_id
+                    JOIN archive_recording_revisions revision
+                      ON revision.id=segment.revision_id
+                    JOIN archive_channel_bindings binding
+                      ON binding.id=revision.binding_id
                     JOIN archive_index_resets reset
                       ON reset.site_id=w.site_id AND reset.camera_id=binding.camera_id
                     WHERE segment.id=w.segment_id AND reset.held
@@ -449,7 +472,8 @@ def lease_one(conn, *, worker_id, lease_seconds=300):
                     SELECT 1 FROM archive_request_work rw
                     JOIN archive_processing_requests rq ON rq.id=rw.request_id
                     JOIN archive_sites site ON site.id=rw.site_id
-                    LEFT JOIN archive_index_schedules schedule ON schedule.id=rq.schedule_id
+                    LEFT JOIN archive_index_schedules schedule
+                      ON schedule.id=rq.schedule_id
                     LEFT JOIN archive_index_camera_pauses pause
                       ON pause.site_id=rw.site_id AND pause.camera_id=schedule.camera_id
                     WHERE rw.site_id=w.site_id AND rw.work_id=w.id AND rw.active

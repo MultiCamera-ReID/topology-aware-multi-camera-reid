@@ -827,7 +827,7 @@ Add new items below as the product review continues. Use `Proposed` until the us
 
 ### Scope, baseline & methodology (2026-12-29)
 
-- **Git revision & uncommitted files:** Branch `projectV2`, HEAD `6a36f3d` (R10j), including working-tree changes in `web/archive.tsx`, `web/archive.css`, `scripts/processing/workspace_navigation_browser.py`, and `scripts/processing/sidebar_map_browser.py`. Only `docs/guides/EDIT.md` and [SEARCH_PROMPT_AUDIT.md](file:///d:/Project/topology-aware-multi-camera-reid/docs/guides/SEARCH_PROMPT_AUDIT.md) were created/updated for this Search audit.
+- **Git revision & uncommitted files:** Branch `projectV2`, HEAD `6a36f3d` (R10j), including working-tree changes in `web/archive.tsx`, `web/archive.css`, `scripts/processing/workspace_navigation_browser.py`, and `scripts/processing/sidebar_map_browser.py`. Only `docs/guides/EDIT.md` and [SEARCH_PROMPT_AUDIT.md](../../archive/project-history/reports/SEARCH_PROMPT_AUDIT.md) were created/updated for this Search audit.
 - **Environment & isolation:** Primary preview (`http://127.0.0.1:5177/?site=1c239d67-8175-4d63-a8c0-9b4db5de2f4a`, backend `0029`, see `EDIT-042`) left untouched. All browser tests executed on an isolated `0030` clone (`http://127.0.0.1:5199/`, `search_audit_qa`, `X-Site-Access-Mode: operator`) with read-only SCOUT Sequence 1 footage (`12:40:04`–`13:00:00 IST`, 8 cameras, 14,206 crops) and native CPU `.venv-worker`.
 - **Execution totals:** **165** standalone prompts (`SEARCH-001`..`SEARCH-165`: **61 PASS**, **34 PARTIAL**, **70 FAIL**, **0 BLOCKED**, **0 NOT RUN**; **155** planned via `POST /search-plans` + **1** HTTP 500 crash [`SEARCH-085`], **62** submitted, **62** retrieved), **20** multi-turn conversations (`CONV-001`..`CONV-020`: **2 PASS**, **5 PARTIAL**, **13 FAIL** across **54** initial + **22** PM-clarified turns), **18** `D-01` cold/warm runs (`17/18` completed; `warm_paused_photo_2` hit wall seek timing), and **12** visual anchor checks (`OBS-01`..`OBS-12`).
 - **Cross-references without duplication:** `EDIT-041` (storage isolation), `EDIT-042` (`0030` primary mismatch), `EDIT-043` (`Play footage` 2 s `readyState: 0` reproduced on Search result cards), `EDIT-044` (expanded above), `EDIT-045` (paused banner ISO timestamp), `EDIT-047` (expanded above), and **`D-01`** (`0` planning hangs > 60 s across `6/6` cold `0.105–0.203 s` and `11/11` warm `0.092–0.185 s`; keep in R10k regression checklist for Sequence 2).
@@ -1128,3 +1128,71 @@ One camera and five minutes produced 30 candidates. The old review stopped at 30
 - [x] Show the strongest qualifying sightings first in the numbered grid. Never fill unused slots with weaker candidates. If none qualify, say “No strong matches found” and offer an explicit option to review weaker matches within the same permitted scope.
 - [x] For long searches, group near-duplicate observations of one continuous visit, preserve distinct returns and load additional qualifying sightings in manageable batches. Explain when more results exist. Keep prior selections and saved decisions intact when filters change.
 - [x] Test the reported single-camera five-minute window, a long multi-camera window, scores below, at and above the cutoff, zero matches and more than 30 qualifying matches. If only three of 30 qualify, show exactly three by default. Require operator confirmation before adding any candidate to the reviewed route.
+
+## U7 operator feedback · 1 January 2027
+
+See the [browser observations](OPERATOR_BROWSER_ACCEPTANCE_REPORT.md) and [implementation and verification plan](../architecture/OPERATOR_ACCEPTANCE_REMEDIATION_PLAN.md). These are open tasks. The last two digits of each U7-DEF identifier match the corresponding report entry.
+
+### EDIT-070 - Return to the paused-frame search
+
+- [x] U7a · U7-DEF-01 · P1. After Cameras → Find this person → Coverage → Search, restore the same photo, crop, time, camera and return path. Preserve a separate typed draft. Never revive an expired or cross-site attachment.
+
+### EDIT-071 - Explain unsupported prediction and sequence requests
+
+- [x] U7b · U7-DEF-02 · P1. For P32 and P37, explain which condition cannot be searched. Require explicit approval of a supported alternative before broadening scope. Preserve supported historical route queries.
+
+### EDIT-072 - Preview a numbered detection before choosing it
+
+- [x] U7c local checks passed · U7-DEF-03 · P2. In a crowded frame, inspect multiple enlarged previews using mouse, touch or keyboard. Commit only with an explicit choice. Keep the quick single-person path.
+
+### EDIT-073 - Cancel a crop without leaving Search
+
+- [x] U7c local checks passed · U7-DEF-04 · P2. Restore the previous selection or original image. Keep return to playback separate. Test with zero and multiple detections.
+
+### EDIT-074 - Give useful clarification for ambiguous searches
+
+- [x] U7b · U7-DEF-05 · P2 · extends EDIT-057–058. Guide same-person follow-ups to a reference, explain unsupported name lookup, confirm the reported “wite” typo and treat equivalent sighting requests consistently. Preserve time, cameras, order and limits.
+
+### EDIT-075 - Distinguish current registration from past failures
+
+- [x] U7d local checks passed · U7-DEF-06 · P2 · extends EDIT-061. Show current status first with folder, local timestamp and outcome. Group previous attempts separately. Retain actual failure reasons and allow correction.
+
+### EDIT-076 - Verify that Undo restores the exact prior decision
+
+- [x] U7a · U7-DEF-07 · P2 investigation · extends EDIT-067–068. Tested both pending → rejected → pending and accepted → rejected → accepted. The original tile click accepted the sighting. Clarified the action and preserved Undo semantics.
+
+### EDIT-077 - Catch an impossible recording date before connection
+
+- [x] U7d local checks passed · U7-DEF-08 · P2 · extends EDIT-060–061. Explain the resolved site date and year before connecting, reject future starts before creating cameras, and distinguish failed registration from waiting for indexing. Retest existing local changes.
+
+### EDIT-078 - Separate worker state and last contact
+
+- [x] U7e local checks passed · U7-DEF-09 · P3. Show distinct readable labels in Setup, including at narrow widths and in accessible text.
+
+### EDIT-079 - Clarify storage capacity and pause controls
+
+- [x] U7e local checks passed · U7-DEF-10 · P3. Name available space and the actual limiting resource when present. Visually separate indexing status from Pause all and Resume all. Keep existing behaviour.
+
+### EDIT-080 - Explain missing dates and incomplete search windows
+
+- [x] U7b · U7-DEF-11 · P2 · extends EDIT-063–064. Explain missing dates and unavailable motion filters separately. Offer an editable interval for P42 with explicit confirmation.
+- [x] U7e local checks passed · Recheck the transient disabled state for P41 and singular segment wording for P11. Verify loading, pending photo and empty location states independently.
+
+### EDIT-081 - Keep rejected prompts out of scope and measure camera startup
+
+- [x] U7b · U7-DEF-12a · P2. Reject unsupported vehicle queries without implying that cameras were excluded or changing the next valid search.
+- [x] U7e local checks passed · U7-DEF-12b · P3 investigation. Measure cold and warm mobile camera loading separately. Provide visible progress, bounded failure and recovery. Preserve playback and synchronization.
+
+### EDIT-082 - Reduce search delays while indexing
+
+- [x] Isolate vector ranking from crop reads on the rehearsal site. Precompute versioned upper-body colour hints for new media and bound the fallback cache for older archives. Verify candidate positives against the saved crop.
+- [x] Reduce repeated mounted folder checks during planning and submission. Four paired handler trials returned identical coverage and work status. See the [timing breakdown](scout_rehearsal_benchmark.md#review-and-submission-under-indexing-load).
+- [x] Repeat packaged searches on fixed coverage. [Integrated benchmark](scout_rehearsal_benchmark.md#integrated-21-camera-comparison) includes first and warm runs, baseline indexing costs and a fresh worker smoke check.
+- [x] Investigate slower initial retrieval for red shirt and black jacket. Measure fresh-index throughput and storage overhead on the updated worker under controlled load. Eliminated duplicate JPEG decodes on legacy misses, replaced 16-row wave barriers with a 16-worker / 32-deep sliding pipeline, and added bounded `TEXT_VECTORS` worker caching (`5.5x` cold median speedup `15.000 s -> 2.703 s`; `12 s cam_0` fresh pass `19.78 s`, `61` crops `136,928 B`, `torso_colors_v1` hints `1,645 B`).
+
+### EDIT-083 - Separate clothing colour from garment type
+
+- [x] Compare garment groups for simple text-only searches and explain the broader “colour + top” option. The updated rehearsal package is active. Six saved searches from the two builds preserved their result order.
+
+- [~] Compare shirts, coats, hoodies and jackets of the same colour. Review the red sign, bright pavement, pale grey and occluded clothing cases. Report colour and garment judgements separately. Keep uncertain examples visible in the review record. (`artifacts/qa/day3/labels_day3.json`: `red shirt` top-5 garment `P@5 = 0.8` with hoodie flagged as `garment: false` and duplicate cross-track person noted; `white shirt` top-5 colour `P@5 = 0.6` with tote-bag/stripe and grey sweatshirt false positives; wider window and coat/hoodie/jacket comparisons remain open for Day 4.)
+- [ ] Test queries with confirmed absent garments on manually reviewed rehearsal windows. Check duplicate appearances across different tracks. An empty list or unique track IDs alone cannot verify either behaviour.

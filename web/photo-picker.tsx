@@ -41,9 +41,10 @@ export function usePhotoPicker(
   const playbackSource = useRef(false);
   const [source, show] = useState<Source>();
   const [preview, setPreview] = useState<number>();
-  const pointer = useRef("");
-  const armedBox = useRef<number | undefined>(undefined);
-  const previewCard = useRef<HTMLElement>(null);
+  const pinned = useRef<HTMLButtonElement | null>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
+  const cropButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const previewClip = useId();
   const [boxes, detect] = useState<PhotoBox[]>([]);
   const [chosen, choose] = useState<PhotoBox>();
@@ -91,6 +92,7 @@ export function usePhotoPicker(
     photoFile.current = undefined;
     show(undefined);
     detect([]);
+    pinned.current = null;
     setPreview(undefined);
     choose(undefined);
     crop(undefined);
@@ -158,6 +160,7 @@ export function usePhotoPicker(
     }
   }
   async function select(box: PhotoBox) {
+    pinned.current = null;
     setPreview(undefined);
     const index = ++generation.current;
     invalidate();
@@ -196,34 +199,30 @@ export function usePhotoPicker(
       ),
     ];
   }
-  function previewActions(index: number, sourceKind: "box" | "number") {
+  function cancelPreview() {
+    const origin = pinned.current;
+    pinned.current = null;
+    origin?.focus();
+    setPreview(undefined);
+  }
+  function cancelCrop() {
+    crop(undefined);
+    requestAnimationFrame(() => cropButton.current?.focus());
+  }
+  function previewActions(index: number) {
     return {
       onPointerEnter: (event: React.PointerEvent) => {
-        if (event.pointerType !== "touch") {
-          armedBox.current = undefined;
-          setPreview(index);
-        }
+        if (!pinned.current && event.pointerType !== "touch") setPreview(index);
       },
-      onPointerDown: (event: React.PointerEvent) => { pointer.current = event.pointerType; },
       onFocus: () => {
-        armedBox.current = undefined;
+        pinned.current = null;
         setPreview(index);
       },
-      onClick: (event: React.MouseEvent) => {
-        if (event.detail > 0 && pointer.current === "touch") {
-          armedBox.current = undefined;
-          setPreview(index);
-          previewCard.current?.scrollIntoView({ block: "nearest" });
-          return;
-        }
-        if (sourceKind === "box" && event.detail > 0 && overlappingIndices.has(index) && armedBox.current !== index) {
-          setPreview(index);
-          armedBox.current = index;
-          previewCard.current?.scrollIntoView({ block: "nearest" });
-          return;
-        }
-        armedBox.current = undefined;
-        void select(boxes[index]);
+      onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+        // Keep the preview stable as the pointer crosses other boxes.
+        pinned.current = event.currentTarget;
+        setPreview(index);
+        requestAnimationFrame(() => confirm.current?.focus());
       },
     };
   }
@@ -241,7 +240,7 @@ export function usePhotoPicker(
     .sort((a, b) => b.area - a.area)
     .reduce((map, entry, rank) => map.set(entry.index, rank + 1), new Map<number, number>());
   const detail = preview === undefined ? undefined : boxes[preview];
-  const thumbnail = source && chosen && (
+  const thumbnail = source && !manual && chosen && (
     <svg
       className="person-thumbnail"
       role="img"
@@ -299,19 +298,25 @@ export function usePhotoPicker(
         </div>
       )}
       {source && (
-        <fieldset className="photo-picker" disabled={busy}>
+        <fieldset className="photo-picker" disabled={busy} onKeyDown={(event) => {
+          if (event.key !== "Escape" || progress || (!manual && preview === undefined)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (manual) cancelCrop();
+          else cancelPreview();
+        }}>
           <div className="photo-tools">
             {thumbnail}
             <strong>
-              {chosen
-                ? "Person selected"
-                : manual
-                  ? "Crop one person"
+              {manual
+                ? "Crop one person"
+                : chosen
+                  ? "Person selected"
                   : boxes.length > 1
                     ? "Which person?"
                     : "Reference photo"}
             </strong>
-            {chosen && boxes.length > 1 && (
+            {chosen && !manual && boxes.length > 1 && (
               <button
                 type="button"
                 onClick={() => {
@@ -322,14 +327,20 @@ export function usePhotoPicker(
                 Choose another person
               </button>
             )}
-            {!manual && (
+            {manual ? (
+              <button type="button" ref={cancelButton} disabled={!!progress} onClick={cancelCrop}>
+                Cancel crop
+              </button>
+            ) : (
               <button
+                ref={cropButton}
                 type="button"
                 disabled={!!progress}
                 onClick={() => {
                   invalidate();
+                  pinned.current = null;
                   crop(chosen ?? [0, 0, source.width, source.height]);
-                  choose(undefined);
+                  requestAnimationFrame(() => cancelButton.current?.focus());
                 }}
               >
                 <Crop size={16} /> Crop
@@ -339,13 +350,13 @@ export function usePhotoPicker(
               <X size={16} /> Remove
             </button>
           </div>
-          {!chosen && !progress && (
+          {(!chosen || manual) && !progress && (
             <>
               <small>
                 {manual
                   ? "Drag around one person or adjust the four edges."
                   : boxes.length
-                    ? "Hover or tap a person to preview. Use the numbers for overlapping detections."
+                    ? "Preview a person or number, then choose Use this person."
                     : "Choose just one person."}
               </small>
               <div className={manual || !boxes.length ? "" : "person-preview-layout"}>
@@ -392,14 +403,14 @@ export function usePhotoPicker(
                       style={style(box, source, areaOrder.get(i))}
                       aria-label={"Select person " + (i + 1)}
                       data-previewed={preview === i || undefined}
-                      {...previewActions(i, "box")}
+                      {...previewActions(i)}
                     />
                   ))
                 )}
               </div>
                 {!manual && boxes.length > 0 && (
-                  <section ref={previewCard} className="person-preview-card" aria-label="Enlarged person preview">
-                    <div className="person-preview-heading">
+                  <section className="person-preview-card" aria-label="Enlarged person preview">
+                    <div className="person-preview-heading" aria-live="polite">
                       <span>Enlarged preview</span>
                       {detail && <strong>Person {(preview ?? 0) + 1}</strong>}
                       {overlappingIndices.size > 0 && (
@@ -416,9 +427,10 @@ export function usePhotoPicker(
                           clipPath={`url(#${previewClip})`} />
                       </svg> : <small>Point to a person or choose a number to see them here.</small>}
                     </div>
-                    <button type="button" className="plan-button" disabled={!detail} onClick={() => detail && void select(detail)}>
+                    <button type="button" ref={confirm} className="plan-button" disabled={!detail} onClick={() => detail && void select(detail)}>
                       Use this person
                     </button>
+                    {detail && <button type="button" className="watch" onClick={cancelPreview}>Cancel preview</button>}
                   </section>
                 )}
               </div>
@@ -430,7 +442,7 @@ export function usePhotoPicker(
                   {boxes.map((_, index) => (
                     <button type="button" key={index} aria-label={"Choose number " + (index + 1)}
                       data-previewed={preview === index || undefined}
-                      {...previewActions(index, "number")}>{index + 1}</button>
+                      {...previewActions(index)}>{index + 1}</button>
                   ))}
                 </div>
               )}
@@ -470,11 +482,6 @@ export function usePhotoPicker(
                     Use crop
                   </button>
                 )}
-                {manual && boxes.length > 0 && (
-                  <button type="button" onClick={() => crop(undefined)}>
-                    Show people
-                  </button>
-                )}
                 {boxes.length <= 1 && (
                   <button
                     type="button"
@@ -502,8 +509,14 @@ export function usePhotoPicker(
     thumbnail,
     remove,
     detach: () => remove(false, false),
-    ready: !!chosen,
-    blocked: !!progress || (!!source && !chosen),
+    hasSource: !!source,
+    ready: !!chosen && !manual,
+    blocked: !!progress || (!!source && (!chosen || !!manual)),
+    blocker: progress ? progress + " Please wait or remove the photo."
+      : manual ? "Use or cancel the crop before reviewing."
+      : source && !chosen ? (boxes.length ? "Choose a person and confirm with Use this person, or remove the photo."
+        : "Crop one person, use the full image or remove the photo.")
+      : "",
     events: {
       onDragOver: (e: React.DragEvent) => e.preventDefault(),
       onDrop: (e: React.DragEvent) => {

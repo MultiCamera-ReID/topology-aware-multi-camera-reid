@@ -132,7 +132,18 @@
   accent-color: #0e665c;
 }
 .index-overview, .index-cameras { display: grid; gap: 12px; }
-.index-overview > .ops-line { justify-content: space-between; }
+.index-overview > .ops-line { justify-content: space-between; gap: 16px; }
+.index-overview .index-actions { padding-inline-start: 16px; border-inline-start: 1px solid #c3d9d7; }
+.index-overview .indexStatus { display: flex; gap: 4px 10px; flex-wrap: wrap; }
+.worker-readings { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; }
+.worker-readings dt { font-weight: 600; }
+.worker-readings dd { margin: 0; overflow-wrap: anywhere; }
+.index-actions button:focus-visible { outline: 3px solid #087468; outline-offset: 4px; }
+@media (max-width: 640px) {
+  .worker-readings { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .worker-readings dd + dt { margin-top: 8px; }
+  .index-overview .index-actions { width: 100%; padding: 12px 0 0; border: 0; border-top: 1px solid #c3d9d7; }
+}
 .index-overview h3 { font-size: clamp(1.35rem, 3vw, 2rem); }
 .index-overview h3, .index-overview p, .index-cameras h3 { margin: 0; }
 .index-overview progress, .index-camera progress {

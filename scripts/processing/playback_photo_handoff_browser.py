@@ -47,6 +47,10 @@ with sync_playwright() as driver:
     before = wall.evaluate("v=>v.currentTime")
     click("Find this person")
     expect(page.locator(".paused-source")).to_contain_text("Camera 0")
+    frame_key = page.evaluate("history.state.archiveWorkspace")
+    tab("Coverage")
+    tab("Search")
+    assert page.evaluate("history.state.archiveWorkspace") == frame_key
     expect(page.locator("textarea:visible").first).to_have_value("")
     assert "frame" not in page.url and "photo" not in page.url
     numbered = page.locator(".photo-numbers button").first
@@ -75,6 +79,20 @@ with sync_playwright() as driver:
         page.locator("input[type=datetime-local]:visible").nth(index).fill(
             "2026-12-25T" + value
         )
+    tab("Coverage")
+    tab("Search")
+    expect(page.get_by_text("Person selected", exact=True)).to_be_visible()
+    click("Resume previous search")
+    expect(page.locator("textarea:visible").first).to_have_value("Keep this draft")
+    page.get_by_role("button", name="Resume paused frame").click()
+    page.go_back()
+    expect(page.locator("textarea:visible").first).to_have_value("Keep this draft")
+    page.go_forward()
+    assert page.evaluate("history.state.archiveWorkspace") == frame_key
+    expect(page.get_by_text("Person selected", exact=True)).to_be_visible()
+    expect(page.locator("input[type=datetime-local]:visible").first).to_have_value(
+        "2026-12-25T12:45"
+    )
     with page.expect_response("**/search-plans",timeout=65000) as preview:
         click("Review search")
     scope = preview.value.json()["interpretation"]
@@ -122,7 +140,9 @@ with sync_playwright() as driver:
         const keys = [...Object.keys(sessionStorage), ...Object.keys(localStorage)];
         return keys.every(k=> !/frame[.]jpg|photo-reference/i.test(k));
     }""")
+    tab("Coverage")
     page.clock.fast_forward(15 * 60 * 1000 + 1)
+    tab("Search")
     expect(page.get_by_text("Attach the photo again").first).to_be_visible()
     expect(page.get_by_text("Person selected", exact=True)).to_have_count(0)
     click("Cancel and return to playback")
@@ -151,7 +171,9 @@ with sync_playwright() as driver:
     )
     dialog.get_by_role("button", name="Find this person").click()
     expect(page.get_by_text("No person detected", exact=False).first).to_be_visible()
-    assert not frame_requests, f"Native stream path unexpectedly called /frame: {frame_requests}"
+    assert not frame_requests, (
+        f"Native stream path unexpectedly called /frame: {frame_requests}"
+    )
     click("Crop")
     page.get_by_role("slider", name="Left").press("ArrowRight")
     click("Use crop")
@@ -167,7 +189,9 @@ with sync_playwright() as driver:
     # 2. Converted playback fallback path using the server /frame endpoint
     page.route(
         "**/archive/*/stream*",
-        lambda route: route.fulfill(status=415, json={"detail": "Converted preview required"}),
+        lambda route: route.fulfill(
+            status=415, json={"detail": "Converted preview required"}
+        ),
     )
     click("Play footage")
     expect(dialog).to_be_visible()

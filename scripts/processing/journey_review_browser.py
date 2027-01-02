@@ -158,6 +158,18 @@ with sync_playwright() as pw:
     expect(
         footage(page).get_by_role("button", name="Reject sighting", exact=True)
     ).to_have_attribute("aria-pressed", "false")
+    expect(
+        footage(page).get_by_role("button", name="Accept sighting", exact=True)
+    ).to_have_attribute("aria-pressed", "false")
+    # A deliberate acceptance before rejection changes the expected Undo result.
+    footage(page).get_by_role("button", name="Accept sighting", exact=True).click()
+    footage(page).get_by_role("button", name="Reject sighting", exact=True).click()
+    review(page).get_by_role("button", name="Undo decision", exact=True).click()
+    expect(
+        footage(page).get_by_role("button", name="Accept sighting", exact=True)
+    ).to_have_attribute("aria-pressed", "true")
+    review(page).get_by_role("button", name="Undo decision", exact=True).click()
+    expect(footage(page)).to_have_attribute("data-visit", rejected["track_id"])
     footage(page).get_by_role("button", name="Reject sighting", exact=True).click()
     show(page, "Reviewed route")
     ordering = sorted(
